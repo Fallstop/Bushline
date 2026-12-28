@@ -2,11 +2,7 @@ namespace carto
 
 /// Whether an expression says yes of a track with two lanes and no subtype.
 priv fn track_says(source: str) -> bool fails { StyleError } {
-    let (x, slots) = (exprs_new(), Vec<u32>.new())
-    let at = expr_add(mut x, 0, source)?
-    for _ in x.names { slots.push(0) }
-    find_columns(x, span_of(0, x.names.len()), ["type", "subtype", "lanes"], [], mut slots)?
-    says_yes(Asked { exprs: x, slots, cells: [.Text("track"), .Null, .Num(2.0)], joined: [] }, at)
+    Filter.read(source, ["type", "subtype", "lanes"])?.holds([.Text("track"), .Null, .Num(2.0)])
 }
 
 test "filters say yes, no or neither" {

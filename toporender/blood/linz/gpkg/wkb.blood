@@ -38,7 +38,7 @@ priv fn wkb_read(
         4 => 64
         other => fail .Envelope(other)
     }
-    let from = WkbMark { points: out.points.len(), runs: out.runs.len(), polygons: out.polygons.len() }
+    let from = wkb_mark(out)
     let w = Wkb { bytes: blob, at: 8 + envelope, little: true }
     wkb_geometry(mut w, .None, near, mut out, mut places)?
     // A collection that mixes kinds is drawn as the widest of them.
@@ -46,6 +46,17 @@ priv fn wkb_read(
     if out.runs.len() > from.runs { return .Some(wkb_row(.Lines, from.runs, out.runs.len())) }
     if out.points.len() > from.points { return .Some(wkb_row(.Points, from.points, out.points.len())) }
     .None
+}
+
+priv fn wkb_mark(s: carto.Shapes) -> WkbMark {
+    WkbMark { points: s.points.len(), runs: s.runs.len(), polygons: s.polygons.len() }
+}
+
+/// Take off the shapes what came after the mark.
+priv fn wkb_undo(mut s: carto.Shapes, to: WkbMark) {
+    s.points.truncate(to.points)
+    s.runs.truncate(to.runs)
+    s.polygons.truncate(to.polygons)
 }
 
 priv fn wkb_row(kind: carto.Kind, start: u64, end: u64) -> carto.Row {

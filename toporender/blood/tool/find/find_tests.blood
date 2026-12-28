@@ -1,0 +1,60 @@
+namespace tool
+
+priv fn at(x: f64, y: f64) -> topo.Ground { topo.Ground { x, y } }
+
+/// Where the only feature of a table is shown that has these runs of points as its shape.
+priv fn place_of(kind: carto.Kind, runs: Vec<Vec<topo.Ground>>) -> Option<topo.Ground> {
+    let t = carto.Table.new()
+    for run in runs {
+        let from = t.shapes.points.len()
+        for p in run { t.shapes.points.push(p) }
+        t.shapes.end_run(from)
+    }
+    t.shapes.end_polygon(0)
+    let count: u32 = match kind {
+        .Points => t.shapes.points.len().to_u32()
+        .Lines => t.shapes.runs.len().to_u32()
+        .Polygons => 1
+    }
+    feature_place(t, carto.Row { kind, span: topo.Span { start: 0, end: count } })
+}
+
+test "a feature is shown by its first point, a line's middle point or the middle of a polygon's box" {
+    let line: Vec<topo.Ground> = [at(0.0, 0.0), at(5.0, 1.0), at(9.0, 9.0), at(20.0, 0.0)]
+    assert place_of(.Points, [line.clone()]) == .Some(at(0.0, 0.0))
+    assert place_of(.Lines, [line.clone(), [at(1.0, 1.0), at(2.0, 2.0)]]) == .Some(at(9.0, 9.0))
+    assert place_of(.Lines, [[at(3.0, 4.0)]]) == .Some(at(3.0, 4.0))
+    // A hole says nothing.
+    assert place_of(.Polygons, [line, [at(-90.0, 0.0), at(1.0, 1.0), at(2.0, 0.0)]]) == .Some(at(10.0, 4.5))
+    for kind in [carto.Kind.Points, .Lines, .Polygons] { assert place_of(kind, []).is_none() && place_of(kind, [[]]).is_none() }
+}
+
+/// A sheet of 1000 by 2000 pixels of 10 m, from (0, 0) up to (10 000, 20 000) and so many metres east.
+priv fn sheet_at(code: str, year: u32, east: f64) -> Indexed {
+    Indexed {
+        area: topo.Box { min_x: east, min_y: 0.0, max_x: east + 10_000.0, max_y: 20_000.0 }, code: code.clone(), year
+        width: 1000, height: 2000, corner: at(east, 20_000.0), pixel: 10.0
+    }
+}
+
+priv fn windows_of(sheets: [Indexed], places: [topo.Ground], limit: u64) -> str fails { Trouble } {
+    std.text.join(["${f.code}:${f.x},${f.y}" for f in choose_windows(sheets, places, 100, 50, limit)?], " ")
+}
+
+test "windows have the features in their middle, two to a sheet, and the newest sheets come first" {
+    let sheets = newest_first([sheet_at("old", 2001, 0.0), sheet_at("new", 2020, 10_000.0), sheet_at("newer", 2020, 20_000.0)])
+    assert [s.code.clone() for s in sheets] == ["new", "newer", "old"]
+    let places = [at(5000.0, 9000.0), at(15_000.0, 9000.0), at(5000.0, 8000.0), at(5000.0, 7000.0), at(99_000.0, 1.0)]
+    assert windows_of(sheets, places, 9)? == "new:450,1075 old:450,1075 old:450,1175"
+    assert windows_of(sheets, places, 2)? == "new:450,1075 old:450,1075"
+    assert windows_of(sheets, places, 0)? == ""
+}
+
+test "a window stays on its sheet, and one that is larger is refused" {
+    let corners = [at(0.0, 0.0), at(10_000.0, 20_000.0)]
+    assert windows_of([sheet_at("a", 2020, 0.0)], corners, 9)? == "a:0,1950 a:900,0"
+    assert choose_windows([sheet_at("a", 2020, 0.0)], corners, 1000, 2000, 1)?.len() == 1
+    for (width, height) in [(1001u32, 50u32), (100, 2001)] {
+        assert (try choose_windows([sheet_at("a", 2020, 0.0)], corners, width, height, 1)).is_err()
+    }
+}

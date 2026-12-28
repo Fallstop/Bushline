@@ -1,0 +1,48 @@
+namespace linz
+
+/// A place in a table that is read in parts, and scratch. A new one stands before the first feature.
+pub struct Parts { priv walk: Walk, priv begun: bool, priv record: std.bytes.Bytes, priv places: Vec<u64> }
+
+pub fn Parts.new() -> Parts { Parts { walk: walk_new(), begun: false, record: std.bytes.Bytes.new(), places: [] } }
+
+/// The attributes that `read` and `read_part` give each feature of a table.
+pub fn Library.columns(l: Library, database: str, table: str) -> Vec<str> fails { carto.SourceError } {
+    let i = library_file(l, database)?
+    let layer = catalogue_find(l.files[i].catalogue, table) catch { e => fail library_trouble(database, table, e) }
+    layer.columns.clone()
+}
+
+/// Read on in a table from where `parts` stopped, in place of what `out` held: features by ascending key, in NZTM
+/// metres, and only those that `wanted` holds for, until they have `points` points or the table ends. It says whether
+/// there were any more.
+pub fn Library.read_part(
+    l: Library, database: str, table: str, wanted: Option<carto.Filter>, points: u64, mut parts: Parts, mut out: carto.Table
+) -> bool needs { Libm } fails { carto.SourceError } {
+    let i = library_file(l, database)?
+    gpkg_part(l.files[i], table, wanted, points, mut parts, mut out) catch { e => fail library_trouble(database, table, e) }
+}
+
+priv fn gpkg_part(
+    g: Gpkg, table: str, wanted: Option<carto.Filter>, points: u64, mut parts: Parts, mut out: carto.Table
+) -> bool needs { Libm } fails { GpkgError } {
+    let layer = catalogue_find(g.catalogue, table)?
+    gpkg_start(layer, mut out)
+    parts.places.clear()
+    let pages = pages_of(g.map.view_of()) catch { e => fail .Sqlite(e) }
+    if !parts.begun { walk_restart(mut parts.walk, pages, layer.rows) catch { e => fail .Sqlite(e) } }
+    parts.begun = true
+    while out.shapes.points.len() < points {
+        let next = walk_next(mut parts.walk, pages) catch { e => fail .Sqlite(e) }
+        let .Some(row) = next else { break }
+        let bytes = page_record(pages, row, mut parts.record) catch { e => fail .Sqlite(e) }
+        let (rows, from) = (out.rows.len(), wkb_mark(out.shapes))
+        gpkg_feature(layer, row.id, bytes, BOX_ALL, mut parts.places, mut out)?
+        if wanted is .Some(f) && out.rows.len() > rows && !f.holds(out.row_values(rows)) {
+            out.rows.truncate(rows)
+            out.values.truncate(rows * out.columns.len())
+            wkb_undo(mut out.shapes, from)
+        }
+    }
+    if layer.geographic { project_points(mut out.shapes.points, 0, out.shapes.points.len()) }
+    !out.rows.is_empty()
+}

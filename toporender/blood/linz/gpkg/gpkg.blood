@@ -116,15 +116,20 @@ pub fn Gpkg.read_with(
 priv fn gpkg_degrees(
     g: Gpkg, table: str, ground: Option<topo.Box>, mut reader: Reader, mut out: carto.Table
 ) -> bool needs { Libm } fails { GpkgError } {
+    let layer = catalogue_find(g.catalogue, table)?
+    gpkg_start(layer, mut out)
+    let reach = if ground is .Some(area) { reach_of(area, layer.geographic) } else { REACH_ALL }
+    gpkg_rows(g.map.view_of(), layer, reach, mut reader, mut out)?
+    layer.geographic
+}
+
+/// Empty a table for features of `layer`.
+priv fn gpkg_start(layer: Layer, mut out: carto.Table) {
     out.columns.clear()
     out.shapes.clear()
     out.rows.clear()
     out.values.clear()
-    let layer = catalogue_find(g.catalogue, table)?
     for c in layer.columns { out.columns.push(c.clone()) }
-    let reach = if ground is .Some(area) { reach_of(area, layer.geographic) } else { REACH_ALL }
-    gpkg_rows(g.map.view_of(), layer, reach, mut reader, mut out)?
-    layer.geographic
 }
 
 priv fn gpkg_rows(file: [u8], layer: Layer, reach: Reach, mut reader: Reader, mut out: carto.Table) fails { GpkgError } {

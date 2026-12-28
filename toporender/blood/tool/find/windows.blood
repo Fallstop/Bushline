@@ -1,0 +1,55 @@
+namespace tool
+
+/// A sheet's file, and the ground that LINZ's index gives the sheet.
+priv struct Indexed { area: topo.Box, code: str, year: u32, width: u32, height: u32, corner: topo.Ground, pixel: f64 }
+
+/// The sheets of LINZ's index that `folder` has a file of, in the index's order.
+priv fn indexed_sheets(
+    library: linz.Library, folder: str
+) -> Vec<Indexed> needs { std.sys.Fs, linz.Libm } fails { std.sys.IoError, carto.SourceError } {
+    let out: Vec<Indexed> = []
+    for place in library.sheets("product", "nztopo50_map_sheet")? {
+        let .Some(file) = linz.Sheet.find(folder, place.code)? else { continue }
+        let s = linz.Sheet.open(file)?
+        out.push(Indexed { area: place.area, code: s.code.clone(), year: s.year(), width: s.width, height: s.height, corner: s.corner, pixel: s.pixel })
+    }
+    out
+}
+
+/// Sheets agree best with today's data when they are new.
+priv fn newest_first(move sheets: Vec<Indexed>) -> Vec<Indexed> {
+    sheets.sort_by { a, b => b.year.cmp(a.year) }
+    sheets
+}
+
+/// A window of a sheet that has a feature at `at`.
+priv struct Found { code: str, year: u32, x: u32, y: u32, at: topo.Ground }
+
+/// So many windows a sheet gives, for the sake of variety.
+priv const PER_SHEET: u64 = 2
+
+/// Up to `limit` windows of `width` by `height` pixels with a feature in their middle, or as near to it as the sheet
+/// allows. Sheets and `places` count in their order.
+priv fn choose_windows(
+    sheets: [Indexed], places: [topo.Ground], width: u32, height: u32, limit: u64
+) -> Vec<Found> fails { Trouble } {
+    let out: Vec<Found> = []
+    for s in sheets {
+        for at in places {
+            if out.len() >= limit { return out }
+            if at.x < s.area.min_x || at.x > s.area.max_x || at.y < s.area.min_y || at.y > s.area.max_y { continue }
+            // Parts of the index may share a file.
+            if out.count({ f => f.code == s.code }) >= PER_SHEET { break }
+            check_room(s.code, s.width, s.height, width, height)?
+            let x = window_from((at.x - s.corner.x) / s.pixel, width, s.width)
+            let y = window_from((s.corner.y - at.y) / s.pixel, height, s.height)
+            out.push(Found { code: s.code.clone(), year: s.year, x, y, at })
+        }
+    }
+    out
+}
+
+/// Where a window of `size` pixels begins that has `middle` in its middle, on a side of `all` pixels.
+priv fn window_from(middle: f64, size: u32, all: u32) -> u32 {
+    (middle - size.to_f64() / 2.0).max(0.0).min((all - size).to_f64()).to_u32()
+}
