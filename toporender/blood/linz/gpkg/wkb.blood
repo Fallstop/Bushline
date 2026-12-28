@@ -14,17 +14,20 @@ pub enum GeometryError {
 @derive(Copy)
 priv struct Wkb { bytes: [u8], at: u64, little: bool }
 
-/// Points as they lie in the file: `step` bytes each, of which the first sixteen are kept.
+/// Points as they lie in the file, from `at` in the geometry: `step` bytes each, of which the first sixteen are kept.
 @derive(Copy)
-priv struct WkbRun { bytes: [u8], step: u64, little: bool }
+priv struct WkbRun { bytes: [u8], at: u64, step: u64, little: bool }
 
 /// How far the shapes were filled before a geometry.
 @derive(Copy)
 priv struct WkbMark { points: u64, runs: u64, polygons: u64 }
 
 /// Read a GeoPackage geometry to the end of `out`: its row, or none when it is empty. Parts of a multi-part geometry
-/// whose box misses `near` are left out. A whole feature never is: the index chose it.
-priv fn wkb_read(blob: [u8], near: Option<topo.Box>, mut out: carto.Shapes) -> Option<carto.Row> fails { GeometryError } {
+/// whose box misses `near` are left out. A whole feature never is: the index chose it. `places` gets the place in the
+/// geometry of each line and ring.
+priv fn wkb_read(
+    blob: [u8], near: Option<topo.Box>, mut out: carto.Shapes, mut places: Vec<u64>
+) -> Option<carto.Row> fails { GeometryError } {
     if blob.len() < 8 || !blob.starts_with(b"GP") { fail .NotAGeometry }
     let flags = blob[3]
     if flags & 0x10 != 0 { return .None }
@@ -37,7 +40,7 @@ priv fn wkb_read(blob: [u8], near: Option<topo.Box>, mut out: carto.Shapes) -> O
     }
     let from = WkbMark { points: out.points.len(), runs: out.runs.len(), polygons: out.polygons.len() }
     let w = Wkb { bytes: blob, at: 8 + envelope, little: true }
-    wkb_geometry(mut w, .None, near, mut out)?
+    wkb_geometry(mut w, .None, near, mut out, mut places)?
     // A collection that mixes kinds is drawn as the widest of them.
     if out.polygons.len() > from.polygons { return .Some(wkb_row(.Polygons, from.polygons, out.polygons.len())) }
     if out.runs.len() > from.runs { return .Some(wkb_row(.Lines, from.runs, out.runs.len())) }
@@ -51,7 +54,7 @@ priv fn wkb_row(kind: carto.Kind, start: u64, end: u64) -> carto.Row {
 
 /// Read one geometry. `near` applies to it, and `inner` to the parts of a collection.
 priv fn wkb_geometry(
-    mut w: Wkb, near: Option<topo.Box>, inner: Option<topo.Box>, mut out: carto.Shapes
+    mut w: Wkb, near: Option<topo.Box>, inner: Option<topo.Box>, mut out: carto.Shapes, mut places: Vec<u64>
 ) fails { GeometryError } {
     if w.at >= w.bytes.len() { fail .Truncated }
     w.little = w.bytes[w.at] == 1
@@ -74,7 +77,7 @@ priv fn wkb_geometry(
         }
         2 => {
             let run = wkb_ring(mut w, step)?
-            if wkb_wanted(run, near) { wkb_keep_line(run, mut out) }
+            if wkb_wanted(run, near) { wkb_keep_line(run, mut out, mut places) }
         }
         3 => {
             let rings = wkb_u32(mut w)?
@@ -84,11 +87,11 @@ priv fn wkb_geometry(
                 let run = wkb_ring(mut w, step)?
                 // The outer ring speaks for the polygon.
                 if i == 0 { wanted = wkb_wanted(run, near) }
-                if wanted { wkb_keep_line(run, mut out) }
+                if wanted { wkb_keep_line(run, mut out, mut places) }
             }
             if wanted { out.end_polygon(from) }
         }
-        4 | 5 | 6 | 7 => for _ in 0..wkb_u32(mut w)? { wkb_geometry(mut w, inner, inner, mut out)? }
+        4 | 5 | 6 | 7 => for _ in 0..wkb_u32(mut w)? { wkb_geometry(mut w, inner, inner, mut out, mut places)? }
         other => fail .Kind(other)
     }
 }
@@ -111,7 +114,7 @@ priv fn wkb_run(mut w: Wkb, n: u64, step: u64) -> WkbRun fails { GeometryError }
     if n * step > w.bytes.len() - w.at { fail .Truncated }
     let at = w.at
     w.at += n * step
-    WkbRun { bytes: w.bytes[at..w.at], step, little: w.little }
+    WkbRun { bytes: w.bytes[at..w.at], at, step, little: w.little }
 }
 
 @inline(always) priv fn wkb_point(run: WkbRun, i: u64) -> topo.Ground {
@@ -138,7 +141,8 @@ priv fn wkb_keep(run: WkbRun, mut points: Vec<topo.Ground>) {
     for i in 0..n { points.push(wkb_point(run, i)) }
 }
 
-priv fn wkb_keep_line(run: WkbRun, mut out: carto.Shapes) {
+priv fn wkb_keep_line(run: WkbRun, mut out: carto.Shapes, mut places: Vec<u64>) {
+    places.push(run.at)
     let at = out.points.len()
     wkb_keep(run, mut out.points)
     out.end_run(at)

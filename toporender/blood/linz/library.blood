@@ -1,6 +1,6 @@
 namespace linz
 
-/// The GeoPackages that a style draws from, open for reading by any number of threads.
+/// The GeoPackages that a style draws from, open for reading. Each worker opens its own: see `Gpkg`.
 pub linear struct Library { priv names: Vec<str>, priv files: Vec<Gpkg> }
 
 /// Open the files that a style's `databases` name, each a path below `folder`.
@@ -40,19 +40,36 @@ pub fn Library.close(move l: Library) {
 pub fn Library.read(
     l: Library, database: str, table: str, area: Option<topo.Box>, mut reader: Reader, mut out: carto.Table
 ) needs { Libm } fails { carto.SourceError } {
+    let i = library_file(l, database)?
+    l.files[i].read(table, area, mut reader, mut out) catch { e => fail library_trouble(database, table, e) }
+}
+
+priv fn library_file(l: Library, database: str) -> u64 fails { carto.SourceError } {
     let .Some(i) = l.names.find_index { n => n == database } else {
         fail carto.SourceError { why: "the style names no database `$database`" }
     }
-    l.files[i].read(table, area, mut reader, mut out) catch {
-        e => fail carto.SourceError { why: "$database.$table: ${gpkg_trouble(e)}" }
-    }
+    i
 }
 
-/// Answers a scene from a library. Workers may share it.
+/// Answers a scene from a library.
 pub layer FromLibrary(l: Library): carto.Features needs { Libm } {
     fn query(db: str, table: str, area: topo.Box, mut out: carto.Table) fails { carto.SourceError } {
         l.read(db, table, .Some(area), mut Reader.new(), mut out)?
     }
+}
+
+/// The same answers, sooner where many scenes lie side by side: all workers share the shelves of `open_shelves`.
+pub layer FromShelves(l: Library, shelves: Vec<Mutex<Shelf>>): carto.Features needs { Libm } {
+    fn query(db: str, table: str, area: topo.Box, mut out: carto.Table) fails { carto.SourceError } {
+        let i = library_file(l, db)?
+        l.files[i].read_with(shelves, i, table, .Some(area), mut Reader.new(), mut out) catch {
+            e => fail library_trouble(db, table, e)
+        }
+    }
+}
+
+priv fn library_trouble(database: str, table: str, e: GpkgError) -> carto.SourceError {
+    carto.SourceError { why: "$database.$table: ${gpkg_trouble(e)}" }
 }
 
 priv fn gpkg_trouble(e: GpkgError) -> str {

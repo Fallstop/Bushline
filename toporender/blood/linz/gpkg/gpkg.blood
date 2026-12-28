@@ -17,15 +17,24 @@ pub enum GpkgError {
     Default(str)
 }
 
-/// A GeoPackage, open for reading by any number of threads. It takes no lock and writes nothing, so nobody may write to
-/// the file meanwhile: whoever replaces it writes a new one and renames that.
+/// A GeoPackage, open for reading. It takes no lock and writes nothing, so nobody may write to the file meanwhile:
+/// whoever replaces it writes a new one and renames that. A thread cannot borrow it from another, so each opens its own,
+/// which costs little: the system keeps the file's pages once for all.
 pub linear struct Gpkg { priv map: std.ReadMap, priv catalogue: Catalogue }
 
-/// Scratch of a query, one for each thread.
-pub struct Reader { priv search: RtreeSearch, priv hits: Vec<i64>, priv walk: Walk, priv record: std.bytes.Bytes }
+/// Scratch of a query.
+pub struct Reader {
+    priv search: RtreeSearch
+    priv hits: Vec<i64>
+    priv walk: Walk
+    priv record: std.bytes.Bytes
+    /// Where each line and ring that was read lies: its feature's key, and its place in the geometry.
+    priv ids: Vec<i64>
+    priv places: Vec<u64>
+}
 
 pub fn Reader.new() -> Reader {
-    Reader { search: rtree_search_new(), hits: [], walk: walk_new(), record: std.bytes.Bytes.new() }
+    Reader { search: rtree_search_new(), hits: [], walk: walk_new(), record: std.bytes.Bytes.new(), ids: [], places: [] }
 }
 
 /// Open the GeoPackage at `path`. A journal beside it means that a writer did not finish, which only SQLite can put
@@ -78,6 +87,35 @@ priv fn reach_of(ground: topo.Box, geographic: bool) -> Reach needs { Libm } {
 pub fn Gpkg.read(
     g: Gpkg, table: str, ground: Option<topo.Box>, mut reader: Reader, mut out: carto.Table
 ) needs { Libm } fails { GpkgError } {
+    if gpkg_degrees(g, table, ground, mut reader, mut out)? {
+        project_points(mut out.shapes.points, 0, out.shapes.points.len())
+    }
+}
+
+/// The same, with the metres of long lines from `shelves` where they have them. `file` tells the GeoPackages that share
+/// the shelves apart.
+pub fn Gpkg.read_with(
+    g: Gpkg, shelves: Vec<Mutex<Shelf>>, file: u64, table: str, ground: Option<topo.Box>, mut reader: Reader,
+    mut out: carto.Table
+) needs { Libm } fails { GpkgError } {
+    if !gpkg_degrees(g, table, ground, mut reader, mut out)? { return }
+    let first_page = catalogue_find(g.catalogue, table)?.rows
+    let done: u64 = 0
+    for i in 0..out.shapes.runs.len() {
+        let run = out.shapes.runs[i]
+        if run.len() < SHELF_LEAST { continue }
+        project_points(mut out.shapes.points, done, run.start.to_u64())
+        done = run.end.to_u64()
+        let name = LineName { file, table: first_page, id: reader.ids[i], place: reader.places[i] }
+        shelves_project(shelves[..], name, mut out.shapes.points, run)
+    }
+    project_points(mut out.shapes.points, done, out.shapes.points.len())
+}
+
+/// Read features as they lie in the file, and say whether that is in longitude and latitude.
+priv fn gpkg_degrees(
+    g: Gpkg, table: str, ground: Option<topo.Box>, mut reader: Reader, mut out: carto.Table
+) -> bool needs { Libm } fails { GpkgError } {
     out.columns.clear()
     out.shapes.clear()
     out.rows.clear()
@@ -86,24 +124,29 @@ pub fn Gpkg.read(
     for c in layer.columns { out.columns.push(c.clone()) }
     let reach = if ground is .Some(area) { reach_of(area, layer.geographic) } else { REACH_ALL }
     gpkg_rows(g.map.view_of(), layer, reach, mut reader, mut out)?
-    if layer.geographic { for p in mut out.shapes.points { p = to_nztm(topo.LngLat { lng: p.x, lat: p.y }) } }
+    layer.geographic
 }
 
 priv fn gpkg_rows(file: [u8], layer: Layer, reach: Reach, mut reader: Reader, mut out: carto.Table) fails { GpkgError } {
     let pages = pages_of(file) catch { e => fail .Sqlite(e) }
+    reader.ids.clear()
+    reader.places.clear()
     rtree_find(mut reader.search, pages, layer.index, reach.area, mut reader.hits) catch { e => fail .Sqlite(e) }
     walk_restart(mut reader.walk, pages, layer.rows) catch { e => fail .Sqlite(e) }
     for id in reader.hits {
         let found = walk_to(mut reader.walk, pages, id) catch { e => fail .Sqlite(e) }
         if found is .Some(row) {
             let bytes = page_record(pages, row, mut reader.record) catch { e => fail .Sqlite(e) }
-            gpkg_feature(layer, id, bytes, reach.near, mut out)?
+            gpkg_feature(layer, id, bytes, reach.near, mut reader.places, mut out)?
+            while reader.ids.len() < reader.places.len() { reader.ids.push(id) }
         }
     }
 }
 
 /// Add the feature that a row's record holds, unless it has no shape.
-priv fn gpkg_feature(layer: Layer, id: i64, bytes: [u8], near: topo.Box, mut out: carto.Table) fails { GpkgError } {
+priv fn gpkg_feature(
+    layer: Layer, id: i64, bytes: [u8], near: topo.Box, mut places: Vec<u64>, mut out: carto.Table
+) fails { GpkgError } {
     let from = out.values.len()
     let shape: Option<carto.Row> = .None
     let record = record_of(bytes) catch { e => fail .Sqlite(e) }
@@ -119,7 +162,7 @@ priv fn gpkg_feature(layer: Layer, id: i64, bytes: [u8], near: topo.Box, mut out
         match field {
             .Shape => {
                 let .Blob(a, b) = value else { break }
-                shape = wkb_read(bytes[a..b], .Some(near), mut out.shapes) catch { e => fail .Geometry(e) }
+                shape = wkb_read(bytes[a..b], .Some(near), mut out.shapes, mut places) catch { e => fail .Geometry(e) }
                 if shape is .None { break }
             }
             .Rowid => out.values.push(.Num(id.to_f64()))
