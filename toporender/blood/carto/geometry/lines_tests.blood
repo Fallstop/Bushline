@@ -17,6 +17,9 @@ test "a short line stretches about its middle" {
 test "an offset copes with repeats, hairpins and rings" {
     // A repeated point makes no spike.
     for p in plot_offset([0.0, 0.0, 10.0, 0.0, 10.0, 0.0, 20.0, 0.0], 1.0) { assert (p.y - 1.0).abs() < 1e-9 }
+    // It lies to the left of the way, whichever that is.
+    let steep = plot_offset([0.0, 0.0, 30.0, 40.0], 5.0)
+    assert metres(steep[0], plot_at(-4.0, 3.0)) < 1e-9 && metres(steep[1], plot_at(26.0, 43.0)) < 1e-9
     // A square corner is mitred to an offset either way.
     let corner = plot_offset([0.0, 0.0, 10.0, 0.0, 10.0, 10.0], 1.0)[1]
     assert (corner.x - 9.0).abs() < 1e-9 && (corner.y - 1.0).abs() < 1e-9
