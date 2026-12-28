@@ -19,6 +19,7 @@ Lock {
       commit: "427981f4d5a53da52eaa1f70b75170bd23c2de46"
       hash: "blake3:bee8780476b76997296784ad15dbf615c57e1adab89f4223d501029fb91e6af0"
       path: "pkg/image"
+      test_only: true
     }
     LockedDep {
       name: "xml"
