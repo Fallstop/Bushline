@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import nz.bushline.app.BushlineApplication
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.PageNav
 import nz.bushline.app.shell.PeekArea
@@ -65,7 +66,8 @@ fun ColumnScope.LibraryPage(actions: ShellActions, live: LiveUi, nav: PageNav) {
     Group()
     CountRow("Your position", null, Icons.Locate) { open(Route.Position) }
     if (live.pebbleRefuses) PebbleRow()
-    CountRow("About Bushline", null, Icons.Info, divider = false) { open(Route.About) }
+    val updates = (LocalContext.current.applicationContext as BushlineApplication).graph.updates?.state?.collectAsStateWithLifecycle()
+    CountRow("About Bushline", null, Icons.Info, alert = UpdateText.alert(updates?.value), divider = false) { open(Route.About) }
 }
 
 /** Only while the user has not allowed Bushline in the Pebble app, which is the one place to do so. */

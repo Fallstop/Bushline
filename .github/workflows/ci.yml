@@ -152,9 +152,11 @@ jobs:
       - name: App unit tests, lint and debug APK
         run: ./gradlew :androidApp:testDebugUnitTest :androidApp:lintDebug :androidApp:assembleDebug --console=plain
 
-      # Proves R8 and resource shrinking still build; CI has no signing key, so the APK and AAB are unsigned.
+      # Proves R8 and resource shrinking still build, with the updater and without it; CI has no signing key, so the APK and AAB are unsigned.
       - name: Minified release (unsigned)
-        run: ./gradlew :androidApp:assembleRelease :androidApp:bundleRelease -Pbushline.allowUnsignedRelease=true --console=plain
+        run: |
+          ./gradlew :androidApp:assembleRelease -Pbushline.channel=github -Pbushline.allowUnsignedRelease=true --console=plain
+          ./gradlew :androidApp:bundleRelease -Pbushline.channel=play -Pbushline.allowUnsignedRelease=true --console=plain
 
       - uses: actions/upload-artifact@v7
         if: always()
