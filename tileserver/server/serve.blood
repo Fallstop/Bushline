@@ -84,7 +84,7 @@ pub fn serve(listener: std.os.Fd, how: Service)
     let swept = s.now
     let deadline = i64.MAX
     while !s.stopping || s.open > 0 && s.now < deadline {
-        let wait: u64 = if s.again.is_empty() { SECOND.to_u64() } else { 0 }
+        let wait: u64 = if s.again.is_empty() && s.orders.is_empty() { SECOND.to_u64() } else { 0 }
         events.clear()
         let _ = std.sys.Poll.wait(mut s.poller, mut events, .Some(wait))?
         s.tick()
