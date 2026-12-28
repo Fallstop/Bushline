@@ -138,7 +138,7 @@ bool link_waits(uint8_t type) { return find(type); }
 // It is for the app alone, which does not answer it.
 static void fail(Waiting *w) {
   uint8_t sorry[] = { w->type & ~BY_APP, SORRY_NO_ANSWER };
-  clear(w);
+  link_forget(w->type);
   s_take(TELL_SORRY | BY_APP, sorry, sizeof sorry);
 }
 
@@ -152,6 +152,11 @@ void link_send(uint8_t type, const void *body, int length) {
   if (!for_app(w)) want_script();
   else if (with_app(type) && !link_by_app(type == (ASK_ROUTE | BY_APP) ? ROUTE_BIT + copy[0] : type & ~BY_APP)) fail(w);
   pump();
+}
+
+void link_knock(void) {
+  uint8_t say[5] = { PHONE_SAY };
+  if (FOR_APP) send(ASK_PHONE | BY_APP, say, sizeof say);
 }
 
 void link_came(const uint8_t *tile) {

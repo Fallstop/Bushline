@@ -28,6 +28,8 @@ LinkState link_state(void);
 bool link_by_app(uint8_t type);
 // Whether it is there.
 bool link_app(void);
+// Asks it once how its walk is, though it is taken to be gone. If it says anything, it is there.
+void link_knock(void);
 
 // Queues a message, of LINK_MOST bytes at the most. One of the same type still waiting is replaced.
 #define LINK_MOST 231

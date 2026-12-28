@@ -41,6 +41,7 @@ int main(void) {
       ask(type, level[keep], first[keep], 16);
       if (rand() % 4 == 0) link_send(ASK_LIST, "a", 1);
       if (rand() % 4 == 0) link_send(ASK_ROUTE, "a", 1);
+      if (rand() % 8 == 0) link_knock();
       // The app alone is asked this, and there is always a word on it: from it, or that there is none.
       if (rand() % 2) {
         uint8_t about = rand() % 2 ? ASK_PHONE : ASK_ROUTE, body[5] = { rand() % 2 ? ROUTE_PHONE : ROUTE_BACK };

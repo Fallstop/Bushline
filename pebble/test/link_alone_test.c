@@ -67,11 +67,12 @@ static void the_app_goes(void) {
     printf("  %s app: told after %d ms\n", dead ? "a dead" : "a silent", took);
     g_app.mute = false;
     if (dead) phone_starts(&g_app);
-    else phone_ready(&g_app, 0);
+    else link_knock();
     run(1000);
+    CHECK(link_app(), "it is there again");
     link_send(PHONE, SAY, 5);
     over(PHONE, 1000);
-    SAME(s_theirs[ASK_PHONE], 1);
+    SAME(s_theirs[ASK_PHONE], dead ? 1 : 2);
     close(dead ? "app is dead" : "app is silent");
   }
 }

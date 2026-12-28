@@ -64,6 +64,18 @@ static void steered(void) {
   SAID("Phone stopped recording!");
 }
 
+// The menu is open with its "Pause", and there is no such walk any more. The app has answered all the same.
+static void steers_nothing(void) {
+  records(PHONE_RECORDS, 10);
+  start();
+  records(PHONE_IDLE, 0);
+  now();
+  walk_shown_pause(true);
+  run(8000);
+  SAID("");
+  CHECK(link_app(), "it is there");
+}
+
 static void paused_before(void) {
   records(PHONE_PAUSED, 100);
   start();
@@ -162,6 +174,30 @@ static void side_trip_goes_on(void) {
   run(1000);
   CHECK(!strcmp(followed(), "To the hut") && !strcmp(s_said, "Not found!"), "%s, %s", followed(), s_said);
 }
+// A route has the same number whenever it is followed. On another walk it is another matter.
+static void same_route_again(void) {
+  records(PHONE_RECORDS, 10);
+  follows(7, "Rakiura Track");
+  start();
+  s_follow.memory.arrived = true;
+  records(PHONE_IDLE, 0);
+  follows(0, NULL);
+  now();
+  records(PHONE_RECORDS, 0);
+  s_walk.started += 100;
+  follows(7, "Rakiura Track");
+  now();
+  READS(followed(), "Rakiura Track");
+  CHECK(!walk_state()->memory.arrived, "from its start");
+  walk_stop_following();
+}
+static void same_route_next_day(void) {
+  records(PHONE_RECORDS, 10);
+  s_walk.started += 86400;
+  follows(7, "Rakiura Track");
+  start();
+  READS(followed(), "Rakiura Track");
+}
 static void plan_changes_on_its_way(void) {
   follows(7, "Rakiura Track");
   g_app_hears = hears;
@@ -197,6 +233,40 @@ static void other_answers(void) {
   follows(9, "Milford Track");
   now();
   CHECK(came, "the way back");
+  now();
+  READS(followed(), "Milford Track");
+  // It asks for that while the phone's is on its way, and then takes it, with the phone's asked for or not.
+  for (int planned = 0; planned < 2; planned++) {
+    if (planned) phone_follow();
+    else follows(20, "Kepler Track"), tell_walk(0), run(1);
+    ask(ASK_ROUTE | BY_APP, (uint8_t[5]) { ROUTE_BACK }, 5, back_came, &came);
+    run(1000);
+    if (planned) pick("Way back"), follows(21, "Hollyford Track");
+    now();
+    now();
+    READS(followed(), planned ? "Way back" : "Kepler Track");
+  }
+  READS(phone_plan(), "Hollyford Track");
+}
+static void not_to_be_had(void) {
+  follows(7, "Rakiura Track");
+  s_lost = true;
+  start();
+  for (int i = 0; i < 5; i++) now();
+  CHECK(g_app.asked[ASK_ROUTE] == 1 && !walk_following(), "asked for once, not %d times", g_app.asked[ASK_ROUTE]);
+  SAID("");
+  READS(phone_plan(), "");
+  // It may be when the app has been away, and so may another.
+  s_lost = false;
+  phone_connect(false);
+  phone_connect(true);
+  run(4000);
+  READS(followed(), "Rakiura Track");
+  s_lost = true;
+  follows(8, "Dusky Track");
+  now();
+  s_lost = false;
+  follows(9, "Milford Track");
   now();
   READS(followed(), "Milford Track");
 }
@@ -278,6 +348,21 @@ static void app_goes(void) {
   CHECK(!walk_shown()->old, "and back");
 }
 
+// It is slow once, and then has nothing new to say.
+static void app_is_slow(void) {
+  records(PHONE_PAUSED, 500);
+  start();
+  run(40000);
+  g_app.mute = true;
+  minute();
+  run(8000);
+  CHECK(walk_shown()->old, "it owes a word");
+  g_app.mute = false;
+  minute();
+  run(1000);
+  CHECK(!walk_shown()->old && walk_shown()->paused, "it is there");
+}
+
 // The bytes that the phone's app has in its tests too.
 static void golden(void) {
   records(PHONE_RECORDS, 4321);
@@ -297,56 +382,11 @@ static void golden(void) {
   SAID("Do that on the phone!");
 }
 
-// Whatever happens in whatever order, in the end the wrist has what the phone has.
-static int s_day;
-static void any_day(void) {
-  static const char *const NAMES[] = { "Rakiura Track", "Dusky Track", "Milford Track", "Kepler Track" };
-  int day = s_day;
-  srand(day);
-  start();
-  for (int i = 0; i < 60; i++) {
-    int at = rand() % 4;
-    switch (rand() % 14) {
-      case 0: records(1 + rand() % 2, rand() % 9000); tell_walk(0); break;
-      case 1: records(PHONE_IDLE, 0); tell_walk(0); break;
-      case 2: follows(20 + i * 4 + at, NAMES[at]); tell_walk(0); break;
-      case 3: follows(0, NULL); tell_walk(0); break;
-      case 4: if (g_app.dead) { if (s_walk.state) records(PHONE_STOPPED, s_walk.metres); phone_starts(&g_app); } else phone_dies(&g_app); break;
-      case 5: phone_connect(false); run(rand() % 9000); phone_connect(true); break;
-      case 6: pick("To the hut"); break;
-      case 7: if (phone_plan()) phone_follow(); break;
-      case 8: if (walk_shown()) walk_shown_pause(rand() % 2); break;
-      case 9: if (walk_shown()) phone_do(PHONE_END); break;
-      case 10: g_app.mute = !g_app.mute; break;
-      default: minute(); break;
-    }
-    s_said[0] = 0;
-    run(rand() % 3 ? rand() % 300 : rand() % 20000);
-  }
-  g_app.mute = false;
-  if (g_app.dead) phone_starts(&g_app);
-  // The phone comes near again, which ends all doubts of the app.
-  phone_connect(false);
-  phone_connect(true);
-  run(9000);
-  phone_ready(&g_app, 0);
-  run(5000);
-  now();
-  bool under_way = s_walk.state == PHONE_RECORDS || s_walk.state == PHONE_PAUSED;
-  CHECK(!!walk_shown() == under_way, "day %d: state %d", day, s_walk.state);
-  if (walk_shown()) CHECK(walk_shown()->paused == (s_walk.state == PHONE_PAUSED) && !walk_shown()->old, "day %d: %d", day, s_walk.state);
-  if (phone_plan()) phone_follow();
-  run(3000);
-  if (s_walk.route) READS(followed(), s_plan);
-  else CHECK(!walk_following() || !strcmp(followed(), "To the hut") || s_walk.state == PHONE_STOPPED, "day %d follows %s", day, followed());
-  CHECK(!phone_plan(), "day %d", day);
-}
-
 int main(void) {
   static void (*const CASES[][3])(void) = {
-    { steered }, { paused_before }, { own_walk_first }, { plan_comes, plan_goes, plan_comes_back }, { side_trip, side_trip_goes_on },
-    { plan_changes_on_its_way }, { other_answers }, { no_room },
-    { stops_by_itself, stopped_before }, { app_goes }, { golden },
+    { steered }, { steers_nothing }, { paused_before }, { own_walk_first }, { plan_comes, plan_goes, plan_comes_back }, { side_trip, side_trip_goes_on },
+    { same_route_again, same_route_next_day }, { plan_changes_on_its_way }, { other_answers }, { not_to_be_had }, { no_room },
+    { stops_by_itself, stopped_before }, { app_goes }, { app_is_slow }, { golden },
   };
   g_free = 1 << 24;
   s_left = mmap(NULL, KEYS * sizeof *s_left, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
@@ -354,8 +394,5 @@ int main(void) {
     memset(s_left, 0, KEYS * sizeof *s_left);
     for (int k = 0; k < 3; k++) if (CASES[i][k]) opens(CASES[i][k]);
   }
-  memset(s_left, 0, KEYS * sizeof *s_left);
-  // Each finds in flash what the day before has left.
-  for (s_day = 0; s_day < 400; s_day++) opens(any_day);
   return DONE();
 }

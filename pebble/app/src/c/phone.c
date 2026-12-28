@@ -12,9 +12,9 @@ typedef struct __attribute__((packed)) {
   uint32_t started, metres, route;
 } Told;
 
-// The body of ASK_ROUTE, and what its answer begins with.
+// The body of ASK_ROUTE, where from and which, and what its answer begins with. ASK_PHONE has what to do, and to which walk.
 typedef struct __attribute__((packed)) {
-  uint8_t from;
+  uint8_t what;
   uint32_t id;
 } Named;
 
@@ -23,6 +23,7 @@ static struct {
   uint32_t heard;   // when that was
   Named wanted;     // the route last asked for
   bool live;        // nothing says that it is no longer so
+  bool missed;      // its route could not be had, and is not asked for again until it has another or has been away
   bool planned;     // the walker has asked for the phone's route
   uint8_t asked;    // what the walker wants done with the walk, until it is
 } s;
@@ -31,6 +32,7 @@ static struct {
 static struct {
   uint32_t stopped;  // the walk that is known to have stopped by itself
   uint32_t route;    // the phone's, once it has been here
+  uint32_t walk;     // that it was for. The same route on another walk begins anew
   bool followed;     // what the watch follows, if anything, is that route
   char name[NAME + 1];
 } s_kept;
@@ -53,6 +55,7 @@ static void came(void *context, const uint8_t *body, int length, const char *tro
       return;
     }
     s_kept.route = s.wanted.id;
+    s_kept.walk = s.told.started;
     memcpy(s_kept.name, blob + 3, NAME);
     s_kept.name[blob[2]] = 0;
     if (s.planned || s_kept.followed || !walk_following()) {
@@ -66,6 +69,7 @@ static void came(void *context, const uint8_t *body, int length, const char *tro
     walk_say(trouble, true);
   }
   s.planned = false;
+  s.missed = trouble;
   // The phone may have taken another meanwhile.
   if (s.told.route && s.told.route != s.wanted.id) ask_route();
 }
@@ -88,7 +92,7 @@ void phone_follow(void) {
 }
 
 void phone_left(void) {
-  s_kept.followed = false;
+  s.planned = s_kept.followed = false;
   save();
 }
 
@@ -104,15 +108,19 @@ static void done(void *context, const uint8_t *body, int length, const char *tro
 }
 
 void phone_do(uint8_t what) {
-  struct __attribute__((packed)) { uint8_t what; uint32_t started; } body = { what, what ? s.told.started : 0 };
+  Named body = { what, what ? s.told.started : 0 };
   s.asked = what;
   ask(ASK_PHONE | BY_APP, &body, sizeof body, done, &s);
 }
 
+static bool under_way(void) { return s.told.state == PHONE_RECORDS || s.told.state == PHONE_PAUSED; }
+
 bool phone_told(const uint8_t *body, int length) {
-  if (length < (int)sizeof s.told) return false;
-  bool same = !memcmp(body + 2, &s.told.started, 4), fresh = !s.live, news = body[0] != s.told.state;
-  memcpy(&s.told, body, sizeof s.told);
+  const Told *now = (const Told *)body;
+  if (length < (int)sizeof *now) return false;
+  bool same = now->started == s.told.started, news = now->state != s.told.state;
+  if (!s.live || now->route != s.told.route) s.missed = false;
+  s.told = *now;
   s.heard = time(NULL);
   s.live = true;
   uint8_t state = s.told.state;
@@ -124,9 +132,9 @@ bool phone_told(const uint8_t *body, int length) {
     if (stopped) walk_say("Phone stopped recording", true);
   }
   // The watch follows what the phone does, but for a route that the walker chose here. Each new one is asked
-  // for, if only for its name. One that could not be had is asked for again once the app has been away.
+  // for, if only for its name.
   if (route) {
-    if (route != s_kept.route && (fresh || route != s.wanted.id)) ask_route();
+    if ((route != s_kept.route || s.told.started != s_kept.walk) && !s.missed) ask_route();
   } else if (s_kept.route && !stopped) {
     // Who walks on after the phone has let them down still needs the way.
     if (s_kept.followed) walk_stop_following();
@@ -135,7 +143,7 @@ bool phone_told(const uint8_t *body, int length) {
   }
   app_tell(EVENT_WALK);
   // A word that crosses the question is no answer to it. Pausing leads to state 2, carrying on to 1, and ending to 0.
-  return !same || stopped || !s.asked || state == PHONE_STOPPED - s.asked;
+  return !same || !under_way() || !s.asked || state == PHONE_STOPPED - s.asked;
 }
 
 void phone_gone(void) {
@@ -143,18 +151,20 @@ void phone_gone(void) {
   app_tell(EVENT_WALK);
 }
 
-static bool under_way(void) { return s.told.state == PHONE_RECORDS || s.told.state == PHONE_PAUSED; }
-
 void phone_minute(void) {
-  if (under_way() && time(NULL) - s.heard >= QUIET && !link_waits(ASK_PHONE | BY_APP)) phone_do(PHONE_SAY);
+  if (!under_way() || time(NULL) - s.heard < QUIET || link_waits(ASK_PHONE | BY_APP)) return;
+  // Of a walk that is paused an app that was only slow has nothing to say by itself.
+  if (s.live) phone_do(PHONE_SAY);
+  else link_knock();
 }
 
 const WalkShown *walk_shown(void) {
   static WalkShown shown;
   const Track *track = walk_track();
   if (track) shown = (WalkShown) { 0, walk_paused(), track->totals.started, track_metres(track), 0 };
-  else shown = (WalkShown) { BY_APP, s.told.state == PHONE_PAUSED, s.told.started, s.told.metres, s.live ? 0 : s.heard };
-  return track || under_way() ? &shown : NULL;
+  else if (under_way()) shown = (WalkShown) { BY_APP, s.told.state == PHONE_PAUSED, s.told.started, s.told.metres, s.live ? 0 : s.heard };
+  else return NULL;
+  return &shown;
 }
 
 void walk_shown_pause(bool pause) {

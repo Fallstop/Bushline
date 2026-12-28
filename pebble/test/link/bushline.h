@@ -39,6 +39,7 @@ static const char *s_plan;     // the name of its route
 static int s_long = 40;        // and its points
 static bool s_refuses;         // to do what the watch asks
 static bool s_spoilt;          // its route does not open
+static bool s_lost;            // or cannot be had
 
 static int route(uint8_t *blob, const char *name) {
   static Line line;
@@ -64,16 +65,16 @@ static void hears(uint8_t type, const uint8_t *body, int length) {
   } else if (type == ASK_PHONE) {
     SAME(length, 5);
     if (s_refuses && body[0]) return phone_says(&g_app, 20, TELL_SORRY, (uint8_t[]) { type, SORRY_ON_PHONE }, 2);
-    if (id == s_walk.started && s_walk.state != PHONE_STOPPED) {
+    if (id && id == s_walk.started && s_walk.state != PHONE_STOPPED) {
       if (body[0] == PHONE_PAUSE) s_walk.state = PHONE_PAUSED;
       if (body[0] == PHONE_CARRY_ON) s_walk.state = PHONE_RECORDS;
-      if (body[0] == PHONE_END) s_walk = (Told) { .flags = s_walk.flags, .route = s_walk.route };
+      if (body[0] == PHONE_END) s_walk = (Told) { 0 };
     }
     tell_walk(20);
   } else if (type == ASK_ROUTE) {
     CHECK(length == 5, "of %d bytes", length);
     if (body[0] == ROUTE_BACK) return phone_says(&g_app, 20, TELL_ROUTE, body, 5);
-    if (id != s_walk.route) return phone_says(&g_app, 20, TELL_SORRY, (uint8_t[]) { type, SORRY_GONE }, 2);
+    if (s_lost || id != s_walk.route) return phone_says(&g_app, 20, TELL_SORRY, (uint8_t[]) { type, SORRY_GONE }, 2);
     memcpy(answer, body, 5);
     int n = route(answer + 5, s_plan);
     phone_says(&g_app, 20, TELL_ROUTE, answer, 5 + (s_spoilt ? 60 : n));
