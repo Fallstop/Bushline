@@ -1,0 +1,38 @@
+namespace carto
+
+/// The length of (x, y), to the same bits on every machine: Borges, "An improved algorithm for hypot(a, b)", 2019, in
+/// the form without fused steps. `std.f64.hypot` rounds the last bit another way now and then.
+@inline pub fn hypot(x: f64, y: f64) -> f64 {
+    let (ax, ay) = (x.abs(), y.abs())
+    let (a, b) = if ax < ay { (ay, ax) } else { (ax, ay) }
+    if a > HYPOT_HUGE || b < HYPOT_TINY { return hypot_extreme(a, b) }
+    if b <= a * HYPOT_LOST { a + b } else { hypot_corrected(a, b) }
+}
+
+@inline(always) priv fn hypot_corrected(a: f64, b: f64) -> f64 {
+    let h = (a * a + b * b).sqrt()
+    let (p, q) = if h <= 2.0 * b {
+        let d = h - b;
+        (a * (2.0 * d - a), (d - 2.0 * (a - b)) * d)
+    } else {
+        let d = h - a;
+        (2.0 * d * (a - 2.0 * b), (4.0 * d - b) * b + d * d)
+    }
+    h - (p + q) / (2.0 * h)
+}
+
+/// The same where a square would leave the range of `f64`, or a side is nothing.
+@inline(never) priv fn hypot_extreme(a: f64, b: f64) -> f64 {
+    if a.is_infinite() || b.is_infinite() { return std.f64.INFINITY }
+    if a.is_nan() || b.is_nan() { return std.f64.NAN }
+    if b <= a * HYPOT_LOST { return a + b }
+    if a > 1.0 { hypot_corrected(a * HYPOT_DOWN, b * HYPOT_DOWN) * HYPOT_UP } else { hypot_corrected(a * HYPOT_UP, b * HYPOT_UP) * HYPOT_DOWN }
+}
+
+/// 2^511, 2^-459, and 2^-54: a side that small beside the other is lost in the sum.
+priv const HYPOT_HUGE: f64 = std.f64.from_bits(0x5fe0_0000_0000_0000)
+priv const HYPOT_TINY: f64 = std.f64.from_bits(0x2340_0000_0000_0000)
+priv const HYPOT_LOST: f64 = std.f64.from_bits(0x3c90_0000_0000_0000)
+/// 2^600 and back.
+priv const HYPOT_UP: f64 = std.f64.from_bits(0x6570_0000_0000_0000)
+priv const HYPOT_DOWN: f64 = std.f64.from_bits(0x1a70_0000_0000_0000)

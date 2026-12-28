@@ -1,0 +1,125 @@
+namespace carto
+
+// Functions whose last bit counts, because a map's bytes depend on it: `std` promises one unit in the last place, and
+// a map must not change with the machine that made it.
+
+/// Radians in a degree.
+priv const DEGREE: f64 = std.f64.PI / 180.0
+
+/// An unevaluated sum, the first part the larger.
+@derive(Copy)
+priv struct Wide { h: f64, l: f64 }
+
+@inline(always) priv fn wide(h: f64, l: f64) -> Wide { Wide { h, l } }
+
+@inline(always) priv fn wide_sum(a: f64, b: f64) -> Wide {
+    let s = a + b
+    let v = s - a
+    Wide { h: s, l: (a - (s - v)) + (b - v) }
+}
+
+@inline(always) priv fn wide_product(a: f64, b: f64) -> Wide {
+    let p = a * b
+    Wide { h: p, l: std.f64.fma(a, b, -p) }
+}
+
+/// `a.h` must be no smaller than `a.l`.
+@inline(always) priv fn wide_tidy(a: Wide) -> Wide {
+    let s = a.h + a.l
+    Wide { h: s, l: a.l - (s - a.h) }
+}
+
+@inline(always) priv fn wide_add(a: Wide, b: Wide) -> Wide {
+    let s = wide_sum(a.h, b.h)
+    let t = wide_sum(a.l, b.l)
+    let u = wide_tidy(wide(s.h, s.l + t.h))
+    wide_tidy(wide(u.h, u.l + t.l))
+}
+
+@inline(always) priv fn wide_mul(a: Wide, b: Wide) -> Wide {
+    let p = wide_product(a.h, b.h)
+    wide_tidy(wide(p.h, p.l + (a.h * b.l + a.l * b.h)))
+}
+
+@inline(always) priv fn wide_neg(a: Wide) -> Wide { Wide { h: -a.h, l: -a.l } }
+
+/// 1 / n! for n from 0 to 9.
+priv const TURN_FACTORS: [Wide; 10] = [
+    Wide { h: 1.0, l: 0.0 }, Wide { h: 1.0, l: 0.0 }, Wide { h: 0.5, l: 0.0 }
+    Wide { h: 0.16666666666666666, l: 9.25185853854297e-18 }
+    Wide { h: 0.041666666666666664, l: 2.3129646346357427e-18 }
+    Wide { h: 0.008333333333333333, l: 1.1564823173178714e-19 }
+    Wide { h: 0.001388888888888889, l: -5.300543954373577e-20 }
+    Wide { h: 0.0001984126984126984, l: 1.7209558293420705e-22 }
+    Wide { h: 2.48015873015873e-05, l: 2.1511947866775882e-23 }
+    Wide { h: 2.7557319223985893e-06, l: -1.858393274046472e-22 }
+]
+
+/// 1 / n! for n from 10.
+priv const TURN_SMALL: [f64; 18] = [
+    2.755731922398589e-07, 2.505210838544172e-08, 2.08767569878681e-09, 1.6059043836821613e-10
+    1.1470745597729725e-11, 7.647163731819816e-13, 4.779477332387385e-14, 2.8114572543455206e-15
+    1.5619206968586225e-16, 8.22063524662433e-18, 4.110317623312165e-19, 1.9572941063391263e-20
+    8.896791392450574e-22, 3.868170170630684e-23, 1.6117375710961184e-24, 6.446950284384474e-26
+    2.4795962632247976e-27, 9.183689863795546e-29
+]
+
+/// The series of r^n / n! over every other n from `first`, for `z` = minus r squared.
+@inline(always) priv fn turn_series(first: u64, z: Wide) -> Wide {
+    let tail = 0.0
+    let n = 26 + first
+    while n >= 10 + first {
+        tail = tail * z.h + TURN_SMALL[n - 10]
+        n -= 2
+    }
+    let out = wide(tail, 0.0)
+    loop {
+        out = wide_add(TURN_FACTORS[n], wide_mul(out, z))
+        if n < 2 { break }
+        n -= 2
+    }
+    out
+}
+
+priv const HALF_TURN: [f64; 3] = [1.5707963267948966, 6.123233995736766e-17, -1.4973849048591833e-33]
+
+/// Sine and cosine of an angle of at most a million radians either way.
+priv fn turn(x: f64) -> (Wide, Wide) {
+    let k = (x * 0.6366197723675814).round_ties_even()
+    let far = wide_product(k, HALF_TURN[0])
+    let near = wide_product(k, HALF_TURN[1])
+    let r = wide_add(wide_add(wide_sum(x, -far.h), wide(-far.l, 0.0)), wide(-near.h, -near.l - k * HALF_TURN[2]))
+    let z = wide_neg(wide_mul(r, r))
+    let s = wide_mul(turn_series(1, z), r)
+    let c = turn_series(0, z)
+    match k.to_i64() & 3 {
+        0 => (s, c)
+        1 => (c, wide_neg(s))
+        2 => (wide_neg(s), wide_neg(c))
+        _ => (wide_neg(c), s)
+    }
+}
+
+/// Sine and cosine, each the nearest number to the true one.
+priv fn sin_cos(x: f64) -> (f64, f64) {
+    let (s, c) = turn(x)
+    // Under this the sine is the angle but for less than half its last bit.
+    (if x.abs() < 1e-8 { x } else { s.h }, c.h)
+}
+
+/// The nearest number to the angle of (x, y): `std`'s answer and how far its sine and cosine miss.
+priv fn atan2(y: f64, x: f64) -> f64 {
+    let t = y.atan2(x)
+    if t.abs() < 1e-8 || !(x.is_finite() && y.is_finite()) || x == 0.0 || y == 0.0 { return t }
+    let (s, c) = turn(t)
+    let miss = wide_add(wide_mul(wide(y, 0.0), c), wide_neg(wide_mul(wide(x, 0.0), s)))
+    t + miss.h / (x * c.h + y * s.h)
+}
+
+/// `atan2` rounded to an `f32`. `std`'s is so near that the two round apart only close to a tie.
+@inline priv fn atan2_f32(y: f64, x: f64) -> f32 {
+    let t = y.atan2(x)
+    let slack = t.abs() * 1.0e-15
+    let near = (t - slack).to_f32()
+    if near == (t + slack).to_f32() { t.to_f32() } else { atan2(y, x).to_f32() }
+}
