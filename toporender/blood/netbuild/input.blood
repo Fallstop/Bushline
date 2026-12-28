@@ -1,0 +1,124 @@
+namespace netbuild
+
+/// A line of the map: `Lines.points` from `from` up to `to`, two at least, none twice in a row.
+@derive(Copy)
+pub struct Line {
+    pub from: u32
+    pub to: u32
+    pub attr: net.Attr
+    /// How close one of this line's ends must be to another line to join it, in metres.
+    pub tol: f64
+}
+
+/// Lines and their points, in NZTM metres.
+pub struct Lines {
+    pub points: Vec<net.Ground>
+    pub lines: Vec<Line>
+    /// For each point the metres to it along its line.
+    priv along: Vec<f64>
+}
+
+pub fn Lines.new() -> Lines { Lines { points: [], lines: [], along: [] } }
+
+pub fn Lines.add(mut l: Lines, points: [net.Ground], attr: net.Attr, tol: f64) {
+    let from = l.points.len()
+    add_points(mut l.points, points)
+    end_line(mut l, from, attr, tol)
+}
+
+/// Makes a line of the points from `from` on, unless there is only one.
+priv fn end_line(mut l: Lines, from: u64, attr: net.Attr, tol: f64) {
+    if l.points.len() < from + 2 {
+        l.points.truncate(from)
+        return
+    }
+    let metres: f64 = 0.0
+    l.along.push(metres)
+    for i in from + 1..l.points.len() {
+        metres += distance(l.points[i - 1], l.points[i])
+        l.along.push(metres)
+    }
+    l.lines.push(Line { from: from.to_u32(), to: l.points.len().to_u32(), attr, tol })
+}
+
+/// Adds other lines after those there are. `names` says where each of their names is now.
+pub fn Lines.append(mut l: Lines, more: Lines, names: [u32]) {
+    let shift = l.points.len().to_u32()
+    add_points(mut l.points, more.points)
+    l.along.append_copy(more.along)
+    for line in more.lines {
+        let name = if line.attr.name == net.NO_NAME { net.NO_NAME } else { names[line.attr.name.to_u64()] }
+        l.lines.push(Line { from: line.from + shift, to: line.to + shift, attr: net.Attr { name, ..line.attr }, tol: line.tol })
+    }
+}
+
+@inline priv fn add_points(mut points: Vec<net.Ground>, more: [net.Ground]) {
+    points.reserve(more.len())
+    points.items.copy_from_slice(points.len(), more, 0, more.len())
+}
+
+pub fn Lines.line(l: Lines, i: u32) -> [net.Ground] from { l } {
+    let line = l.lines[i.to_u64()]
+    l.points[line.from.to_u64()..line.to.to_u64()]
+}
+
+/// What a network is made of.
+pub struct Input {
+    /// Named by an index into `names`.
+    pub lines: Lines
+    pub names: Vec<str>
+    /// Bridges and tunnels: lines crossing at one of these do not meet.
+    pub barriers: Lines
+}
+
+/// One of DOC's tracks.
+pub struct Track {
+    pub name: str
+    /// 1 formed walk, 2 tramping track, 3 route.
+    pub category: u8
+    pub closed: bool
+    pub parts: Vec<Vec<net.Ground>>
+}
+
+/// Everything DOC says of a track in `net.Attr.flags`.
+priv fn track_flags(t: Track) -> u8 { net.FLAG_DOC | t.category << net.FLAG_DOC_CATEGORY_SHIFT | if t.closed { net.FLAG_CLOSED } else { 0 } }
+
+@derive(Copy)
+pub struct Options {
+    pub grid: net.Grid
+    /// Points of an edge's shape this close to the simplified line are dropped, in metres.
+    pub simplify: f64
+    /// Junctions on one line this close together are one junction, in metres.
+    pub tol: f64
+    /// A crossing within this of a bridge or tunnel is not a junction, in metres.
+    pub clearance: f64
+}
+
+pub fn Options.national() -> Options { Options { grid: net.Grid { quantum: 0.5, tile: 32_000 }, simplify: 1.0, tol: 0.5, clearance: 15.0 } }
+
+/// What building a network came to.
+pub struct Stats {
+    pub lines: u64
+    pub junctions: u64
+    pub edges: u64
+    pub points: u64
+    pub crossings: u64
+    /// Crossings left apart because a bridge or tunnel is there.
+    pub separated: u64
+    pub doc_matched_km: f64
+    pub doc_added_km: f64
+    pub doc_edges: u64
+    pub ramps: u64
+    /// Straight links made between line ends that stop short of each other.
+    pub links: u64
+    /// By `net.Class.code`.
+    pub km: [f64; 11]
+}
+
+/// Before anything is counted but the lines.
+priv fn stats_new(lines: u64) -> Stats {
+    Stats {
+        lines, junctions: 0, edges: 0, points: 0, crossings: 0, separated: 0, doc_matched_km: 0.0, doc_added_km: 0.0, doc_edges: 0
+        ramps: 0, links: 0, km: [0.0; 11]
+    }
+}

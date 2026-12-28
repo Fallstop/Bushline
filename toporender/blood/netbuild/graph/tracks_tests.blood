@@ -1,0 +1,58 @@
+namespace netbuild
+
+/// What tracks come to that are laid over one line of a kilometre: the new lines, how many places match the old one, and
+/// the metres that lie on it and on the new.
+priv struct LaidOver { priv lines: Vec<Vec<net.Ground>>, priv matches: u64, priv matched: f64, priv added: f64 }
+
+priv fn lay_over(tracks: [Track]) -> LaidOver needs { std.tasks.Tasks } {
+    let input = Input { lines: Lines.new(), names: [], barriers: Lines.new() }
+    input.lines.add([at(0.0, 0.0), at(1000.0, 0.0)], net.Attr { class: .FootTrack, flags: 0, name: net.NO_NAME }, 0.5)
+    let index = segments_of(input.lines, 0)
+    let stats = stats_new(1)
+    let matches = lay_tracks(mut input, index, tracks, mut stats)
+    LaidOver {
+        lines: [input.lines.line(i.to_u32()).to_vec() for i in 1..input.lines.lines.len()]
+        matches: matches.len(), matched: stats.doc_matched_km * 1000.0, added: stats.doc_added_km * 1000.0
+    }
+}
+
+priv fn is_near(a: f64, b: f64) -> bool { (a - b).abs() < 1e-6 }
+
+test "what runs alone of a track is tied to the line it leaves" {
+    let cases: Vec<(Vec<net.Ground>, Vec<Vec<net.Ground>>, f64, f64)> = [
+        // Beside the line all the way, in two steps of 12.5 m and so at three places.
+        ([at(100.0, 3.0), at(125.0, 3.0)], [], 37.5, 0.0)
+        // Off the line at once, from on it and from near it.
+        ([at(500.0, 0.0), at(500.0, 200.0)], [[at(500.0, 0.0), at(500.0, 200.0)]], 0.0, 200.0)
+        ([at(500.0, 10.0), at(500.0, 200.0)], [[at(500.0, 0.0), at(500.0, 10.0), at(500.0, 200.0)]], 0.0, 200.0)
+        // A record as long as a spur must be, and a shorter one.
+        ([at(500.0, 500.0), at(525.0, 500.0)], [[at(500.0, 500.0), at(525.0, 500.0)]], 0.0, 25.0)
+        ([at(500.0, 500.0), at(524.0, 500.0)], [], 0.0, 0.0)
+        // Away and back over 60 m, and over 40.
+        (
+            [at(100.0, 0.0), at(200.0, 0.0), at(200.0, 24.0), at(200.0, 0.0), at(312.0, 0.0)],
+            [[at(200.0, 0.0), at(200.0, 24.0), at(200.0, 0.0), at(212.0, 0.0)]], 240.0, 60.0
+        )
+        ([at(100.0, 0.0), at(200.0, 0.0), at(200.0, 10.0), at(200.0, 0.0), at(300.0, 0.0)], [], 220.0, 0.0)
+    ]
+    for (points, lines, matched, added) in cases {
+        let got = provide { std.tasks.PoolTasks } { lay_over([track("", false, points)]) }
+        assert got.lines == lines
+        assert is_near(got.matched, matched) && is_near(got.added, added)
+    }
+}
+
+test "many tracks come in their order" {
+    // Each follows the line for 100 m, which is six places, and is then alone on a way of its own.
+    let far = [at(500.0 + i.to_f64(), 200.0) for i in 0..100]
+    let tracks = [track("", false, [at(400.0, 0.0), at(500.0, 0.0), p]) for p in far]
+    let got = provide { std.tasks.PoolTasks } { lay_over(tracks) }
+    assert got.lines.len() == far.len() && got.matches == 6 * far.len()
+    let alone: f64 = 0.0
+    for i in 0..far.len() {
+        let line = got.lines[i]
+        assert distance(line[line.len() - 1], far[i]) < 1e-6
+        alone += length_of(line)
+    }
+    assert is_near(got.added, alone) && got.matched > 100.0 * far.len().to_f64()
+}

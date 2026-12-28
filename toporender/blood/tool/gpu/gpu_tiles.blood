@@ -1,0 +1,87 @@
+namespace tool
+
+/// Tiles laid out for the GPU, and the pack they are of.
+pub struct GpuTiles { pub pack: topo.Pack, pub sheets: Vec<topo.Sheet> }
+
+/// The tiles of a pack file that lie in `area`, of the level that suits `upp` metres to a pixel.
+priv fn pack_tiles(file: str, area: topo.Box, upp: f64) -> GpuTiles needs { std.sys.Fs } fails { std.sys.IoError, Trouble } {
+    let files = topo.PackFiles.open([file.clone()])?
+    defer topo.PackFiles.close(move files)
+    let packs = files.packs() catch { e => fail tile_trouble(file, e) }
+    let pack = packs.pop() catch { _ => fail Trouble { why: "$file: not a pack" } }
+    let grid = pack.grid(level_for(pack, upp))
+    if grid.range(area).is_none() { fail Trouble { why: "the window covers too many tiles of $file" } }
+    let keys: Vec<topo.Key> = []
+    grid.cover(area, mut keys)
+    let sheets: Vec<topo.Sheet> = []
+    let (shop, block) = (topo.Workshop.new(topo.vectors_narrow()), std.bytes.Bytes.new())
+    for key in keys {
+        let .Some(entry) = pack.find(key) else { continue }
+        files.read(0, entry.offset, entry.len.to_u64(), mut block) catch { e => fail tile_trouble(file, .Block(e)) }
+        sheets.push(shop.prepare(pack, entry, block) catch { e => fail pack_trouble(file, e) })
+    }
+    GpuTiles { pack: move pack, sheets: move sheets }
+}
+
+priv fn tile_trouble(file: str, e: topo.LoadError) -> Trouble {
+    match e {
+        .Pack(why) => pack_trouble(file, why)
+        .Block(why) => Trouble { why: "$file: ${if why is .Truncated { "it ends too soon" } else { "it cannot be read" }}" }
+    }
+}
+
+/// Pixels that a tile is drawn across at the scale its level is made for.
+priv const TILE_PIXELS: f64 = 800.0
+
+/// The coarsest level of a pack that is fine enough for `upp` metres to a pixel. Level 0 serves until the next there is.
+priv fn level_for(pack: topo.Pack, upp: f64) -> u8 {
+    let ideal = (upp / (pack.tile_size / TILE_PIXELS)).log2().ceil()
+    let best: u8 = 0
+    for e in pack.entries { if e.key.level > best && e.key.level.to_f64() <= ideal { best = e.key.level } }
+    best
+}
+
+/// Most millimetres of paper across a tile of a window, so that its relief stays within what a tile may hold.
+priv const WINDOW_TILE: f64 = 320.0
+/// Metres beyond a tile that shapes are cut at, more than any stroke is wide, so that no cut shows.
+priv const WINDOW_MARGIN: f64 = 60.0
+
+/// A scene as tiles of a pack of its own that cover `area`: only one, if the window is not larger than usual.
+priv fn window_tiles(kit: carto.Kit, scene: carto.Scene, area: topo.Box) -> GpuTiles fails { carto.FontError, Trouble } {
+    let longest = area.width().max(area.height())
+    let count = (longest / (WINDOW_TILE * kit.metres_per_mm)).ceil().max(1.0)
+    let used = carto.GlyphsUsed.new()
+    used.add(scene)
+    let pack = topo.Pack.of(topo.Ground { x: area.min_x, y: area.min_y }, longest / count, carto.pack_style(kit, used)?, [])
+    let (cutter, merger, cut, raw) = (carto.Cutter.new(), carto.Merger.new(), carto.Scene.new(), std.bytes.Bytes.new())
+    let (shop, sheets): (topo.Workshop, Vec<topo.Sheet>) = (topo.Workshop.new(topo.vectors_narrow()), [])
+    for y in 0..count.to_i32() {
+        for x in 0..count.to_i32() {
+            let entry = topo.Entry { key: topo.Key { level: 0, x, y }, offset: 0, len: 0 }
+            let own = pack.tile_box(entry.key)
+            if !own.meets(area) { continue }
+            cutter.cut(scene, kit.sizes(), own, WINDOW_MARGIN, mut cut)
+            merger.merge(mut cut)
+            carto.tile_block(cut, topo.Ground { x: own.min_x, y: own.min_y }, mut raw)
+            sheets.push(shop.prepare(pack, entry, std.compress.zstd.compress(raw)) catch {
+                e => fail Trouble { why: "the window as a tile: $e" }
+            })
+        }
+    }
+    GpuTiles { pack: move pack, sheets: move sheets }
+}
+
+/// What the GPU has to draw, and how much memory that takes.
+pub fn GpuTiles.text(t: GpuTiles) -> str {
+    let (triangles, links, commands, bytes) = (0u64, 0u64, 0u64, 0u64)
+    for s in t.sheets {
+        for c in s.mesh.commands { if c.source is .Triangles | .Hatched { triangles += c.count.to_u64() / 3 } }
+        // The last point of a single link is there twice.
+        for b in s.mesh.bends { links += if b.points[1] == b.points[2] { 1 } else { 2 } }
+        for p in s.mesh.strips { links += (p.pen >> 13 & 3).to_u64() + 1 }
+        commands += s.mesh.commands.len()
+        bytes += s.bytes()
+    }
+    let drawn = "${t.sheets.len()} tile(s): $triangles triangles, $links line segments"
+    "$drawn, $commands draw commands, ${fixed(bytes.to_f64() / 1e6, 1)} MB of buffers and rasters"
+}

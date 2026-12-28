@@ -1,0 +1,75 @@
+namespace carto
+
+/// The number a text spells, blanks round it allowed.
+priv fn number_of(s: str) -> Option<f64> {
+    let bytes = std.bytes.of_str(s)
+    let (from, to) = (0u64, bytes.len())
+    while from < to && blank_at(bytes, from) > 0 { from += blank_at(bytes, from) }
+    while to > from && blank_before(bytes, to) > 0 { to -= blank_before(bytes, to) }
+    if from == to { return .None }
+    let c = bytes[from]
+    // Most text is a word: only i(nf) and n(an) begin a number with a letter.
+    if c > '9' && c != 'i' && c != 'I' && c != 'n' && c != 'N' { return .None }
+    (try std.num.parse_f64_bytes(bytes[from..to])).ok()
+}
+
+/// How many bytes the blank at `i` takes, 0 if there is none.
+@inline priv fn blank_at(b: [u8], i: u64) -> u64 {
+    if b[i] < 0x80 { return if b[i] == ' ' || b[i] >= 9 && b[i] <= 13 { 1 } else { 0 } }
+    if i + 2 <= b.len() && b[i] == 0xc2 && (b[i + 1] == 0x85 || b[i + 1] == 0xa0) { return 2 }
+    if i + 3 <= b.len() && wide_blank(b[i], b[i + 1], b[i + 2]) { 3 } else { 0 }
+}
+
+/// The same for the blank that ends before `i`.
+@inline priv fn blank_before(b: [u8], i: u64) -> u64 {
+    if b[i - 1] < 0x80 { return if b[i - 1] == ' ' || b[i - 1] >= 9 && b[i - 1] <= 13 { 1 } else { 0 } }
+    if i >= 2 && b[i - 2] == 0xc2 && (b[i - 1] == 0x85 || b[i - 1] == 0xa0) { return 2 }
+    if i >= 3 && wide_blank(b[i - 3], b[i - 2], b[i - 1]) { 3 } else { 0 }
+}
+
+/// Unicode's blanks of three bytes: U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F and U+3000.
+priv fn wide_blank(a: u8, b: u8, c: u8) -> bool {
+    match (a, b) {
+        (0xe1, 0x9a) => c == 0x80
+        (0xe2, 0x80) => c >= 0x80 && c <= 0x8a || c == 0xa8 || c == 0xa9 || c == 0xaf
+        (0xe2, 0x81) => c == 0x9f
+        (0xe3, 0x80) => c == 0x80
+        _ => false
+    }
+}
+
+/// Add the fewest digits that say `x` and no other number: whole numbers without a point, and never an exponent.
+priv fn push_number(mut s: str, x: f64) {
+    if x == x.trunc() && x.abs() < 1e15 && x.to_bits() != (-0.0f64).to_bits() {
+        s.push_i64(x.to_i64())
+        return
+    }
+    let short = ""
+    std.text.push_f64_shortest_compact(mut short, x)
+    let e = std.text.find(short, "e") ?? short.len()
+    if e == short.len() {
+        s.push(short)
+        return
+    }
+    // Digits and an exponent: write the digits out round a point `at` of them in.
+    let digits = ""
+    let at = std.text.parse_i64(short[e + 1..]) ?? 0
+    let point = std.text.find(short, ".") ?? e
+    for i in 0..e {
+        if short.byte(i) == '-' { s.push("-") } else if i != point { digits.push(short[i..i + 1]) }
+    }
+    at += (if short.starts_with("-") { point - 1 } else { point }).to_i64()
+    if at <= 0 {
+        s.push("0.")
+        for _ in 0..-at { s.push("0") }
+        s.push(digits)
+        return
+    }
+    let whole = std.num.min(at.to_u64(), digits.len())
+    s.push(digits[..whole])
+    for _ in whole..at.to_u64() { s.push("0") }
+    if whole < digits.len() {
+        s.push(".")
+        s.push(digits[whole..])
+    }
+}

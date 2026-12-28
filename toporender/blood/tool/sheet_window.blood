@@ -1,0 +1,83 @@
+namespace tool
+
+/// Part of one of LINZ's sheets, in its pixels.
+pub struct SheetWindow {
+    pub sheet: linz.Sheet
+    /// The sheet as its artwork lies on the ground.
+    pub raster: proof.Raster
+    pub x: u32
+    pub y: u32
+    pub width: u32
+    pub height: u32
+}
+
+pub fn Session.sheet_window(
+    s: Session, target: Target
+) -> SheetWindow needs { std.sys.Fs } fails { std.sys.IoError, carto.SourceError, Trouble } {
+    s.window_of(target.sheet, target.window)?
+}
+
+/// The window `[x, y, width, height]` of the sheet called `code`, or with no numbers all of it.
+pub fn Session.window_of(
+    s: Session, code: str, window: [u32]
+) -> SheetWindow needs { std.sys.Fs } fails { std.sys.IoError, carto.SourceError, Trouble } {
+    let .Some(file) = linz.Sheet.find(s.folders.sheets, code)? else {
+        fail Trouble { why: "no GeoTIFF for sheet $code in ${s.folders.sheets}" }
+    }
+    let sheet = linz.Sheet.open(file)?
+    let (east, south) = s.registration
+    let corner = topo.Ground { x: sheet.corner.x + east * sheet.pixel, y: sheet.corner.y - south * sheet.pixel }
+    let raster = proof.Raster { corner, pixel: sheet.pixel }
+    let (x, y, width, height) = window_numbers(window)? ?? (0u32, 0u32, sheet.width, sheet.height)
+    SheetWindow { sheet, raster, x, y, width, height }
+}
+
+/// The four numbers of a window, or nothing where none was given.
+priv fn window_numbers(window: [u32]) -> Option<(u32, u32, u32, u32)> fails { Trouble } {
+    match window.len() {
+        0 => .None
+        4 => .Some((window[0], window[1], window[2], window[3]))
+        _ => fail Trouble { why: "--window takes x,y,width,height" }
+    }
+}
+
+/// The two numbers of `--size`.
+priv fn window_size(numbers: [u32]) -> (u32, u32) fails { Trouble } {
+    if numbers.len() != 2 || numbers[0] == 0 || numbers[1] == 0 { fail Trouble { why: "--size takes width,height in pixels" } }
+    (numbers[0], numbers[1])
+}
+
+/// Refuse a window that a sheet of `across` by `down` pixels has no room for.
+priv fn check_room(code: str, across: u32, down: u32, width: u32, height: u32) fails { Trouble } {
+    if width > across || height > down {
+        fail Trouble { why: "a window of ${width}x${height} pixels does not fit on sheet $code, which has ${across}x${down}" }
+    }
+}
+
+/// Pixels along a side of the largest picture that is drawn. A Topo50 sheet has 5671 by 8505.
+priv const LARGEST: f64 = 60_000.0
+
+/// The picture of the window that has `zoom` pixels to one of the sheet's.
+pub fn SheetWindow.view(w: SheetWindow, s: Session, zoom: f64) -> proof.Window fails { Trouble } {
+    let side = std.num.max(w.width, w.height).to_f64() * zoom
+    if !(side >= 0.0 && side <= LARGEST) {
+        let window = "a window of ${w.width} by ${w.height} pixels"
+        fail Trouble { why: "$window at a zoom of $zoom makes no picture, or one of more than ${fixed(LARGEST, 0)} pixels a side" }
+    }
+    let view = w.raster.window(w.x, w.y, w.width, w.height, s.kit.metres_per_mm, zoom)
+    if view.width == 0 || view.height == 0 { fail Trouble { why: "a picture of ${view.width} by ${view.height} pixels has nothing in it" } }
+    view
+}
+
+/// Whether all of it lies on the sheet.
+pub fn SheetWindow.on_sheet(w: SheetWindow) -> bool {
+    w.x.to_u64() + w.width.to_u64() <= w.sheet.width.to_u64() && w.y.to_u64() + w.height.to_u64() <= w.sheet.height.to_u64()
+}
+
+/// What LINZ printed there: red, green and blue of each pixel.
+pub fn SheetWindow.rgb(w: SheetWindow) -> Vec<u8> needs { std.sys.Fs } fails { carto.SourceError, Trouble } {
+    if !w.on_sheet() {
+        fail Trouble { why: "window ${w.x},${w.y} ${w.width}x${w.height} is outside the ${w.sheet.width}x${w.sheet.height} sheet" }
+    }
+    w.sheet.rgb(w.x, w.y, w.width, w.height)?
+}

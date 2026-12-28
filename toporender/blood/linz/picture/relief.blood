@@ -1,0 +1,109 @@
+namespace linz
+
+/// The relief sheets of a folder: the shade of the land under slanting light, 0 black and 255 white. Workers may share
+/// it.
+pub struct Relief { priv sheets: Vec<ReliefSheet> }
+
+priv struct ReliefSheet { path: str, tiff: Tiff }
+
+/// The most pixels of a request.
+priv const RELIEF_MOST: f64 = 67_108_864.0
+
+/// Read what each sheet in `folder` covers. A folder that is not there has no sheets.
+pub fn Relief.open(folder: str) -> Relief needs { std.sys.Fs } fails { std.sys.IoError, carto.SourceError } {
+    let sheets: Vec<ReliefSheet> = []
+    if !std.sys.Fs.exists(folder)? { return Relief { sheets } }
+    // Where sheets overlap, the later name lies on top.
+    for name in file_names(folder, { n => n.ends_with("_reliefshade.tiff") })? {
+        let path = "$folder/$name"
+        let tiff = tiff_open(path, 1)?
+        sheets.push(ReliefSheet { path, tiff })
+    }
+    Relief { sheets }
+}
+
+/// The shade of `area`, metres, or none where no sheet lies. It is 255 where the sheets leave a gap. Pixels lie on
+/// multiples of their size, so that neighbouring areas have the same ones.
+pub fn Relief.read(
+    r: Relief, area: topo.Box, mut scratch: TiffScratch
+) -> Option<carto.Samples> needs { std.sys.Fs } fails { carto.SourceError } {
+    let hits = [i for i in 0..r.sheets.len() if tiff_ground(r.sheets[i].tiff).meets(area)]
+    if hits.is_empty() { return .None }
+    let pixel = r.sheets[hits[0]].tiff.pixel
+    let corner = topo.Ground { x: (area.min_x / pixel).floor() * pixel, y: (area.max_y / pixel).ceil() * pixel }
+    let (width, height) = (((area.max_x - corner.x) / pixel).ceil(), ((corner.y - area.min_y) / pixel).ceil())
+    if !(width * height <= RELIEF_MOST) {
+        fail carto.SourceError { why: "relief of ${width.to_u64()} by ${height.to_u64()} pixels is too much at once" }
+    }
+    let out = carto.Samples { corner, pixel, width: width.to_u32(), height: height.to_u32(), data: [] }
+    out.data.resize_u8(out.width.to_u64() * out.height.to_u64(), 255)
+    let part: Vec<u8> = []
+    for i in hits {
+        let ReliefSheet { path, tiff } = r.sheets[i]
+        let xs = relief_line(corner.x, tiff.origin.x, out.width, pixel, tiff.pixel, tiff.width, 1.0)
+        let ys = relief_line(corner.y, tiff.origin.y, out.height, pixel, tiff.pixel, tiff.height, -1.0)
+        let (.Some(across), .Some(down)) = (relief_span(xs), relief_span(ys)) else { continue }
+        let window = TiffWindow { x: across.start, y: down.start, width: across.len(), height: down.len() }
+        tiff_window(path, tiff, window, mut scratch, mut part)?
+        relief_lay(mut out, part, xs, ys, across, down)
+    }
+    .Some(out)
+}
+
+/// Answers a scene for the raster `relief`. Workers may share it.
+pub layer FromRelief(r: Relief): carto.Tints needs { std.sys.Fs } {
+    fn samples(id: str, area: topo.Box) -> Option<carto.Samples> fails { carto.SourceError } {
+        if id != "relief" { fail carto.SourceError { why: "there is no raster `$id`, only `relief`" } }
+        r.read(area, mut TiffScratch.new())?
+    }
+}
+
+/// For the middle of each of `count` pixels from `from`, the pixel of a sheet that it lies in, or none. `way` is 1
+/// eastward and -1 southward.
+priv fn relief_line(
+    from: f64, sheet: f64, count: u32, pixel: f64, size: f64, most: u32, way: f64
+) -> Vec<Option<u32>> {
+    [relief_place((((from + way * (i.to_f64() + 0.5) * pixel) - sheet) * way / size).floor(), most) for i in 0..count]
+}
+
+priv fn relief_place(at: f64, most: u32) -> Option<u32> {
+    if at >= 0.0 && at < most.to_f64() { .Some(at.to_u32()) } else { .None }
+}
+
+/// From the first place to after the last; they ascend.
+priv fn relief_span(places: Vec<Option<u32>>) -> Option<topo.Span> {
+    let span: Option<topo.Span> = .None
+    for p in places {
+        if p is .Some(at) { span = .Some(topo.Span { start: if span is .Some(s) { s.start } else { at }, end: at + 1 }) }
+    }
+    span
+}
+
+/// Pixels in a row that lie in a row in a sheet too: `len` of them, from `at` in the sheet to `x`.
+@derive(Copy, Eq, Show)
+priv struct ReliefRun { x: u64, at: u64, len: u64 }
+
+priv fn relief_runs(places: Vec<Option<u32>>) -> Vec<ReliefRun> {
+    let runs: Vec<ReliefRun> = []
+    for x in 0..places.len() {
+        let .Some(place) = places[x] else { continue }
+        let (at, n) = (place.to_u64(), runs.len())
+        if n > 0 && runs[n - 1].x + runs[n - 1].len == x && runs[n - 1].at + runs[n - 1].len == at {
+            runs[n - 1].len += 1
+        } else { runs.push(ReliefRun { x, at, len: 1 }) }
+    }
+    runs
+}
+
+/// Lay `part`, a sheet's pixels `across` and `down`, over `out`.
+priv fn relief_lay(
+    mut out: carto.Samples, part: Vec<u8>, xs: Vec<Option<u32>>, ys: Vec<Option<u32>>, across: topo.Span, down: topo.Span
+) {
+    // Sheets of one pixel size are laid by whole rows.
+    let runs = relief_runs(xs)
+    for y in 0..out.height {
+        let .Some(from) = ys[y] else { continue }
+        let (row, source) = (y.to_u64() * out.width.to_u64(), (from - down.start).to_u64() * across.len().to_u64())
+        for r in runs { out.data.items.copy_from_slice(row + r.x, part, source + r.at - across.start.to_u64(), r.len) }
+    }
+}

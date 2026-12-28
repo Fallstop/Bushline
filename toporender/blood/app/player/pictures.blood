@@ -1,0 +1,40 @@
+namespace app.player
+
+// Pictures are rows of RGBA.
+
+/// What the map is cleared to: it shows wherever the layer draws nothing.
+priv const BACKDROP: [u8; 4] = [255, 0, 255, 255]
+
+/// Pixels that are not the backdrop.
+priv fn drawn(picture: [u8]) -> u64 {
+    let count: u64 = 0
+    for at in 0..picture.len() / 4 {
+        if !std.slice.eq(picture[at * 4..at * 4 + 4], BACKDROP) { count += 1 }
+    }
+    count
+}
+
+/// Pixels that differ in some channel by more than `limit`: all of them if the sizes do.
+priv fn differing(a: [u8], b: [u8], limit: u8) -> u64 {
+    if a.len() != b.len() { return std.num.max(a.len(), b.len()) / 4 }
+    let count: u64 = 0
+    for at in 0..a.len() / 4 {
+        let off = false
+        for i in at * 4..at * 4 + 4 { off = off || (if a[i] > b[i] { a[i] - b[i] } else { b[i] - a[i] }) > limit }
+        if off { count += 1 }
+    }
+    count
+}
+
+/// The picture of `size` that was drawn turned a quarter clockwise, turned back.
+priv fn turned_back(picture: [u8], size: Size) -> Vec<u8> {
+    let (w, h) = (size.w.to_u64(), size.h.to_u64())
+    let out: Vec<u8> = Vec.with_capacity(picture.len())
+    for y in 0..h {
+        for x in 0..w {
+            let from = (x * h + (h - 1 - y)) * 4
+            for i in from..from + 4 { out.push(picture[i]) }
+        }
+    }
+    out
+}

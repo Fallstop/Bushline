@@ -1,0 +1,43 @@
+namespace netbuild
+
+/// `farthest`, point by point.
+priv fn ref_farthest(line: [net.Ground], a: u64, b: u64, tol: f64) -> u64 {
+    let worst: u64 = 0
+    let far = tol
+    for i in a + 1..b {
+        let away = near_on(line[i], line[a], line[b]).square.sqrt()
+        if away > far {
+            worst = i
+            far = away
+        }
+    }
+    worst
+}
+
+test "the farthest point is the one found by looking at each" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0..200 {
+        // On a lattice many are as far as each other; and now and then the line ends where it begins.
+        let whole = rng.below(2) == 0
+        let line: Vec<net.Ground> = []
+        for _ in 0..rng.below(40) + 2 {
+            let (x, y) = (rng.unit() * 40.0, rng.unit() * 40.0)
+            line.push(if whole { net.Ground { x: x.floor(), y: y.floor() } } else { net.Ground { x, y } })
+        }
+        if rng.below(4) == 0 { line.push(line[0]) }
+        let tol = rng.unit() * 20.0
+        assert farthest(line, 0, line.len() - 1, tol) == ref_farthest(line, 0, line.len() - 1, tol)
+    }
+}
+
+test "a line keeps the points it needs and no others" {
+    let (shaper, kept): (Shaper, Vec<net.Ground>) = (Shaper { keep: [], stack: [] }, [])
+    let line = [at(0.0, 0.0), at(10.0, 0.9), at(20.0, 0.0), at(30.0, 40.0), at(40.0, 0.0), at(50.0, -0.9), at(60.0, 0.0)]
+    simplify(mut shaper, line, 1.0, mut kept)
+    assert kept[..] == [at(20.0, 0.0), at(30.0, 40.0), at(40.0, 0.0)]
+    simplify(mut shaper, line[..2], 1.0, mut kept)
+    assert kept.is_empty()
+    // A ring is measured from its one end.
+    simplify(mut shaper, [at(0.0, 0.0), at(0.5, 0.0), at(5.0, 5.0), at(0.0, 0.0)], 1.0, mut kept)
+    assert kept[..] == [at(5.0, 5.0)]
+}

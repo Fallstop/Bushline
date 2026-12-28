@@ -1,0 +1,89 @@
+namespace watchbuild
+
+/// The type size of a name that LINZ gives none, and of a hut.
+priv const USUAL_SIZE: f64 = 4.1
+
+/// How far (metres) a peak's height, and a hut's, may lie from its name.
+priv const PEAK_REACH: f64 = 120.0
+priv const HUT_REACH: f64 = 60.0
+
+/// Every label that LINZ offers and that `places` has, still to be placed. `places` is the phone's
+/// places.json; without it the huts are LINZ's.
+priv fn candidates(library: linz.Library, places: Option<[u8]>) -> Vec<Label> needs { linz.Libm } fails { Trouble, carto.SourceError } {
+    let (reader, table) = (linz.Reader.new(), carto.Table.new())
+    let heights = Heights.new()
+    library.read("topo", "relief_point", COUNTRY, mut reader, mut table)?
+    let (kind, elevation) = (column_of(table, "type")?, column_of(table, "elevation")?)
+    for i in 0..table.rows.len() {
+        let (.Some(at), .Some(h)) = (point_of(table, i), number_at(table, i, elevation)) else { continue }
+        // LINZ writes an unknown height as 0.
+        if text_at(table, i, kind) == "height" && h > 0.0 { heights.add(at, h.to_i16()) }
+    }
+
+    let out: Vec<Label> = []
+    library.read("topo", "geographic_name", COUNTRY, mut reader, mut table)?
+    let (name, code, size) = (column_of(table, "name")?, column_of(table, "desc_code")?, column_of(table, "size")?)
+    for i in 0..table.rows.len() {
+        let is_code = text_at(table, i, code)
+        let (.Some(at), .Some(kind)) = (point_of(table, i), kind_of(is_code)) else { continue }
+        out.push(Label {
+            at, kind, name: quiet(text_at(table, i, name)), id: .None
+            height: if kind == .Peak { heights.near(at, PEAK_REACH) } else { .None }
+            size: number_at(table, i, size) ?? USUAL_SIZE, landmark: landmark(is_code)
+        })
+    }
+    if places is .Some(text) {
+        stays_of(text, mut out)?
+    } else {
+        library.read("topo", "building_point", COUNTRY, mut reader, mut table)?
+        let (subtype, name) = (column_of(table, "subtype")?, column_of(table, "name")?)
+        for i in 0..table.rows.len() {
+            let kind: Kind = match text_at(table, i, subtype) {
+                "hut" => .Hut
+                "shelter" => .Shelter
+                _ => continue
+            }
+            let .Some(at) = point_of(table, i) else { continue }
+            out.push(Label {
+                at, kind, name: text_at(table, i, name).clone(), height: heights.near(at, HUT_REACH), id: .None, size: USUAL_SIZE, landmark: 0.0
+            })
+        }
+    }
+    for s in heights.all { out.push(Label { at: s.at, kind: .Spot, name: "", height: .Some(s.height), id: .None, size: 0.0, landmark: 0.0 }) }
+    out
+}
+
+priv fn column_of(t: carto.Table, name: str) -> u64 fails { carto.SourceError } {
+    t.columns.find_index({ c => c == name }) ?? fail carto.SourceError { why: "no column `$name`" }
+}
+
+priv fn text_at(t: carto.Table, row: u64, column: u64) -> str {
+    if t.row_values(row)[column] is .Text(s) { s.clone() } else { "" }
+}
+
+priv fn number_at(t: carto.Table, row: u64, column: u64) -> Option<f64> {
+    if t.row_values(row)[column] is .Num(n) { .Some(n) } else { .None }
+}
+
+priv fn point_of(t: carto.Table, row: u64) -> Option<topo.Ground> {
+    let r = t.rows[row]
+    if r.kind == .Points && !r.span.is_empty() { .Some(t.shapes.points[r.span.start.to_u64()]) } else { .None }
+}
+
+/// Add the huts, campsites and shelters of the phone's own list, so that both use the same names and ids.
+priv fn stays_of(text: [u8], mut out: Vec<Label>) fails { Trouble } {
+    try {
+        let rows = std.json.Cursor.new(text).field("stays")?
+        while rows.next_elem()? is .Some(row) {
+            let kind: Kind = match row.index(1)?.as_i64()? { 0 => .Hut, 1 => .Campsite, _ => .Shelter }
+            let height = row.index(4)?.as_i64()?
+            out.push(Label {
+                at: topo.Ground { x: row.index(2)?.as_i64()?.to_f64(), y: row.index(3)?.as_i64()?.to_f64() }, kind
+                name: row.index(5)?.as_str()?, height: if height >= 0 && height <= std.i16.MAX.to_i64() { .Some(height.to_i16()) } else { .None }
+                id: .Some(row.index(0)?.as_i64()?.to_u32()), size: USUAL_SIZE, landmark: 0.0
+            })
+        }
+    } catch {
+        e => fail Trouble { why: "places.json: ${json_trouble(e)}" }
+    }
+}

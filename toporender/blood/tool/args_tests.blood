@@ -1,0 +1,129 @@
+namespace tool
+
+/// Reads a line of words as the program does.
+priv fn read_line(line: str) -> std.Result<Args, cli.Usage> needs { std.sys.Env, std.sys.Env.TestControl } {
+    std.sys.Env.Test.clear_args()
+    for word in line.split(" ") { std.sys.Env.Test.push_arg(word) }
+    try read_args()
+}
+
+/// The code that the program ends with when it is told this and refuses it, or 0.
+priv fn refused(line: str) -> u8 needs { std.sys.Env, std.sys.Env.TestControl } {
+    match read_line(line) {
+        .Ok(_) => 0
+        .Err(usage) => usage.code
+    }
+}
+
+priv fn common_of(line: str) -> Common needs { std.sys.Env, std.sys.Env.TestControl } fails { cli.Usage } { (read_line(line)?).common }
+
+test "a pack covers one sheet, several or all of them, and only one sheet has a window" {
+    provide { std.sys.Env.Test } {
+        for line in [
+            "pack --sheets BP25,BP26,BQ25,BQ26 -o x"
+            "pack --sheet BP25 --window 0,0,20,20 -o x"
+            "pack --all-sheets -o x"
+            "pack --sheets 250-01,250-02 --extents 2398000,5013000,2507000,5136000 --whole-top-tiles --levels 2,3,4,5,6 -o x"
+            "pack --all-sheets --extents -1,2,3,4 -o x"
+        ] { assert refused(line) == 0 }
+        for line in [
+            "pack -o x"
+            "pack --sheets BP25,BP26 --sheet BP25 -o x"
+            "pack --sheets BP25,BP26 --window 0,0,20,20 -o x"
+            "pack --all-sheets --sheets BP25 -o x"
+            "pack --all-sheets --sheet BP25 -o x"
+            "pack --all-sheets --window 0,0,20,20 -o x"
+            "pack --sheet BP25 --window 0,0,20,20 --extents 1,2,3,4 -o x"
+            "pack --sheet BP25"
+            "pack --sheet BP25 --levels 256 -o x"
+        ] { assert refused(line) == 2 }
+    }
+}
+
+test "a pack's options have the sizes that the published packs are made with" {
+    provide { std.sys.Env.Test } {
+        let .Pack(a) = read_line("pack --all-sheets --work w --summary s --jobs 20 -o x")?.command else { assert false }
+        assert a.tile_size == 8000.0 && a.levels.items == [2, 3] && a.jobs == .Some(20)
+        assert a.work == .Some("w") && a.summary == .Some("s") && !a.whole_top_tiles
+        let .Pack(b) = read_line("pack --all-sheets --levels 1 --levels 4,5 --tile-size 500.5 -o x")?.command else { assert false }
+        assert b.levels.items == [1, 4, 5] && b.tile_size == 500.5 && b.jobs.is_none()
+    }
+}
+
+test "what all commands take may stand before the command or after it" {
+    provide { std.sys.Env.Test } {
+        for line in ["--product topo250 --registration -1,0.25 net-info x", "net-info x --product topo250 --registration=-1,0.25"] {
+            let c = common_of(line)?
+            assert c.product == .Topo250 && c.registration.items == [-1.0, 0.25] && c.style_folder() == "style/topo250"
+        }
+        let c = common_of("--product topo250 net-info --product topo50 x")?
+        assert c.product == .Topo50 && c.registration.items == [0.5, 0.5] && c.style_folder() == "style/topo50"
+        assert common_of("--style s net-info x")?.style_folder() == "s"
+        assert refused("--product topo100 net-info x") == 2
+    }
+}
+
+test "a folder is the option's, else the environment's, else the usual one" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/h")
+        let usual = common_of("--product topo250 net-info x")?.folders()
+        assert usual.data == "/h/.local/share/bushline/sources/topo250-vector/work"
+        assert usual.sheets == "/h/.local/share/bushline/sources/topo250"
+        assert usual.relief == "/h/.local/share/bushline/sources/topo250-relief"
+        assert usual.fonts == "/h/.local/share/bushline/sources/topo-fonts/urw-core35-2.00"
+        for (name, value) in [("TOPO_DATA", "d"), ("TOPO_RASTERS", "r"), ("TOPO_RELIEF", "l"), ("TOPO_FONTS", "f"), ("TOPO_SYMBOLS", "s")] {
+            std.sys.Env.Test.set(name, value)
+        }
+        let set = common_of("net-info x")?.folders()
+        assert [set.data, set.sheets, set.relief, set.fonts, set.symbols] == ["d", "r", "l", "f", "s"]
+        let told = common_of("net-info x --data D --rasters R --relief L --fonts F --symbols S")?.folders()
+        assert [told.data, told.sheets, told.relief, told.fonts, told.symbols] == ["D", "R", "L", "F", "S"]
+    }
+}
+
+test "a point south of the equator may follow its option after a space" {
+    provide { std.sys.Env.Test } {
+        for line in ["route --net n --from -36.8,174.7 --to -36.9,174.8 --closed", "route --net=n --from=-36.8,174.7 --to=-36.9,174.8 --closed"] {
+            let .Route(a) = read_line(line)?.command else { assert false }
+            assert a.from == "-36.8,174.7" && a.to == "-36.9,174.8" && a.closed && a.geojson.is_none()
+        }
+    }
+}
+
+test "the other commands keep their names and what they do when told nothing more" {
+    provide { std.sys.Env.Test } {
+        let .Render(r) = read_line("render --sheet BP25 --window 1,2,3,4 --layers road,water -o x")?.command else { assert false }
+        assert r.target.window == [1, 2, 3, 4] && r.target.layers == ["road", "water"] && r.zoom == 1.0
+        let .Compare(c) = read_line("compare --sheet BP25 --out x")?.command else { assert false }
+        assert c.target.window.is_empty() && c.magnify == 1 && !c.smooth && c.probe.is_none()
+        let .Report(p) = read_line("report -o x")?.command else { assert false }
+        assert p.sheets.is_empty() && p.windows == 6 && p.size.items == [800, 600]
+        let .Find(f) = read_line("find --source topo.structure_line --where x=1")?.command else { assert false }
+        assert f.filter == .Some("x=1") && f.limit == 6 && f.size.items == [600, 450]
+        let .Gpu(g) = read_line("gpu --sheet BP25 --zoom 2 --pack p -o x")?.command else { assert false }
+        assert g.zoom == 2.0 && g.pack == .Some("p")
+        let .PackInfo(i) = read_line("pack-info --detail x")?.command else { assert false }
+        assert i.detail && i.pack == "x"
+        let .Network(n) = read_line("network -o x")?.command else { assert false }
+        assert n.tile_size == 16000.0 && n.quantum == 0.5 && n.simplify == 1.0 && n.doc.is_none() && n.stamp.is_none()
+    }
+}
+
+test "help is no mistake where it was asked for" {
+    provide { std.sys.Env.Test } {
+        match read_line("help render") {
+            .Ok(_) => { assert false }
+            .Err(usage) => { assert usage.code == 0 && usage.message.contains("--window <WINDOW>") }
+        }
+        match read_line("pack --help") {
+            .Ok(_) => { assert false }
+            .Err(usage) => { assert usage.code == 0 && usage.message.contains("--whole-top-tiles") }
+        }
+        std.sys.Env.Test.clear_args()
+        match try read_args() {
+            .Ok(_) => { assert false }
+            .Err(usage) => { assert usage.code == 2 && usage.message.contains("net-info") }
+        }
+        assert refused("nothing") == 2
+    }
+}

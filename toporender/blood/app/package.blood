@@ -1,8 +1,14 @@
-/// The renderer inside Bushline's Android app: a C library that toporender/crates/topo-android calls.
+/// The Topo layer inside Bushline's Android app: a library that MapLibre and Kotlin call.
 Package {
     name: "app"
     version: "0.1.0"
     entry: "app.module"
-    deps: [Dep { name: "topo" }, Dep { name: "watch" }, Dep { name: "vulkan", allow_ffi: true }]
-    ffi: Ffi { symbols: ["malloc", "free", "memcpy", "vk*", "topo_*"] }
+    deps: [Dep { name: "topo" }, Dep { name: "watch" }, Dep { name: "net" }, Dep { name: "vulkan", allow_ffi: true }]
+    ffi: Ffi {
+        symbols: [
+            "malloc", "free", "memcpy", "vk*", "topo_*", "@indirect", "Java_*"
+            "blood_last_trap_msg", "blood_cdylib_last_trap", "pthread_*", "sched_yield", "setpriority"
+            "dlopen", "dlsym", "uname", "__ehdr_start"
+        ]
+    }
 }

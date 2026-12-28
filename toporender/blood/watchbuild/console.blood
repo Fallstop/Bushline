@@ -1,0 +1,22 @@
+namespace watchbuild
+
+/// Why a command cannot do what it was asked, in words for the person who asked.
+@derive(Show)
+pub struct Trouble { pub why: str }
+
+/// What is wrong with some JSON.
+priv fn json_trouble(e: std.json.Bad) -> str {
+    if e.found is .Missing && e.field is .Some(name) { "there is no `$name`" } else { "${e.expected} expected at byte ${e.at}" }
+}
+
+/// A line on standard error: what is not the answer itself.
+priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }
+
+/// A line on standard output.
+priv fn answer(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out("$line\n")? }
+
+/// `v` with so many decimals, halves going to the even digit.
+priv fn fixed(v: f64, decimals: u64) -> str { std.text.fmt_f64_fixed_ties_even(v, decimals) }
+
+/// Whole seconds since `start`.
+priv fn seconds_since(start: u64) -> str needs { std.sys.Clock } { fixed((std.sys.Clock.now() - start).to_f64() / 1e9, 0) }

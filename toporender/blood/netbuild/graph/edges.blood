@@ -1,0 +1,162 @@
+namespace netbuild
+
+/// An edge before it is on the lattice: from junction `a` to `b`, and between the two `Lines.points` from `first` up to
+/// `last`.
+@derive(Copy)
+priv struct Piece {
+    priv a: u32
+    priv b: u32
+    /// The line it was cut from, or `NO_LINE`, and the stretch of it in metres.
+    priv line: u32
+    priv from: f64
+    priv to: f64
+    priv first: u32
+    priv last: u32
+    priv attr: net.Attr
+}
+
+priv const NO_LINE: u32 = std.u32.MAX
+
+/// Edges, and where their junctions are.
+priv struct Pieces { priv at: Vec<net.Ground>, priv pieces: Vec<Piece> }
+
+/// How many points a piece has, its two junctions among them, and one of these.
+@inline priv fn piece_len(e: Piece) -> u64 { (e.last - e.first).to_u64() + 2 }
+
+priv fn piece_point(l: Lines, p: Pieces, e: Piece, i: u64) -> net.Ground {
+    if i == 0 { p.at[e.a.to_u64()] }
+    else if i == piece_len(e) - 1 { p.at[e.b.to_u64()] }
+    else { l.points[e.first.to_u64() + i - 1] }
+}
+
+/// How long a piece is.
+priv fn piece_metres(l: Lines, p: Pieces, e: Piece) -> f64 {
+    let sum: f64 = 0.0
+    for i in 1..piece_len(e) { sum += distance(piece_point(l, p, e, i - 1), piece_point(l, p, e, i)) }
+    sum
+}
+
+/// A cut of a line.
+@derive(Copy)
+priv struct LineCut { priv along: f64, priv site: u32 }
+
+/// The cuts of every line, line after line and in their order along it. Those of line `i` start at `starts[i]`.
+priv struct LineCuts { priv starts: Vec<u32>, priv cuts: Vec<LineCut> }
+
+priv fn cuts_by_line(l: Lines, cuts: [Cut]) -> LineCuts {
+    let n = l.lines.len()
+    let starts = Vec.filled<u32>(n + 1, 0)
+    for c in cuts { starts[c.line.to_u64() + 1] += 1 }
+    // Every line is cut at its two ends.
+    for i in 0..n { starts[i + 1] += starts[i] + 2 }
+    let free = starts.clone()
+    let out = LineCuts { starts: move starts, cuts: Vec.filled<LineCut>(cuts.len() + 2 * n, LineCut { along: 0.0, site: 0 }) }
+    for i in 0..n {
+        let at = free[i].to_u64()
+        out.cuts[at] = LineCut { along: 0.0, site: 2 * i.to_u32() }
+        out.cuts[at + 1] = LineCut { along: l.along[l.lines[i].to.to_u64() - 1], site: 2 * i.to_u32() + 1 }
+        free[i] += 2
+    }
+    for c in cuts {
+        out.cuts[free[c.line.to_u64()].to_u64()] = LineCut { along: c.along, site: c.site }
+        free[c.line.to_u64()] += 1
+    }
+    for i in 0..n {
+        let (from, to) = (out.starts[i].to_u64(), out.starts[i + 1].to_u64())
+        if to > from + 2 { std.slice.sort_by(mut out.cuts[from..to]) { a, b => a.along.cmp(b.along) } }
+    }
+    out
+}
+
+/// Cuts every line at its junctions.
+priv fn pieces_of(l: Lines, move sites: Sites, tol: f64) -> Pieces {
+    let sets = sets_new(sites.at.len())
+    let all = cuts_by_line(l, sites.cuts)
+    for i in 0..l.lines.len() {
+        let cuts = all.cuts.view_of()[all.starts[i].to_u64()..all.starts[i + 1].to_u64()]
+        for k in 1..cuts.len() { if cuts[k].along - cuts[k - 1].along <= tol { sets_join(mut sets, cuts[k - 1].site, cuts[k].site) } }
+        // A closed line's two ends are one junction.
+        let line = l.line(i.to_u32())
+        if distance(line[0], line[line.len() - 1]) <= tol { sets_join(mut sets, 2 * i.to_u32(), 2 * i.to_u32() + 1) }
+    }
+    let out = Pieces { at: [], pieces: Vec.with_capacity<Piece>(all.cuts.len()) }
+    let numbers = Vec.filled<u32>(sites.at.len(), UNNUMBERED)
+    for i in 0..l.lines.len() {
+        let line = l.lines[i]
+        let from: u32 = 0
+        let from_along: f64 = 0.0
+        let next = line.from + 1
+        for k in all.starts[i]..all.starts[i + 1] {
+            let c = all.cuts[k.to_u64()]
+            let root = sets_find(mut sets, c.site).to_u64()
+            if numbers[root] == UNNUMBERED {
+                numbers[root] = out.at.len().to_u32()
+                out.at.push(sites.at[root])
+            }
+            let to = numbers[root]
+            if k > all.starts[i] {
+                if to == from && c.along - from_along <= tol { continue }
+                let (first, last) = points_between(l, line, from_along, c.along, mut next)
+                out.pieces.push(Piece { a: from, b: to, line: i.to_u32(), from: from_along, to: c.along, first, last, attr: line.attr })
+            }
+            from = to
+            from_along = c.along
+        }
+    }
+    out
+}
+
+priv const UNNUMBERED: u32 = std.u32.MAX
+
+/// Which of a line's points lie between two cuts, given by how far along it they are. `next` is the first point beyond the
+/// one cut, and moves on to the first beyond the other.
+///
+/// A distance found by adding up is a little off, but by less than the last digit of a place in NZTM as long as lines are
+/// shorter than a thousand kilometres: what is cut at a point's own distance is cut at that point, to the bit.
+priv fn points_between(l: Lines, line: Line, from: f64, to: f64, mut next: u32) -> (u32, u32) {
+    let first = next
+    while next < line.to - 1 && l.along[next.to_u64()] <= to { next += 1 }
+    let last = next
+    if last == first { return (first, first) }
+    // A cut so close to a point that it has the point's own numbers takes its place.
+    let start = place_before(l, first, from)
+    let skip: u32 = if start == l.points[first.to_u64()] { first + 1 } else { first }
+    let ahead = if skip < last { l.points[last.to_u64() - 1] } else { start }
+    (skip, std.num.max(skip, if place_before(l, last, to) == ahead { last - 1 } else { last }))
+}
+
+/// The place at a distance along a line, on the stretch that ends in point `i`.
+priv fn place_before(l: Lines, i: u32, metres: f64) -> net.Ground {
+    let a = l.points[i.to_u64() - 1]
+    let b = l.points[i.to_u64()]
+    between(a, b, clamp_unit((metres - l.along[i.to_u64() - 1]) / distance(a, b)))
+}
+
+/// The pieces at each junction, by number; one that begins and ends there is listed twice.
+priv struct Meets { priv from: Vec<u32>, priv pieces: Vec<u32> }
+
+priv fn meets_of(p: Pieces) -> Meets {
+    let from = Vec.filled<u32>(p.at.len() + 1, 0)
+    for e in p.pieces {
+        from[e.a.to_u64() + 1] += 1
+        from[e.b.to_u64() + 1] += 1
+    }
+    for i in 1..from.len() { from[i] += from[i - 1] }
+    let free = from.clone()
+    let pieces = Vec.filled<u32>(2 * p.pieces.len(), 0)
+    for i in 0..p.pieces.len() {
+        for n in [p.pieces[i].a, p.pieces[i].b] {
+            pieces[free[n.to_u64()].to_u64()] = i.to_u32()
+            free[n.to_u64()] += 1
+        }
+    }
+    Meets { from: move from, pieces: move pieces }
+}
+
+@inline priv fn meets_at(m: Meets, junction: u32) -> [u32] from { m } { m.pieces[m.from[junction.to_u64()].to_u64()..m.from[junction.to_u64() + 1].to_u64()] }
+
+/// Whether exactly two edges of the same kind meet at a junction, which is then no junction at all.
+priv fn passes_through(p: Pieces, m: Meets, junction: u32) -> bool {
+    let e = meets_at(m, junction)
+    e.len() == 2 && e[0] != e[1] && p.pieces[e[0].to_u64()].attr == p.pieces[e[1].to_u64()].attr
+}

@@ -1,0 +1,44 @@
+namespace tool
+
+priv fn tile_at(x: i32, y: i32) -> topo.Key { topo.Key { level: 0, x, y } }
+
+priv fn plan_refusal(levels: [u8]) -> str {
+    match try pack_plan(1000.0, levels, [tile_at(0, 0)], false) {
+        .Ok(_) => ""
+        .Err(e) => e.why.clone()
+    }
+}
+
+test "levels above the blocks' are made from the blocks' level, and none lies above the highest that readers take" {
+    assert plan_refusal([2, 3, 5]) == "" && plan_refusal([1, 2]) == "" && plan_refusal([]) == ""
+    assert plan_refusal([2, 5]) == "levels above 3 are made from level 3, so --levels must have that too"
+    assert plan_refusal([3, 9]) == "a pack has no level above 8, and --levels asks for 9"
+}
+
+test "tiles are grouped into the tiles three levels up, south of the origin too" {
+    let tiles: Vec<topo.Key> = [tile_at(8, 0), tile_at(-1, -1), tile_at(0, 8), tile_at(7, 7), tile_at(-8, -8), tile_at(0, 0)]
+    let plan = pack_plan(1000.0, [2, 3], tiles, false)?
+    let found = [(b.x, b.y, [(k.x, k.y) for k in b.tiles]) for b in plan.blocks]
+    assert found == [
+        (-1, -1, [(-8, -8), (-1, -1)]), (0, 0, [(0, 0), (7, 7)]), (1, 0, [(8, 0)]), (0, 1, [(0, 8)])
+    ]
+    assert plan.count() == 6 && plan.top == 3 && plan.block_top() == 3 && plan.stores(2) && !plan.stores(1)
+}
+
+test "whole top tiles take every tile below the rectangle that is touched, and fours are finished together" {
+    let plan = pack_plan(1000.0, [3, 4], [tile_at(3, 20), tile_at(17, 20)], true)?
+    // Two tiles of level 4 beside each other, each of four blocks of 64.
+    assert [(b.x, b.y) for b in plan.blocks] == [(0, 2), (1, 2), (2, 2), (3, 2), (0, 3), (1, 3), (2, 3), (3, 3)]
+    assert plan.count() == 512 && plan.block_top() == 3 && plan.top == 4
+    for block in plan.blocks {
+        for level in 1u8..=3 {
+            let of = 1u64 << 2 * level.to_u64()
+            for i in 0..64 {
+                let (first, k) = (block.tiles[i / of * of], block.tiles[i])
+                assert (above(k.x, level), above(k.y, level)) == (above(first.x, level), above(first.y, level))
+            }
+        }
+    }
+    // Without overviews the tiles are their own top.
+    assert pack_plan(1000.0, [], [tile_at(3, 20), tile_at(5, 20)], true)?.count() == 3
+}

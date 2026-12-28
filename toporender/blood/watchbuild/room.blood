@@ -1,0 +1,8 @@
+namespace watchbuild
+
+/// Make `v` hold `x` `n` times.
+priv fn refill<T: Copy>(mut v: Vec<T>, n: u64, x: T) {
+    v.clear()
+    v.reserve(n)
+    for _ in 0..n { v.push(x.clone()) }
+}

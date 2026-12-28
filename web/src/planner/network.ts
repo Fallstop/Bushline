@@ -13,7 +13,7 @@ type RangeRead = (offset: number, length: number) => Promise<Uint8Array | PackBl
 const kinds: RunKind[] = ['track', 'route', 'cycle', 'vehicle', 'road', 'road', 'road', 'road', 'road', 'ferry', 'straight'];
 const utf8 = new TextDecoder();
 
-/** The same little-endian wire format as NetWire on Android (topo-net/src/session.rs). */
+/** The same little-endian wire format as NetWire on Android (toporender/blood/net/session.blood). */
 class Bytes {
   view: DataView;
   p = 0;

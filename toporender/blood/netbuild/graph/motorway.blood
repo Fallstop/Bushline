@@ -1,0 +1,61 @@
+namespace netbuild
+
+// Motorway ramps. LINZ names a motorway's carriageways but not its ramps, which are plain state highway in the data.
+
+/// Nothing longer is a ramp, so a mistake cannot run down a highway. In metres.
+priv const LONGEST_RAMP: f64 = 2000.0
+/// How far along an edge its direction at a junction is taken, in metres.
+priv const LOOK: f64 = 25.0
+
+/// The direction an edge leaves junction `n` in, of length 1.
+priv fn way_from(l: Lines, p: Pieces, i: u64, n: u32) -> net.Ground {
+    let e = p.pieces[i]
+    let last = piece_len(e) - 1
+    let forward = e.a == n
+    let start = piece_point(l, p, e, if forward { 0 } else { last })
+    let at = start
+    for j in 1..=last {
+        at = piece_point(l, p, e, if forward { j } else { last - j })
+        if distance(start, at) >= LOOK { break }
+    }
+    let d = distance(start, at).max(std.f64.MIN_POSITIVE)
+    net.Ground { x: (at.x - start.x) / d, y: (at.y - start.y) / d }
+}
+
+/// A highway edge is a ramp where it peels off a motorway that carries straight on: a junction of highway and motorway
+/// edges only, two of the motorway edges running through it in opposite directions, and the highway edge leaving
+/// within 75 degrees of one of them. Where a motorway ends, its carriageways arrive from one side and nothing runs
+/// through, so the highway beyond stays a highway. Answers how many edges became motorway.
+priv fn mark_ramps(l: Lines, mut p: Pieces) -> u64 {
+    let m = meets_of(p)
+    let marked: u64 = 0
+    // A ramp may be in pieces, each found once the one before it is motorway.
+    for _ in 0..3 {
+        let ramps = [i for i in 0..p.pieces.len() if is_ramp(l, p, m, i)]
+        if ramps.is_empty() { break }
+        marked += ramps.len()
+        for i in ramps { p.pieces[i].attr.class = .Motorway }
+    }
+    marked
+}
+
+priv fn is_ramp(l: Lines, p: Pieces, m: Meets, i: u64) -> bool {
+    let e = p.pieces[i]
+    if e.attr.class != .Highway || e.a == e.b || !(peels_off(l, p, m, i, e.a) || peels_off(l, p, m, i, e.b)) { return false }
+    piece_metres(l, p, e) <= LONGEST_RAMP
+}
+
+priv fn peels_off(l: Lines, p: Pieces, m: Meets, i: u64, junction: u32) -> bool {
+    let ways: Vec<net.Ground> = []
+    for j in meets_at(m, junction) {
+        let e = p.pieces[j.to_u64()]
+        if !(e.attr.class is .Highway | .Motorway) { return false }
+        if e.attr.class is .Motorway && e.a != e.b { ways.push(way_from(l, p, j.to_u64(), junction)) }
+    }
+    let through = false
+    for k in 0..ways.len() { for b in ways.view_of()[k + 1..] { if dot(ways[k], b) < -0.707 { through = true } } }
+    let mine = way_from(l, p, i, junction)
+    through && ways.any { w => dot(mine, w) > 0.259 }
+}
+
+@inline priv fn dot(a: net.Ground, b: net.Ground) -> f64 { a.x * b.x + a.y * b.y }

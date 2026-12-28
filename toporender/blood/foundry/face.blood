@@ -1,0 +1,102 @@
+namespace foundry
+
+priv fn put16(mut out: Vec<u8>, v: u64) {
+    out.push((v >> 8).to_u8())
+    out.push(v.to_u8())
+}
+
+priv fn put32(mut out: Vec<u8>, v: u64) {
+    put16(mut out, v >> 16)
+    put16(mut out, v)
+}
+
+priv fn put_index(mut out: Vec<u8>, strings: [Vec<u8>]) {
+    put16(mut out, strings.len())
+    if strings.is_empty() { return }
+    out.push(2)
+    let end: u64 = 1
+    put16(mut out, end)
+    for s in strings {
+        end += s.len()
+        put16(mut out, end)
+    }
+    for s in strings { out.push_bytes(s) }
+}
+
+/// A whole number and operator of a DICT, always six bytes.
+priv fn put_entry(mut out: Vec<u8>, v: u64, operator: u8) {
+    out.push(29)
+    put32(mut out, v)
+    out.push(operator)
+}
+
+/// A `CFF ` table with one font.
+priv fn outlines(glyphs: [Vec<u8>], shared: [Vec<u8>], private: [Vec<u8>]) -> Vec<u8> {
+    let out: Vec<u8> = [1, 0, 4, 2]
+    put_index(mut out, [[84]])
+    let charstrings: Vec<u8> = []
+    put_index(mut charstrings, glyphs)
+    let subroutines: Vec<u8> = []
+    put_index(mut subroutines, shared)
+    // Its DICT takes 7 bytes of INDEX and 17 of its own, and the empty string INDEX 2.
+    let glyphs_at = out.len() + 24 + 2 + subroutines.len()
+    let private_at = glyphs_at + charstrings.len()
+    let top: Vec<u8> = []
+    put_entry(mut top, glyphs_at, 17)
+    top.push(29)
+    put32(mut top, 6)
+    put_entry(mut top, private_at, 18)
+    put_index(mut out, [top])
+    put16(mut out, 0)
+    out.push_bytes(subroutines)
+    out.push_bytes(charstrings)
+    put_entry(mut out, 6, 19)
+    put_index(mut out, private)
+    out
+}
+
+/// A map of space to glyph 3 and of A, B and C to 1, 2 and 3, by shifts, and of a and b through a list of 2 and none.
+priv fn characters() -> Vec<u8> {
+    let out: Vec<u8> = []
+    for v in [0u64, 1, 3, 1, 0, 12] { put16(mut out, v) }
+    // Format 4, length, language, twice the count of segments, three numbers to help a search.
+    for v in [4u64, 52, 0, 8, 0, 0, 0] { put16(mut out, v) }
+    for v in [32u64, 67, 98, 0xffff, 0] { put16(mut out, v) }
+    for v in [32u64, 65, 97, 0xffff] { put16(mut out, v) }
+    for v in [0xffe3u64, 0xffc0, 0, 1] { put16(mut out, v) }
+    for v in [0u64, 0, 4, 0] { put16(mut out, v) }
+    for v in [2u64, 0] { put16(mut out, v) }
+    out
+}
+
+/// A file with glyphs of these charstrings and subroutines, shared and private. It has the characters A, B, C, a and
+/// space, an em of 1000, capitals of 729, and glyphs 600 wide but for the first, of 500.
+pub fn cast_face(glyphs: [Vec<u8>], shared: [Vec<u8>], private: [Vec<u8>]) -> Vec<u8> {
+    let head: Vec<u8> = Vec.filled(54, 0)
+    head[18] = 3
+    head[19] = 232
+    let hhea: Vec<u8> = Vec.filled(36, 0)
+    hhea[35] = 2
+    let maxp: Vec<u8> = [0, 0, 80, 0]
+    put16(mut maxp, glyphs.len())
+    let hmtx: Vec<u8> = []
+    for v in [500u64, 0, 600, 0] { put16(mut hmtx, v) }
+    let os2: Vec<u8> = Vec.filled(96, 0)
+    os2[1] = 2
+    os2[88] = 2
+    os2[89] = 217
+    let tables = [
+        ("CFF ", outlines(glyphs, shared, private)), ("OS/2", os2), ("cmap", characters()), ("head", head), ("hhea", hhea)
+        ("hmtx", hmtx), ("maxp", maxp)
+    ]
+    let out: Vec<u8> = [79, 84, 84, 79]
+    for v in [tables.len(), 0, 0, 0] { put16(mut out, v) }
+    let at = 12 + 16 * tables.len()
+    for t in tables {
+        out.push_bytes(t.0)
+        for v in [0u64, at, t.1.len()] { put32(mut out, v) }
+        at += t.1.len()
+    }
+    for t in tables { out.push_bytes(t.1) }
+    out
+}

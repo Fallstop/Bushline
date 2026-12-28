@@ -36,7 +36,7 @@ The JSON: `{"what": "map" | "base" | "heights", "built": "YYYY-MM-DD", "sources"
 
 ```text
 u16 coded       bytes of coded pixels
-coded           see toporender/crates/topo-watch/src/codec.rs
+coded           see toporender/blood/watch/coder.blood
 labels to the end of the tile, most important first:
   u8 x, u8 y    pixel in the tile
   u8 kind       low nibble: kind; 0x10: a height follows; 0x20: a place id follows; bits 6-7: size, 0 to 3

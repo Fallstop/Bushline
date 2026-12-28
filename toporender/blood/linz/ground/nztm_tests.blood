@@ -1,0 +1,57 @@
+namespace linz
+
+test "places are where PROJ puts them" {
+    // PROJ 9, EPSG:4167 to EPSG:2193.
+    let known: Vec<(f64, f64, f64, f64)> = [
+        (173.0, -41.0, 1600000.0, 5461242.9382)
+        (166.5, -46.0, 1096728.1030, 4885373.7638)
+        (178.5, -37.5, 2086339.9072, 5835423.6595)
+        (174.7762, -41.2865, 1748735.5531, 5427916.4789)
+        (-176.4, -44.3, 2445653.2199, 5039853.1595)
+    ]
+    provide { Libm } {
+        for (lng, lat, east, north) in known {
+            let p = to_nztm(topo.LngLat { lng, lat })
+            assert (p.x - east).abs() < 0.002 && (p.y - north).abs() < 0.002
+            let back = from_nztm(p)
+            assert (back.lng - lng).abs() < 1e-7 && (back.lat - lat).abs() < 1e-7
+        }
+    }
+}
+
+test "no sum has moved by a nanometre" {
+    let known: Vec<(topo.LngLat, topo.Ground, topo.LngLat)> = [
+        (
+            topo.LngLat { lng: 166.5, lat: -46.0 }, topo.Ground { x: 1096728.1029943358, y: 4885373.76384521 }
+            topo.LngLat { lng: 166.50000000000634, lat: -45.99999999611344 }
+        )
+        (
+            topo.LngLat { lng: 178.5, lat: -37.5 }, topo.Ground { x: 2086339.9071830648, y: 5835423.659511646 }
+            topo.LngLat { lng: 178.4999999998885, lat: -37.50000000113946 }
+        )
+        (
+            topo.LngLat { lng: -176.4, lat: -44.3 }, topo.Ground { x: 2445653.219844586, y: 5039853.159587981 }
+            topo.LngLat { lng: -176.4000000000921, lat: -44.299999997052495 }
+        )
+    ]
+    provide { Libm } {
+        for (at, ground, again) in known {
+            let p = to_nztm(at)
+            assert (p.x - ground.x).abs() < 3e-9 && (p.y - ground.y).abs() < 3e-9
+            let back = from_nztm(ground)
+            assert (back.lng - again.lng).abs() < 2e-13 && (back.lat - again.lat).abs() < 2e-13
+        }
+        // The short way round to the Chathams.
+        assert (nztm_longitude(-176.4) - 10.6 * (std.f64.PI / 180.0)).abs() < 1e-15
+    }
+}
+
+test "what is built and what is shown are in one place" {
+    provide { Libm } {
+        for i in 0..60 {
+            let at = topo.LngLat { lng: 166.0 + 0.2 * i.to_f64(), lat: -47.5 + 0.21 * i.to_f64() }
+            let (a, b) = (to_nztm(at), at.to_ground())
+            assert (a.x - b.x).abs() < 1e-6 && (a.y - b.y).abs() < 1e-6
+        }
+    }
+}

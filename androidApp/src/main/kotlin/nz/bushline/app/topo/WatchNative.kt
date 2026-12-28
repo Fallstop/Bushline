@@ -7,7 +7,7 @@ package nz.bushline.app.topo
 interface WatchDrawing {
     /**
      * A kit for the pack whose file starts with [head], or 0 if it cannot draw the watch's map: the pack does not say what
-     * print hides (toporender/style/README.md), or this build has no renderer for the watch, as on emulators.
+     * print hides (toporender/style/README.md), or this build has no renderer for the watch.
      */
     fun open(head: ByteArray): Long
 
@@ -33,11 +33,9 @@ interface WatchDrawing {
     }
 }
 
-/** The real one, in the same library as the Topo renderer (toporender/crates/topo-android). */
+/** The real one, in the same library as the Topo renderer (toporender/blood/app). */
 internal object WatchNative : WatchDrawing {
-    override fun open(head: ByteArray): Long =
-        // A build whose library predates this has no such function.
-        if (!TopoNative.available) 0 else try { openKit(head) } catch (_: UnsatisfiedLinkError) { 0 }
+    override fun open(head: ByteArray): Long = if (TopoNative.available) openKit(head) else 0
 
     private external fun openKit(head: ByteArray): Long
     external override fun begin(kit: Long, level: Int): Boolean

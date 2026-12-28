@@ -1,0 +1,32 @@
+namespace linz
+
+test "patches agree with the full series to ten nanometres" {
+    let patches = Projector.new()
+    let far: f64 = 0.0
+    // Steps that fall everywhere in a patch, from Fiordland to Northland, and on the Chathams.
+    let areas: Vec<(f64, f64, f64, f64)> = [(166.0, 179.0, -48.0, -34.0), (-177.0, -175.5, -44.6, -43.5)]
+    provide { Libm } {
+        for (west, east, south, north) in areas {
+            let lat = south
+            while lat < north {
+                let lng = west
+                while lng < east {
+                    let at = topo.LngLat { lng, lat }
+                    let (a, b) = (patches.to_nztm(at), to_nztm(at))
+                    far = far.max((a.x - b.x).abs()).max((a.y - b.y).abs())
+                    lng += 0.0317
+                }
+                lat += 0.0293
+            }
+        }
+        assert far < 1e-8
+        // The corners of a patch, where the series has the most left out.
+        for lng in [174.0f64, 174.2499999999] {
+            for lat in [-41.0f64, -40.7500000001] {
+                let at = topo.LngLat { lng, lat }
+                let (a, b) = (patches.to_nztm(at), to_nztm(at))
+                assert (a.x - b.x).abs() < 1e-8 && (a.y - b.y).abs() < 1e-8
+            }
+        }
+    }
+}

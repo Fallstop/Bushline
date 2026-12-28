@@ -1,7 +1,7 @@
 import type { EN } from './geo.ts';
 import { endId, junctionOf, startId, tileOf, type Attributes, type NetworkFile, type Tile } from './networkFile.ts';
 
-// A* over the walking network, with the profile of toporender/crates/topo-net/src/{class,snap,search}.rs.
+// A* over the walking network, with the profile of toporender/blood/net/{class,snap,search}.blood.
 // The two must agree: a route on the watch is the route the website and the app draw.
 
 /** `Run.kind`. */

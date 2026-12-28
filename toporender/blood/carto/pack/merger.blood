@@ -1,0 +1,196 @@
+namespace carto
+
+/// Merges marks that share a style, so that a tile packs small and draws in few calls. Keep one for each worker.
+pub struct Merger {
+    /// The marks as they come out, and what each one's style hashes to.
+    priv marks: Vec<Mark>
+    priv hashes: Vec<u64>
+    /// For each mark of the scene the next one that joins the same mark, or `MERGE_END`.
+    priv next: Vec<u32>
+    /// For each mark that comes out the first and the last of the scene's marks in it.
+    priv ends: Vec<topo.Span>
+    /// Open addressing by hash: one more than the index of a mark that comes out. A slot whose mark lies before the
+    /// present run of overprinted marks counts as empty, so a new run needs no clearing.
+    priv slots: Vec<u32>
+    priv spans: Vec<topo.Span>
+    priv polygons: Vec<topo.Span>
+    priv stamps: Vec<Stamp>
+    priv letters: Vec<Letter>
+}
+
+priv const MERGE_END: u32 = std.u32.MAX
+
+pub fn Merger.new() -> Merger {
+    Merger { marks: [], hashes: [], next: [], ends: [], slots: [], spans: [], polygons: [], stamps: [], letters: [] }
+}
+
+/// Merge the marks of `scene`. Overprinted marks may change places with one another, so between two marks that knock out
+/// or erase, all those of one style become one, where the first of them was. A mark that knocks out or erases only
+/// joins one of its own style right before it.
+pub fn Merger.merge(mut m: Merger, mut scene: Scene) {
+    merge_begin(mut m, scene.marks.len())
+    // Where the present run of overprinted marks starts.
+    let run: u64 = 0
+    for i in 0..scene.marks.len() {
+        let mark = scene.marks[i]
+        let hash = merge_hash(mark, scene.dashes)
+        let found: Option<u64> = .None
+        if mark.blend is .Overprint {
+            found = merge_find(mut m, mark, hash, run, scene.dashes)
+        } else if m.marks.len() > 0 && m.hashes[m.marks.len() - 1] == hash
+            && merge_same(m.marks[m.marks.len() - 1], mark, scene.dashes) {
+            found = .Some(m.marks.len() - 1)
+        }
+        if found is .Some(at) {
+            m.marks[at].area = box_union(m.marks[at].area, mark.area)
+            m.next[m.ends[at].end] = i.to_u32()
+            m.ends[at].end = i.to_u32()
+        } else {
+            m.marks.push(mark)
+            m.hashes.push(hash)
+            m.ends.push(topo.Span { start: i.to_u32(), end: i.to_u32() })
+        }
+        if !(mark.blend is .Overprint) { run = m.marks.len() }
+    }
+    if m.marks.len() < scene.marks.len() { merge_gather(mut m, mut scene) }
+}
+
+priv fn merge_begin(mut m: Merger, marks: u64) {
+    m.marks.clear()
+    m.hashes.clear()
+    m.ends.clear()
+    m.next.clear()
+    for _ in 0..marks { m.next.push(MERGE_END) }
+    let slots = 1u64 << (64 - std.u64.leading_zeros(2 * marks + 15))
+    m.slots.clear()
+    m.slots.reserve(slots)
+    for _ in 0..slots { m.slots.push(0) }
+}
+
+/// The mark from `run` on that `mark` joins. If there is none, take the slot for the mark that comes out next.
+priv fn merge_find(mut m: Merger, mark: Mark, hash: u64, run: u64, dashes: [f64]) -> Option<u64> {
+    // Every tint is a mark of its own.
+    if mark.shape is .Relief(_) { return .None }
+    let mask = m.slots.len() - 1
+    let slot = hash & mask
+    loop {
+        let at = m.slots[slot].to_u64()
+        if at <= run {
+            m.slots[slot] = m.marks.len().to_u32() + 1
+            return .None
+        }
+        if m.hashes[at - 1] == hash && merge_same(m.marks[at - 1], mark, dashes) { return .Some(at - 1) }
+        slot = (slot + 1) & mask
+    }
+}
+
+/// Whether two marks may be one.
+priv fn merge_same(a: Mark, b: Mark, dashes: [f64]) -> bool {
+    if a.z != b.z || a.blend != b.blend { return false }
+    match a.shape {
+        .Fill { colour, .. } => b.shape is .Fill { colour: other, .. } && colour == other
+        .Hatch { pattern, .. } => b.shape is .Hatch { pattern: other, .. } && pattern == other
+        .Stroke { pen, dashes: d, closed, .. } => {
+            b.shape is .Stroke { pen: other, dashes: e, closed: ring, .. } && pen == other && closed == ring
+                && (d == e || dashes[d.start..d.end].eq(dashes[e.start..e.end]))
+        }
+        .Stamps { symbol, .. } => b.shape is .Stamps { symbol: other, .. } && symbol == other
+        .Relief(_) => false
+        .Type { font, colour, halo, .. } => {
+            b.shape is .Type { font: f, colour: c, halo: h, .. } && font == f && colour == c && halo == h
+        }
+    }
+}
+
+/// A hash of what `merge_same` compares.
+@overflow(wrap)
+priv fn merge_hash(mark: Mark, dashes: [f64]) -> u64 {
+    let h = merge_mix(mark.z.to_u32().to_u64(), match mark.blend { .Overprint => 1, .KnockOut => 2, .Erase => 3 })
+    match mark.shape {
+        .Fill { colour, .. } => merge_mix(h, merge_colour(colour))
+        .Hatch { pattern, .. } => merge_mix(h, 1 << 40 | pattern.to_u64())
+        .Stroke { pen, dashes: d, closed, .. } => {
+            h = merge_mix(h, 1 << 41 | merge_colour(pen.colour))
+            h = merge_mix(h, merge_bits(pen.width))
+            h = merge_mix(h, merge_bits(pen.dash_offset))
+            let ends: u64 = match pen.cap { .Butt => 0, .Round => 1, .Square => 2 }
+            let joins: u64 = match pen.join { .Miter => 0, .Round => 4, .Bevel => 8 }
+            h = merge_mix(h, ends | joins | if closed { 16 } else { 0 })
+            for dash in dashes[d.start..d.end] { h = merge_mix(h, merge_bits(dash)) }
+            h
+        }
+        .Stamps { symbol, .. } => merge_mix(h, 1 << 42 | symbol.to_u64())
+        .Relief(tint) => merge_mix(h, 1 << 43 | tint.to_u64())
+        .Type { font, colour, halo, .. } => {
+            merge_mix(merge_mix(h, 1 << 44 | merge_colour(colour)), merge_bits(halo.to_f64()) ^ font.to_u64())
+        }
+    }
+}
+
+/// The two zeros are equal, so they must hash alike.
+@inline priv fn merge_bits(v: f64) -> u64 { (v + 0.0).to_bits() }
+
+@inline priv fn merge_colour(c: topo.Colour) -> u64 { c.r.to_u64() | c.g.to_u64() << 8 | c.b.to_u64() << 16 | c.a.to_u64() << 24 }
+
+@inline(always) @overflow(wrap)
+priv fn merge_mix(h: u64, v: u64) -> u64 {
+    let x = (h ^ v) * 0x9e37_79b9_7f4a_7c15
+    x ^ x >> 29
+}
+
+/// Lay the scene's lists out anew, those of marks that joined end to end. Points and dashes stay where they are.
+priv fn merge_gather(mut m: Merger, mut scene: Scene) {
+    m.spans.clear()
+    m.polygons.clear()
+    m.stamps.clear()
+    m.letters.clear()
+    for at in 0..m.marks.len() {
+        let from = merge_list(m, m.marks[at].shape)
+        let i = m.ends[at].start
+        while i != MERGE_END {
+            merge_append(mut m, scene, scene.marks[i].shape)
+            i = m.next[i]
+        }
+        let all = span_of(from, merge_list(m, m.marks[at].shape))
+        m.marks[at].shape = match m.marks[at].shape {
+            .Fill { colour, .. } => Shape.Fill { colour, polygons: all }
+            .Hatch { pattern, .. } => Shape.Hatch { pattern, polygons: all }
+            .Stroke { pen, dashes, closed, .. } => Shape.Stroke { pen, dashes, closed, lines: all }
+            .Stamps { symbol, .. } => Shape.Stamps { symbol, stamps: all }
+            .Relief(tint) => Shape.Relief(tint)
+            .Type { font, colour, halo, .. } => Shape.Type { font, colour, halo, letters: all }
+        }
+    }
+    std.mem.swap(mut scene.marks, mut m.marks)
+    std.mem.swap(mut scene.shapes.runs, mut m.spans)
+    std.mem.swap(mut scene.shapes.polygons, mut m.polygons)
+    std.mem.swap(mut scene.stamps, mut m.stamps)
+    std.mem.swap(mut scene.letters, mut m.letters)
+}
+
+/// How long the list is that a shape has its part of.
+priv fn merge_list(m: Merger, shape: Shape) -> u64 {
+    match shape {
+        .Fill { .. } | .Hatch { .. } => m.polygons.len()
+        .Stroke { .. } => m.spans.len()
+        .Stamps { .. } => m.stamps.len()
+        .Relief(_) => 0
+        .Type { .. } => m.letters.len()
+    }
+}
+
+priv fn merge_append(mut m: Merger, scene: Scene, shape: Shape) {
+    match shape {
+        .Fill { polygons, .. } | .Hatch { polygons, .. } => {
+            for polygon in scene.shapes.polygons.view_of()[polygons.start..polygons.end] {
+                let from = m.spans.len()
+                for run in scene.shapes.runs.view_of()[polygon.start..polygon.end] { m.spans.push(run) }
+                m.polygons.push(span_of(from, m.spans.len()))
+            }
+        }
+        .Stroke { lines, .. } => { for run in scene.shapes.runs.view_of()[lines.start..lines.end] { m.spans.push(run) } }
+        .Stamps { stamps, .. } => { for s in scene.stamps.view_of()[stamps.start..stamps.end] { m.stamps.push(s) } }
+        .Relief(_) => {}
+        .Type { letters, .. } => { for l in scene.letters.view_of()[letters.start..letters.end] { m.letters.push(l) } }
+    }
+}

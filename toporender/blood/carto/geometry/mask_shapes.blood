@@ -1,0 +1,65 @@
+namespace carto
+
+/// Add the band `r` metres either side of `line`: a box to each segment and a disc at each corner between two, so
+/// that cutting by all of them takes the whole band.
+priv fn masks_add_band(mut m: Masks, line: [topo.Ground], r: f64) {
+    for i in 1..line.len() {
+        let (a, b) = (line[i - 1], line[i])
+        let d = metres(a, b)
+        if d <= 0.0 { continue }
+        let (x, y) = (-(b.y - a.y) / d * r, (b.x - a.x) / d * r)
+        masks_add_ring(mut m, [
+            topo.Ground { x: a.x + x, y: a.y + y }, topo.Ground { x: b.x + x, y: b.y + y }
+            topo.Ground { x: b.x - x, y: b.y - y }, topo.Ground { x: a.x - x, y: a.y - y }
+        ])
+    }
+    for i in 1..std.num.max(line.len(), 1) - 1 { masks_add_disc(mut m, line[i], r) }
+}
+
+/// Add a disc of radius `r` about `p`, with 16 corners.
+priv fn masks_add_disc(mut m: Masks, p: topo.Ground, r: f64) {
+    let ring = [p; 16]
+    for i in 0u64..16 {
+        let (s, c) = DISC[i]
+        ring[i] = topo.Ground { x: p.x + c * r, y: p.y + s * r }
+    }
+    masks_add_ring(mut m, ring)
+}
+
+/// Sine and cosine at each corner of a disc.
+priv const DISC: [(f64, f64); 16] = [
+    disc_corner(0.0), disc_corner(1.0), disc_corner(2.0), disc_corner(3.0)
+    disc_corner(4.0), disc_corner(5.0), disc_corner(6.0), disc_corner(7.0)
+    disc_corner(8.0), disc_corner(9.0), disc_corner(10.0), disc_corner(11.0)
+    disc_corner(12.0), disc_corner(13.0), disc_corner(14.0), disc_corner(15.0)
+]
+
+priv fn disc_corner(i: f64) -> (f64, f64) { sin_cos(i / 16.0 * std.f64.TAU) }
+
+/// Add a box about `p`, `wide` and `high` metres from its middle to its sides, turned clockwise by the angle whose sine
+/// and cosine `turned` holds.
+priv fn masks_add_box(mut m: Masks, p: topo.Ground, wide: f64, high: f64, turned: (f64, f64)) {
+    let (s, c) = turned
+    // Clockwise on paper is clockwise on the ground seen from above.
+    let ring = [topo.Ground { x: -wide, y: -high }, topo.Ground { x: wide, y: -high }, topo.Ground { x: wide, y: high }, topo.Ground { x: -wide, y: high }]
+    for q in mut ring { q = topo.Ground { x: p.x + q.x * c + q.y * s, y: p.y - q.x * s + q.y * c } }
+    masks_add_ring(mut m, ring)
+}
+
+priv fn masks_add_ring(mut m: Masks, ring: [topo.Ground]) {
+    let (points, runs, polygon) = (m.made.points.len(), m.made.runs.len(), m.made.polygons.len())
+    add_points(mut m.made.points, ring)
+    m.made.end_run(points)
+    m.made.end_polygon(runs)
+    masks_add_made(mut m, polygon.to_u32(), box_of(ring))
+}
+
+/// Make `m` one box, which `cutting_start` cuts lines to.
+priv fn masks_frame(mut m: Masks, mut sorter: MaskSorter, box: topo.Box) {
+    masks_clear(mut m)
+    masks_add_ring(mut m, [
+        topo.Ground { x: box.min_x, y: box.min_y }, topo.Ground { x: box.max_x, y: box.min_y }
+        topo.Ground { x: box.max_x, y: box.max_y }, topo.Ground { x: box.min_x, y: box.max_y }
+    ])
+    masks_sort(mut m, mut sorter, Shapes.new(), 0, .None)
+}

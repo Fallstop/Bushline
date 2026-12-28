@@ -1,0 +1,17 @@
+namespace app
+
+/// Functions of libraries that may not be there, by name.
+pub shareable extern service Linker {
+    fn dlopen(library: std.ffi.CStr, flags: i32) -> u64 = "dlopen"
+    fn dlsym(library: u64, symbol: std.ffi.CStr) -> u64 = "dlsym"
+}
+
+priv const RTLD_NOW: i32 = 2
+/// Only a library that is in the process already.
+priv const RTLD_NOLOAD: i32 = 4
+
+/// The address of a function, or 0.
+priv fn linker_find(library: std.ffi.CStr, symbol: std.ffi.CStr, flags: i32) -> u64 needs { Linker } {
+    let handle = Linker.dlopen(library, RTLD_NOW | flags)
+    if handle == 0 { 0 } else { Linker.dlsym(handle, symbol) }
+}

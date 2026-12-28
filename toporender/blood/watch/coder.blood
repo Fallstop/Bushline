@@ -1,9 +1,8 @@
 namespace watch
 
-// Packs a tile of classes, lossless, as toporender/crates/topo-watch/src/codec.rs does, byte for byte: the watch reads what
-// either wrote. A pixel is guessed from the six drawn before it. Each distinct guess costs one binary decision, and a pixel
-// that none of them match is spelt out in four. Every decision has a context, whose chance adapts within the tile and feeds
-// a range coder.
+// Packs a tile of classes, lossless, for pebble/common/c/tile.c to read. A pixel is guessed from the six drawn before it.
+// Each distinct guess costs one binary decision, and a pixel that none of them match is spelt out in four. Every decision
+// has a context, whose chance adapts within the tile and feeds a range coder.
 
 /// Pixels along a side.
 pub const TILE: u64 = 128

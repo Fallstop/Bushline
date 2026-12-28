@@ -1,0 +1,88 @@
+namespace app.player
+
+// Vulkan's validation layer, with its checks of synchronization, and what it says. VK_LAYER_PATH tells the loader where one is
+// that the system does not have: Android's emulator brings one.
+
+priv const VALIDATION: str = "VK_LAYER_KHRONOS_validation"
+
+@derive(Copy) @repr(C)
+priv struct LayerProperties { name: [u8; 256], version: u32, revision: u32, about: [u8; 256] }
+
+@derive(Copy) @repr(C)
+priv struct ValidationFeatures {
+    s_type: u32 = 1000247000, next: u64 = 0
+    enabled_count: u32 = 1, enabled: u64
+    disabled_count: u32 = 0, disabled: u64 = 0
+}
+priv const SYNCHRONIZATION: u32 = 4
+
+@derive(Copy) @repr(C)
+priv struct MessengerCreateInfo {
+    s_type: u32 = 1000128004, next: u64 = 0, flags: u32 = 0
+    /// Warnings and errors.
+    severity: u32 = 0x1100
+    /// General ones and those of validation.
+    kind: u32 = 3
+    callback: u64, user: u64
+}
+
+priv shareable extern service Checks {
+    fn layers(mut count: u32, out: u64) -> i32 = "vkEnumerateInstanceLayerProperties"
+    fn layers_read(mut count: u32, @ptr mut out: [LayerProperties]) -> i32 = "vkEnumerateInstanceLayerProperties"
+    fn features(to: u64, @ptr from: [ValidationFeatures], bytes: std.ffi.CSize) = "memcpy"
+    fn find(instance: u64, name: std.ffi.CStr) -> u64 = "vkGetInstanceProcAddr"
+    @indirect fn create(f: u64, instance: u64, info: MessengerCreateInfo, allocator: u64, mut out: u64) -> i32
+    @indirect fn destroy(f: u64, instance: u64, messenger: u64, allocator: u64)
+    @c_symbol("player_complain") fn complain() -> std.ffi.CFn<u64>
+}
+
+/// Whether the loader finds the layer.
+priv fn validation_there() -> bool needs { Checks } fails { PlayerError } {
+    let count: u32 = 0
+    vulkan_did("vkEnumerateInstanceLayerProperties", Checks.layers(mut count, 0))?
+    let all = Vec.filled(count.to_u64(), LayerProperties { name: [0; 256], version: 0, revision: 0, about: [0; 256] })
+    vulkan_did("vkEnumerateInstanceLayerProperties", Checks.layers_read(mut count, mut all))?
+    all.any { l => std.bytes.starts_with(l.name, std.bytes.of_str("$VALIDATION\0")) }
+}
+
+/// How much the layer has said since this was last asked: the handle of a box that its messenger counts in. Two threads that
+/// it complains to at the same moment count as one.
+@derive(Copy)
+pub struct Complaints { handle: u64 }
+
+pub fn Complaints.new() -> Complaints { Complaints { handle: std.hot.box_new_shared<u32>(0) } }
+
+pub fn Complaints.take(c: Complaints) -> u32 { std.hot.try_with_box_mut<u32, u32>(c.handle) { mut n => std.mem.replace(mut n, 0) } ?? 0 }
+
+pub fn Complaints.messenger(c: Complaints, instance: u64) -> u64 needs { Checks } fails { PlayerError } {
+    let messenger: u64 = 0
+    let info = MessengerCreateInfo { callback: Checks.complain().raw(), user: c.handle }
+    vulkan_did("vkCreateDebugUtilsMessengerEXT", Checks.create(Checks.find(instance, c"vkCreateDebugUtilsMessengerEXT"), instance, info, 0, mut messenger))?
+    messenger
+}
+
+/// How many are printed of those that come between two readings.
+priv const PRINTED: u32 = 12
+
+/// The layer calls this inside the call that it objects to. `data` is a `VkDebugUtilsMessengerCallbackDataEXT`.
+@c_fn("player_complain")
+pub fn player_complain(_severity: u32, _kind: u32, data: u64, user: u64) -> u32 {
+    let before = std.hot.try_with_box_mut<u32, u32>(user) { mut n =>
+        n += 1
+        n - 1
+    } ?? 0
+    if before < PRINTED {
+        provide { std.Unsafe } {
+            let text = c_text(std.ffi.Ptr.from_raw<u64>(data + 40).read())
+            provide { std.sys.SystemStdio } { std.sys.Stdio.eprintln("validation: $text") }
+        }
+    }
+    0
+}
+
+priv fn c_text(at: u64) -> str needs { std.Unsafe } {
+    let bytes: Vec<u8> = []
+    let from = std.ffi.Ptr.from_raw<u8>(at)
+    while at != 0 && from.read_at(bytes.len()) != 0 { bytes.push(from.read_at(bytes.len())) }
+    std.text.from_utf8_lossy(bytes)
+}

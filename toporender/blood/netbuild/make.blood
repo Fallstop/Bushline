@@ -1,0 +1,22 @@
+namespace netbuild
+
+/// A network and what came of making it.
+pub struct Built { pub network: net.write.Network, pub stats: Stats }
+
+/// Lines in, a graph of junctions out. `tracks` are DOC's, laid over the lines.
+pub fn build(move input: Input, tracks: [Track], o: Options) -> Built needs { std.tasks.Tasks } {
+    let stats = stats_new(input.lines.lines.len())
+    let base = input.lines.lines.len().to_u32()
+    let indexes: Vec<Segments> = [segments_of(input.lines, 0)]
+    let matches = if tracks.is_empty() { [] } else { lay_tracks(mut input, indexes[0], tracks, mut stats) }
+    if input.lines.lines.len() > base.to_u64() { indexes.push(segments_of(input.lines, base)) }
+    let sites = sites_of(input.lines, move indexes, input.barriers, o)
+    stats.crossings = sites.crossings
+    stats.separated = sites.separated
+    let pieces = pieces_of(input.lines, move sites, o.tol)
+    stats.doc_edges = name_after_tracks(mut pieces, matches, tracks, base, mut input.names)
+    stats.links = link_dead_ends(mut pieces)
+    stats.ramps = mark_ramps(input.lines, mut pieces)
+    let network = chains_finished(input.lines, pieces, chains_of(pieces), move input.names, o, mut stats)
+    Built { network: move network, stats: move stats }
+}

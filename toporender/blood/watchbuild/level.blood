@@ -1,0 +1,75 @@
+namespace watchbuild
+
+/// Pixels that are drawn round a window, or round a part of one, and thrown away: relief is smoothed across its edges.
+priv const MARGIN: i64 = 24
+
+/// Metres along a side of the most relief that is read at once.
+priv const MOST_RELIEF: f64 = 75_000.0
+
+/// One level's style, ready to draw with. Workers share it.
+pub struct Level { priv metres: u32, priv kit: carto.Kit, priv databases: Vec<carto.Named<str>> }
+
+/// Read the style of the level with `metres` to a pixel from the folder of the watch's styles.
+pub fn Level.open(folder: str, metres: u32) -> Level needs { std.sys.Fs } fails { carto.StyleError } {
+    let sheet = linz.read_watch_style(folder, metres)?
+    Level { metres, kit: carto.Kit.of(sheet, [], [])?, databases: sheet.databases }
+}
+
+/// A rectangle of a level's pixel grid.
+@derive(Copy, Eq, Show)
+priv struct Frame { left: i64, top: i64, wide: i64, high: i64 }
+
+/// What to draw of `f` at once, each part without a margin: all of it, unless that has too much relief under it.
+pub fn Level.parts(l: Level, f: Frame) -> Vec<Frame> {
+    let most = (MOST_RELIEF / l.kit.metres_per_mm).to_i64()
+    if std.num.max(f.wide, f.high) <= most { return [f] }
+    let side = most - 2 * MARGIN
+    let out: Vec<Frame> = []
+    for row in 0..(f.high + side - 1) / side {
+        for column in 0..(f.wide + side - 1) / side {
+            let (x, y) = (column * side, row * side)
+            out.push(Frame { left: f.left + x, top: f.top + y, wide: std.num.min(side, f.wide - x), high: std.num.min(side, f.high - y) })
+        }
+    }
+    out
+}
+
+/// What one worker draws with. It takes any window of any level, one after another, and uses its storage again.
+pub struct Drawer { priv builder: carto.Builder, priv scene: carto.Scene, priv painter: Painter, priv part: Canvas }
+
+pub fn Drawer.new() -> Drawer {
+    Drawer { builder: carto.Builder.new(), scene: carto.Scene.new(), painter: Painter.new(), part: Canvas.new() }
+}
+
+/// Draw all of `f` on `c`.
+pub fn Drawer.draw(
+    mut d: Drawer, l: Level, f: Frame, mut c: Canvas
+) needs { carto.Features, carto.Tints } fails { carto.SourceError, carto.StyleError } {
+    c.start(f)
+    let parts = l.parts(f)
+    if parts.len() == 1 { return d.scene(l, mut c)? }
+    for p in parts {
+        d.part(l, p)?
+        c.lay(d.part, p)
+    }
+}
+
+/// Draw one of several parts of a window, with a margin, on the drawer's own canvas.
+pub fn Drawer.part(
+    mut d: Drawer, l: Level, p: Frame
+) needs { carto.Features, carto.Tints } fails { carto.SourceError, carto.StyleError } {
+    let part = Canvas.new()
+    std.mem.swap(mut part, mut d.part)
+    part.start(Frame { left: p.left - MARGIN, top: p.top - MARGIN, wide: p.wide + 2 * MARGIN, high: p.high + 2 * MARGIN })
+    d.scene(l, mut part)?
+    std.mem.swap(mut part, mut d.part)
+}
+
+/// Draw the frame that `c` was started on.
+pub fn Drawer.scene(
+    mut d: Drawer, l: Level, mut c: Canvas
+) needs { carto.Features, carto.Tints } fails { carto.SourceError, carto.StyleError } {
+    let metres = l.kit.metres_per_mm
+    d.builder.scene(l.kit, c.ground(metres), mut d.scene)?
+    d.painter.paint(d.scene, l.kit.symbols, metres, mut c)
+}

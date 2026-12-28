@@ -45,7 +45,7 @@ The arm64 benchmark APK was 22.25 MB, 45.3% smaller than the 40.70 MB dual-archi
 
 ## Vector Topo
 
-The [renderer log](../toporender/PERFORMANCE.md) covers the changes from `e89c405` through the merge in `5cf4886`. On the OnePlus, [bench-phone.py](../toporender/tools/bench-phone.py) copied 16 MiB of a sparse pack to replay 12 detail and eight overview tiles. The table compares sums of per-tile medians. The 40 full and cropped cell images matched by SHA-256. All of this is the Rust renderer. Phones and the web have since moved to [the one in Blood](../toporender/blood/PERFORMANCE.md).
+The [renderer log](../toporender/PERFORMANCE.md) covers the changes from `e89c405` through the merge in `5cf4886`. On the OnePlus, `toporender/tools/bench-phone.py` of that time copied 16 MiB of a sparse pack to replay 12 detail and eight overview tiles. The table compares sums of per-tile medians. The 40 full and cropped cell images matched by SHA-256. All of this is the Rust renderer. Phones and the web have since moved to [the one in Blood](../toporender/blood/PERFORMANCE.md).
 
 | Phone replay, change from the earlier core | Detail | Overview |
 | --- | ---: | ---: |
@@ -135,12 +135,12 @@ Run from the checkout root with the [native prerequisites](../README.md#build-an
 ```sh
 (cd tooling/maps && uv sync --frozen && uv run --frozen python -m unittest discover)
 (PATH="$(tooling/blood.sh):$PATH" && cd tileserver && blood pkg fetch && blood check && blood lint && blood test)
-(cd toporender && cargo test --locked --workspace --release)
+(cd toporender/blood && PATH="$(../../tooling/blood.sh):$PATH" && blood test topo carto linz proof foundry tool net net.write net.tool net.web netbuild watch watchbuild web app app.player --all-reaching)
 (cd web && pnpm install --frozen-lockfile && pnpm check && pnpm test)
 ./gradlew :shared:allTests :androidApp:testDebugUnitTest :androidApp:lintDebug
 ```
 
-Set `BUSHLINE_MAP_DATA` to the parent of a published `tiles/` store and `topo-packs/` directory. The defaults below match the local builder. For the full GPU replay also set `TOPO_TEST_PACK` to the absolute path of a local Topo50 pack.
+Set `BUSHLINE_MAP_DATA` to the parent of a published `tiles/` store and `topo-packs/` directory. The defaults below match the local builder.
 
 ```sh
 export BUSHLINE_MAP_DATA="${BUSHLINE_MAP_DATA:-$HOME/.local/share/bushline}"
@@ -153,7 +153,6 @@ export BUSHLINE_DOC_NATIONAL_OUT="$TEST_DOC_MVT_DIR"
 export BUSHLINE_DOC_GUIDE_OUT="$PWD/build/reference-fixture/guide"
 ./gradlew :androidApp:testDebugUnitTest --rerun
 (cd web && node scripts/check-doc-tiles.mjs && pnpm test:terrain ../build/reference-fixture/assets/national-dem)
-(cd toporender && cargo test --locked --workspace --release -- --include-ignored)
 ```
 
 See [web integration tests](../web/README.md#integration-tests) for the two layouts and the offline, recovery, trip and layer tests. To check the server as well, set `BUSHLINE_TEST_ORIGIN` to the local tile server before `pnpm test:map-tiles`. Use `pnpm test:map-tiles receipt.json record.json` to compare a saved Android selection. The record supplies the boundary. The receipt supplies hashes, lengths and any archive offsets. The checker lists all source archives needed for tiles near the edge, including neighbouring cells used to draw labels. The whole-archive comparison above uses the original selection without this extra border. Use the [core replay instructions](../toporender/PERFORMANCE.md) for baseline builds. The Android [tile benchmark](../toporender/tools/bench-phone.py) takes a pack, baseline and candidate Android executables, an output directory and `--serial`. Build the host `tile_bench` example as well so the script can read the pack directory.
@@ -166,7 +165,7 @@ Use a dedicated test device, an HTTPS origin and a current release. The commands
 
 ```sh
 ./gradlew -Pbushline.apiOrigin="$BUSHLINE_API_ORIGIN" -Pbushline.testBuildType=benchmark \
-  -Pbushline.benchmarkAbi=arm64-v8a -Pbushline.testAssets=build/reference-fixture/assets \
+  -Pbushline.testAssets=build/reference-fixture/assets \
   :androidApp:assembleBenchmark :androidApp:assembleBenchmarkAndroidTest
 adb -s "$ANDROID_SERIAL" install -r androidApp/build/outputs/apk/benchmark/androidApp-benchmark.apk
 adb -s "$ANDROID_SERIAL" install -r androidApp/build/outputs/apk/androidTest/benchmark/androidApp-benchmark-androidTest.apk

@@ -1,0 +1,221 @@
+namespace carto
+
+/// Scratch for drawing rows. Emptied and refilled, it keeps its storage.
+priv struct Work {
+    shelf: MaskShelf
+    sorter: MaskSorter
+    /// The scene's area as a mask.
+    frame: Masks
+    cutting: Cutting
+    /// Whether `cutting` holds the lines of the row at hand.
+    cut: bool
+    /// The row's lines and polygons in the scene, once a mark needs them: marks of one row share them.
+    lines: Option<topo.Span>
+    polygons: Option<topo.Span>
+    /// The row's points that no mask took.
+    points: Vec<topo.Ground>
+    /// The outline of the row's polygons, turned to run with their inside on its right.
+    outline: Shapes
+    /// Lines on their way to markers, and what they are moved to.
+    path: Shapes
+    moved: Shapes
+    kept: Vec<topo.Ground>
+    along: Measured
+    rays: Rays
+    drawn_rays: Rays
+    room: RoomWork
+    bend: BendWork
+    text: TextWork
+}
+
+priv fn work_new() -> Work {
+    Work {
+        shelf: shelf_new(), sorter: mask_sorter_new(), frame: masks_new(), cutting: cutting_new(), cut: false, lines: .None, polygons: .None
+        points: [], outline: Shapes.new(), path: Shapes.new(), moved: Shapes.new(), kept: [], along: measured_new(), rays: rays_new(), drawn_rays: rays_new()
+        room: room_work_new(), bend: bend_work_new(), text: text_work_new()
+    }
+}
+
+/// A row that is being drawn.
+priv struct Drawing {
+    kit: view Kit
+    layer: view LayerPlan
+    tables: view Tables
+    /// Where the row's shape is, and the boxes of its runs.
+    held: view Held
+    row: Row
+    q: Asked
+    /// Whether the layer's masks apply. A polygon's outline is then cut, and turned as inward markers expect; its fill
+    /// stays whole.
+    masked: bool
+    /// Whether every rule that draws the row only strokes and fills.
+    plain: bool
+    dashed: bool
+}
+
+priv fn draw_layer(kit: Kit, layer: LayerPlan, tables: Tables, mut w: Work, mut out: Scene) {
+    let masked = layer.keeps || shelf_count(w.shelf, kit.plan, layer.cut) > 0
+    let made = layer.snap is .Some(_) || layer.least > 0.0
+    let table: view Table = tables.held[layer.reading].table
+    let at: u64 = 0
+    while at < tables.hits.len() {
+        let hit = tables.hits[at]
+        let (end, plain, dashed) = (at, true, false)
+        while end < tables.hits.len() && tables.hits[end].row == hit.row {
+            let rule = kit.plan.rules[tables.hits[end].rule]
+            plain = plain && rule.plain
+            dashed = dashed || rule.dashed
+            end += 1
+        }
+        let d = Drawing {
+            kit, layer, tables, held: if made { tables.made } else { tables.held[layer.reading] }, row: hit.shape, masked, plain, dashed
+            q: Asked {
+                exprs: kit.plan.exprs, slots: tables.slots, cells: table.row_values(hit.row.to_u64())
+                joined: joined_values(tables.joins, hit.row.to_u64())
+            }
+        }
+        w.cut = false
+        w.lines = .None
+        w.polygons = .None
+        if hit.shape.kind == .Points { row_points(d, mut w) }
+        for h in at..end {
+            let rule = kit.plan.rules[tables.hits[h].rule]
+            for draw in kit.plan.draws.view_of()[rule.draws.start.to_u64()..rule.draws.end.to_u64()] { draw_row(d, draw, mut w, mut out) }
+        }
+        at = end
+    }
+}
+
+@inline priv fn row_shapes(d: Drawing) -> view Shapes from { d } { d.held.table.shapes }
+
+priv fn draw_row(d: Drawing, draw: DrawPlan, mut w: Work, mut out: Scene) {
+    match draw.what {
+        // Points have no line to stroke or to put symbols along.
+        .Line { .. } if d.row.kind == .Points => {}
+        .Markers(_) if d.row.kind == .Points => {}
+        .Line { pen, dashes, offset } => draw_line(d, draw, LineDraw { pen, dashes, offset }, mut w, mut out)
+        .Fill(colour) => {
+            if d.row.kind != .Polygons { return }
+            let polygons = drawn_polygons(d, mut w, mut out)
+            add_mark(mut out, draw, row_reach(d), .Fill { colour, polygons })
+        }
+        .Hatch(pattern) => {
+            if d.row.kind != .Polygons { return }
+            let polygons = drawn_polygons(d, mut w, mut out)
+            add_mark(mut out, draw, row_reach(d), .Hatch { pattern, polygons })
+        }
+        .Marker { symbol, scale, angle, offset } => {
+            let turn = (ask_number(d.q, angle) ?? 0.0) * DEGREE
+            let first = out.stamps.len()
+            stamp_row(d, w.points, turn, scale, offset, mut out.stamps)
+            add_stamps(d, draw, symbol, first, mut out)
+        }
+        .Markers(k) => draw_markers(d, draw, d.kit.plan.markers[k], mut w, mut out)
+        .Label(k) => draw_label(d, draw, d.kit.plan.labels[k], mut w, mut out)
+    }
+}
+
+@inline priv fn add_mark(mut out: Scene, draw: DrawPlan, area: topo.Box, shape: Shape) {
+    out.marks.push(Mark { z: draw.z, class: draw.class, blend: draw.blend, area, shape })
+}
+
+/// The box of the row's lines or polygons.
+priv fn row_reach(d: Drawing) -> topo.Box { boxes_union(d.held.reaches.boxes, row_runs(row_shapes(d), d.row)) }
+
+/// Put the row's points in `w.points`: all of them, or those that the layer's masks leave.
+priv fn row_points(d: Drawing, mut w: Work) {
+    w.points.clear()
+    for p in row_shapes(d).points.view_of()[d.row.span.start.to_u64()..d.row.span.end.to_u64()] {
+        if d.masked {
+            if list_holds(d, d.layer.cut, p, mut w.shelf, mut w.sorter) { continue }
+            if d.layer.keeps && !list_holds(d, d.layer.within, p, mut w.shelf, mut w.sorter) { continue }
+        }
+        w.points.push(p)
+    }
+}
+
+/// Whether any shape of a list of masks holds `p`.
+priv fn list_holds(d: Drawing, list: topo.Span, p: topo.Ground, mut s: MaskShelf, mut sorter: MaskSorter) -> bool {
+    for i in list.start..list.end {
+        let k = d.kit.plan.mask_lists[i]
+        for g in 0..s.masks[k].groups.len() {
+            let group = s.masks[k].groups[g]
+            if !box_has(group.box, p) { continue }
+            for m in group.shapes.start.to_u64()..group.shapes.end.to_u64() {
+                if !box_has(s.masks[k].shapes[m].box, p) { continue }
+                masks_sort(mut s.masks[k], mut sorter, mask_shapes(d, k), m, .None)
+                if mask_holds(s.masks[k], s.masks[k].shapes[m], p) { return true }
+            }
+        }
+    }
+    false
+}
+
+/// The shapes that mask `k` of the plan takes its polygons from.
+@inline priv fn mask_shapes(d: Drawing, k: u32) -> view Shapes from { d } { d.tables.held[d.kit.plan.masks[k].reading].table.shapes }
+
+priv fn drawn_polygons(d: Drawing, mut w: Work, mut out: Scene) -> topo.Span {
+    if w.polygons is .Some(p) { return p }
+    let polygons = add_polygons(row_shapes(d), d.row.span, mut out.shapes)
+    w.polygons = .Some(polygons)
+    polygons
+}
+
+/// Cut the row's lines, or the outline of its polygons, by the layer's masks, unless that is done: into `w.cutting`.
+priv fn cut_row(d: Drawing, mut w: Work) {
+    if w.cut { return }
+    w.cut = true
+    let shapes: view Shapes = row_shapes(d)
+    if d.row.kind == .Polygons {
+        w.outline.clear()
+        add_inward_rings(shapes, d.row.span, mut w.outline)
+        let boxes = d.held.reaches.boxes.view_of()[row_runs(shapes, d.row).start.to_u64()..]
+        cutting_start(mut w.cutting, w.outline, span_of(0, w.outline.runs.len()), boxes, d.dashed)
+        cut_by_lists(d, w.outline, .None, mut w.shelf, mut w.sorter, mut w.cutting)
+        return
+    }
+    cutting_start(mut w.cutting, shapes, d.row.span, d.held.reaches.boxes, d.dashed)
+    // Lines that are only stroked are cut to the area first, so that the masks' work is in proportion to it.
+    if d.plain { cutting_frame(mut w.cutting, shapes, d.row.span, d.held.reaches, w.frame) }
+    cut_by_lists(d, shapes, if d.plain { .Some(d.tables.area) } else { .None }, mut w.shelf, mut w.sorter, mut w.cutting)
+}
+
+priv fn cut_by_lists(d: Drawing, shapes: Shapes, area: Option<topo.Box>, mut s: MaskShelf, mut sorter: MaskSorter, mut c: Cutting) {
+    if d.layer.keeps {
+        let source = c.untouched
+        cutting_next(mut c)
+        for i in 0..c.next.list.len() {
+            let box = c.next.list[i].box
+            for at in d.layer.within.start..d.layer.within.end {
+                let k = d.kit.plan.mask_lists[at]
+                for g in 0..s.masks[k].groups.len() {
+                    let group = s.masks[k].groups[g]
+                    if !box_touches(group.box, box) { continue }
+                    for m in group.shapes.start.to_u64()..group.shapes.end.to_u64() {
+                        if !box_touches(s.masks[k].shapes[m].box, box) { continue }
+                        masks_sort(mut s.masks[k], mut sorter, mask_shapes(d, k), m, area)
+                        cutting_within(mut c, shapes, source, i, s.masks[k], m)
+                    }
+                }
+            }
+        }
+        cutting_reach(mut c)
+    }
+    for at in d.layer.cut.start..d.layer.cut.end {
+        let k = d.kit.plan.mask_lists[at]
+        for g in 0..s.masks[k].groups.len() {
+            let group = s.masks[k].groups[g]
+            if !box_touches(group.box, c.reach) { continue }
+            for m in group.shapes.start.to_u64()..group.shapes.end.to_u64() {
+                if !box_touches(s.masks[k].shapes[m].box, c.reach) { continue }
+                masks_sort(mut s.masks[k], mut sorter, mask_shapes(d, k), m, area)
+                cutting_cut(mut c, shapes, s.masks[k], m)
+            }
+        }
+    }
+}
+
+/// Whether a point is in a box or on its edge.
+@inline(always) priv fn box_has(b: topo.Box, p: topo.Ground) -> bool {
+    p.x >= b.min_x && p.x <= b.max_x && p.y >= b.min_y && p.y <= b.max_y
+}

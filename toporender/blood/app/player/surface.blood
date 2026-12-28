@@ -1,0 +1,118 @@
+namespace app.player
+
+/// An image with memory of its own.
+@derive(Copy)
+pub struct Plane { handle: u64, memory: u64, view: u64 }
+
+/// What a frame is drawn on, off screen, and the pass that draws there: colour that ends ready to be copied, and depth.
+@derive(Copy)
+pub struct Surface { size: Size, pass: u64, framebuffer: u64, colour: Plane, depth: Plane }
+
+@derive(Copy) @repr(C)
+priv struct FormatProperties { linear: u32 = 0, optimal: u32 = 0, buffer: u32 = 0 }
+
+priv shareable extern service Formats {
+    fn properties(physical: u64, format: u32, mut out: FormatProperties) = "vkGetPhysicalDeviceFormatProperties"
+}
+
+priv const FORMAT_CAN_DEPTH: u32 = 0x200
+priv const LAYOUT_DEPTH: u32 = 3
+priv const IMAGE_DEPTH: u32 = 32
+priv const ASPECT_COLOUR: u32 = 1
+priv const ASPECT_DEPTH_STENCIL: u32 = 6
+priv const STAGE_DEPTH_TESTS: u32 = 0x100 | 0x200
+priv const ACCESS_DEPTH_READ: u32 = 0x200
+priv const ACCESS_DEPTH_WRITE: u32 = 0x400
+
+priv fn surface_new(mut nest: vulkan.Nest, d: Device, size: Size) -> Surface needs { vk.Api, vk.Memory, Formats } fails { PlayerError } {
+    let format = surface_depth_format(d.physical)
+    let pass = surface_pass(mut nest, d, format)?
+    let colour = surface_plane(d, size, vk.FORMAT_RGBA8, vk.IMAGE_COLOUR | vk.IMAGE_TRANSFER_SRC, ASPECT_COLOUR)?
+    let depth = surface_plane(d, size, format, IMAGE_DEPTH, ASPECT_DEPTH_STENCIL)?
+    nest.clear()
+    let views = nest.put([colour.view, depth.view], { to, xs, n => vk.Memory.longs(to, xs, n) })
+    let framebuffer: u64 = 0
+    let info = vk.FramebufferCreateInfo { pass, view_count: 2, views, width: size.w, height: size.h }
+    vulkan_did("vkCreateFramebuffer", vk.Api.create_framebuffer(d.device, info, 0, mut framebuffer))?
+    Surface { size, pass, framebuffer, colour, depth }
+}
+
+priv fn surface_drop(d: Device, s: Surface) needs { vk.Api } {
+    vk.Api.destroy_framebuffer(d.device, s.framebuffer, 0)
+    vk.Api.destroy_render_pass(d.device, s.pass, 0)
+    for plane in [s.colour, s.depth] {
+        vk.Api.destroy_view(d.device, plane.view, 0)
+        vk.Api.destroy_image(d.device, plane.handle, 0)
+        vk.Api.free_memory(d.device, plane.memory, 0)
+    }
+}
+
+/// Every device has one of the two.
+priv fn surface_depth_format(physical: u64) -> u32 needs { Formats } {
+    let has = FormatProperties {}
+    Formats.properties(physical, FORMAT_D24S8, mut has)
+    if has.optimal & FORMAT_CAN_DEPTH != 0 { FORMAT_D24S8 } else { FORMAT_D32S8 }
+}
+
+/// As MapLibre's: both are cleared, and only the colour is kept.
+priv fn surface_pass(mut nest: vulkan.Nest, d: Device, depth: u32) -> u64 needs { vk.Api, vk.Memory } fails { PlayerError } {
+    nest.clear()
+    let attachments = nest.put([
+        vk.AttachmentDescription {
+            format: vk.FORMAT_RGBA8, samples: 1, load: vk.LOAD_CLEAR, store: vk.STORE, stencil_load: vk.LOAD_CLEAR
+            before: vk.LAYOUT_UNDEFINED, after: vk.LAYOUT_TRANSFER_SRC
+        }
+        vk.AttachmentDescription {
+            format: depth, samples: 1, load: vk.LOAD_CLEAR, store: vk.STORE_DONT_CARE, stencil_load: vk.LOAD_CLEAR
+            before: vk.LAYOUT_UNDEFINED, after: LAYOUT_DEPTH
+        }
+    ], { to, xs, n => vk.Memory.attachments(to, xs, n) })
+    let colours = nest.put([vk.AttachmentReference { attachment: 0, layout: vk.LAYOUT_COLOUR }], { to, xs, n => vk.Memory.references(to, xs, n) })
+    let deep = nest.put([vk.AttachmentReference { attachment: 1, layout: LAYOUT_DEPTH }], { to, xs, n => vk.Memory.references(to, xs, n) })
+    let subpasses = nest.put([vk.SubpassDescription { colour_count: 1, colours, resolves: 0, depth: deep }], { to, xs, n => vk.Memory.subpasses(to, xs, n) })
+    let stages = vk.STAGE_COLOUR_OUTPUT | STAGE_DEPTH_TESTS
+    let writes = vk.ACCESS_COLOUR_WRITE | ACCESS_DEPTH_WRITE
+    let dependencies = nest.put([
+        vk.SubpassDependency {
+            from: vk.SUBPASS_EXTERNAL, to: 0, from_stages: stages | vk.STAGE_TRANSFER, to_stages: stages
+            from_access: writes, to_access: writes | vk.ACCESS_COLOUR_READ | ACCESS_DEPTH_READ
+        }
+        vk.SubpassDependency {
+            from: 0, to: vk.SUBPASS_EXTERNAL, from_stages: vk.STAGE_COLOUR_OUTPUT, to_stages: vk.STAGE_TRANSFER
+            from_access: vk.ACCESS_COLOUR_WRITE, to_access: vk.ACCESS_TRANSFER_READ
+        }
+    ], { to, xs, n => vk.Memory.dependencies(to, xs, n) })
+    let pass: u64 = 0
+    let info = vk.RenderPassCreateInfo { attachment_count: 2, attachments, subpasses, dependency_count: 2, dependencies }
+    vulkan_did("vkCreateRenderPass", vk.Api.create_render_pass(d.device, info, 0, mut pass))?
+    pass
+}
+
+priv fn surface_plane(d: Device, size: Size, format: u32, usage: u32, aspect: u32) -> Plane needs { vk.Api } fails { PlayerError } {
+    let handle: u64 = 0
+    let info = vk.ImageCreateInfo {
+        format, extent: vk.Extent3 { width: size.w, height: size.h }, mips: 1, layers: 1, samples: 1, usage
+    }
+    vulkan_did("vkCreateImage", vk.Api.create_image(d.device, info, 0, mut handle))?
+    let needs = vk.MemoryRequirements { size: 0, align: 0, types: 0 }
+    vk.Api.image_needs(d.device, handle, mut needs)
+    let memory = memory_new(d, needs, vk.MEMORY_DEVICE_LOCAL)?
+    vulkan_did("vkBindImageMemory", vk.Api.bind_image(d.device, handle, memory, 0))?
+    let view: u64 = 0
+    let range = vk.ImageRange { aspect }
+    vulkan_did("vkCreateImageView", vk.Api.create_view(d.device, vk.ImageViewCreateInfo { image: handle, kind: vk.VIEW_2D, format, range }, 0, mut view))?
+    Plane { handle, memory, view }
+}
+
+/// Memory of the first type that will do and has all of `flags`.
+priv fn memory_new(d: Device, needs: vk.MemoryRequirements, flags: u32) -> u64 needs { vk.Api } fails { PlayerError } {
+    let kinds = vk.MemoryProperties { type_count: 0, types: [vk.MemoryType { flags: 0, heap: 0 }; 32], heap_count: 0, heaps: [vk.MemoryHeap { size: 0, flags: 0 }; 16] }
+    vk.Api.memory_properties(d.physical, mut kinds)
+    for kind in 0u32..kinds.type_count {
+        if needs.types >> kind & 1 == 0 || kinds.types[kind].flags & flags != flags { continue }
+        let memory: u64 = 0
+        vulkan_did("vkAllocateMemory", vk.Api.allocate_memory(d.device, vk.MemoryAllocateInfo { size: needs.size, kind }, 0, mut memory))?
+        return memory
+    }
+    fail .NoDevice
+}

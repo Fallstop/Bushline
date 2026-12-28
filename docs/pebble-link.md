@@ -26,7 +26,7 @@ At 4, 8 and 16 m to the pixel this app draws a tile itself, as the watch asks fo
 - **One thread draws,** at the low priority of those that prepare the map on screen. Tiles that are ready are sent when the next ones take longer than a second.
 - **A bug in the renderer** costs the tile that it was drawing, or all tiles on the block that it was reading. The memory in use is lost, so after four of them nothing more is drawn until the app starts anew.
 
-Emulators have no such renderer ([vector-topo.md](vector-topo.md#how-it-fits-together)), so there the script answers for all of these.
+A build without the [Topo library](vector-topo.md#how-it-fits-together) draws none of these, and the script answers for them all.
 
 ## The walk that this phone records
 

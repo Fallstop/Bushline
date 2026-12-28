@@ -1,0 +1,27 @@
+namespace proof
+
+/// Add a pattern over the whole picture. Its tiles repeat over the ground from (0, 0), and each mark is drawn over those
+/// before it.
+priv fn drawer_pattern(mut d: Drawer, mut plan: Plan, stock: Stock, pattern: carto.Pattern, f: Frame) {
+    // The top left corner of the picture on that ground, paper mm with y down.
+    let metres = f.px_per_mm / f.scale
+    let x = f.origin.x / metres
+    let y = -f.origin.y / metres
+    let columns = tiles_over(x, f.width / f.px_per_mm, pattern.width)
+    let rows = tiles_over(y, f.height / f.px_per_mm, pattern.height)
+    for row in rows.0..rows.1 {
+        for column in columns.0..columns.1 {
+            let corner = carto.Spot { x: column.to_f64() * pattern.width - x, y: row.to_f64() * pattern.height - y }
+            for item in pattern.items {
+                let place = grown(f.px_per_mm, f.px_per_mm).after(moved(corner)).after(item.place)
+                let press = Press { inks: stock.inks, use_as: .Layer }
+                drawer_symbol(mut d, mut plan, stock.symbols[item.symbol], place, f.px_per_mm * item.place.scale(), press)
+            }
+        }
+    }
+}
+
+/// The tiles of a size that can show in `length` from `start`, with one more to either side for marks that stand out.
+priv fn tiles_over(start: f64, length: f64, size: f64) -> (i64, i64) {
+    ((start / size).floor().to_i64() - 1, ((start + length) / size).floor().to_i64() + 2)
+}

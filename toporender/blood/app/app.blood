@@ -1,0 +1,80 @@
+namespace app
+
+/// What the layer asks of the app: C functions, each called with `user` first, on any thread. Only `block` may take long. They
+/// may call the layer in turn, but for `topo_layer_engine`.
+@derive(Copy) @repr(C)
+pub struct App {
+    pub user: u64
+    /// `int32_t (void *user, const Tile *tile, uint8_t *out, size_t len)`: fill `out`, which has room for the whole block of
+    /// `tile`, compressed as it lies in its pack. Answer `DONE`, `MISSING` if the block is not to be had now, `BAD_CALL` if
+    /// what there is has another length, or 0 for any other failure. A tile whose block failed is not asked for again
+    /// before `topo_layer_retry` or `topo_layer_set_pack`.
+    pub block: u64
+    /// `void (void *user, const Tile *tile, const uint8_t *block, size_t len)`: this block does not decode. It comes back
+    /// whole, so that the app can tell whether what it has kept is still the same.
+    pub reject: u64
+    /// `void (void *user)`: have the map draw another frame.
+    pub repaint: u64
+    /// `void (void *user, uint32_t detail)`: what the map on show lacks, as a `topo.Detail` by its place. Told when it
+    /// changes, and only while the map is at rest.
+    pub detail: u64
+    /// `void (void *user)`: a thread of the library is about to end and calls nothing but perhaps `release` after this. May
+    /// be 0.
+    pub leave: u64
+    /// `void (void *user)`: the layer is gone and `user` is not used again. Called once, on whichever thread was the last to
+    /// need it, which may have called `leave` before. May be 0.
+    pub release: u64
+}
+
+/// A tile and where its block lies in the pack that the app knows as `source`.
+@derive(Copy, Eq, Show) @repr(C)
+pub struct Tile { pub offset: u64, pub source: i32, pub level: i32, pub x: i32, pub y: i32, pub len: u32, pub reserved: u32 }
+
+priv fn tile_of(source: i32, order: WireOrder) -> Tile {
+    Tile { offset: order.offset, source, level: order.level.to_i32(), x: order.x, y: order.y, len: order.len, reserved: 0 }
+}
+
+pub fn Tile.text(t: Tile) -> str { "tile ${t.level}/${t.x}/${t.y} of pack ${t.source}" }
+
+/// Calls through the table.
+pub service AppCalls {
+    fn block(app: App, tile: Tile, mut out: [u8]) -> i32
+    fn reject(app: App, tile: Tile, block: [u8])
+    fn repaint(app: App)
+    fn detail(app: App, detail: topo.Detail)
+    fn leave(app: App)
+    fn release(app: App)
+}
+
+priv shareable extern service AppTable {
+    @indirect fn block(f: u64, user: u64, tile: Tile, mut out: [u8]) -> i32
+    @indirect fn reject(f: u64, user: u64, tile: Tile, block: [u8])
+    @indirect fn tell(f: u64, user: u64)
+    @indirect fn detail(f: u64, user: u64, detail: u32)
+}
+
+pub layer AppCalls.Table: AppCalls needs { AppTable } {
+    fn block(app: App, tile: Tile, mut out: [u8]) -> i32 { AppTable.block(app.block, app.user, tile, mut out) }
+    fn reject(app: App, tile: Tile, block: [u8]) { AppTable.reject(app.reject, app.user, tile, block) }
+    fn repaint(app: App) { AppTable.tell(app.repaint, app.user) }
+    fn detail(app: App, detail: topo.Detail) { AppTable.detail(app.detail, app.user, detail_place(detail)) }
+    fn leave(app: App) { if app.leave != 0 { AppTable.tell(app.leave, app.user) } }
+    fn release(app: App) { if app.release != 0 { AppTable.tell(app.release, app.user) } }
+}
+
+priv fn detail_at(place: u32) -> topo.Detail { match place { 0 => .Normal, 1 => .Partial, 2 => .Missing, _ => .Reduced } }
+
+priv fn detail_place(detail: topo.Detail) -> u32 { match detail { .Normal => 0, .Partial => 1, .Missing => 2, .Reduced => 3 } }
+
+/// The tile's whole block. If it cannot be had, the log says why.
+priv fn app_fetch(app: App, tile: Tile) -> Option<Vec<u8>> needs { AppCalls, Log } {
+    let block: Vec<u8> = Vec.filled(tile.len.to_u64(), 0)
+    let why = match AppCalls.block(app, tile, mut block) {
+        DONE => return .Some(block)
+        MISSING => "it is not available"
+        BAD_CALL => "it has the wrong length"
+        _ => "the app failed to read it"
+    }
+    Log.write(.Warn, "no ${tile.text()}: $why")
+    .None
+}

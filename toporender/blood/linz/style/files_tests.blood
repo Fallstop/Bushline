@@ -1,0 +1,57 @@
+namespace linz
+
+priv const SIGNS: str = """
+    symbols: {hut: {svg: hut.svg, size: 2, fill: '#ff0000'}, dot: {svg: hut.svg}}
+    fonts: {plain: a.otf, bold: a.otf}
+    """
+
+/// Write a style, a drawing and a font into one folder.
+priv fn sign_files(folder: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let texts: Vec<(str, str)> = [
+        ("10-signs.yaml", SIGNS.clone())
+        ("00-base.yaml", "scale: 250000")
+        ("notes.txt", "scale: 1")
+        ("common.yaml", "scale: 16000")
+        ("close.yaml", "databases: {near: a.gpkg}")
+        ("64m.yaml", "databases: {own: b.gpkg}")
+        ("128m.yaml", "databases: {own: b.gpkg}")
+        ("hut.svg", "<svg viewBox=\"0 0 4 4\"><rect width=\"4\" height=\"4\" fill=\"param(fill)\"/></svg>")
+    ]
+    for (name, text) in texts { std.sys.Fs.write("$folder/$name", std.bytes.of_str(text))? }
+    std.sys.Fs.write("$folder/a.otf", foundry.cast_face([[14]], [], []))?
+}
+
+test "a style, its drawings and its fonts are read from their folders" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let at = dir.path().clone()
+        sign_files(at)?
+        let sheet = read_style_files(["$at/00-base.yaml", "$at/10-signs.yaml"])?
+        assert sheet.scale == 250_000.0
+        let folders = Folders { symbols: at.clone(), fonts: at.clone(), ..Folders.of("/data", .Topo250) }
+        let kit = read_kit(sheet, folders)?
+        assert [f.key.clone() for f in kit.faces] == ["bold", "plain"] && kit.faces[0].typeface.units_per_em == 1000
+        // In order of name: the dot is drawn as large as it is, the hut two millimetres wide.
+        assert kit.symbols[0].parts.is_empty() && kit.symbols[1].parts[0].path.nodes[0] == carto.Spot { x: -1.0, y: -1.0 }
+
+        std.sys.Fs.remove("$at/hut.svg")?
+        assert (try read_kit(sheet, folders)).err() is .Some(e) && e.why == "symbol `dot`: $at/hut.svg: No such file or directory"
+    }
+}
+
+test "a folder's style is its yaml files by name, and a watch's level takes its own" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let at = dir.path().clone()
+        assert (try read_style(at)).err() is .Some(e) && e.why == "$at: no style files"
+        sign_files(at)?
+        assert [d.name.clone() for d in read_watch_style(at, 64)?.databases] == ["near", "own"]
+        assert [d.name.clone() for d in read_watch_style(at, 128)?.databases] == ["own"]
+        assert (try read_watch_style(at, 4)).err() is .Some(e) && e.why == "$at/4m.yaml: No such file or directory"
+        for name in ["close.yaml", "64m.yaml", "128m.yaml"] { std.sys.Fs.remove("$at/$name")? }
+        // The last of 00-base, 10-signs and common to give a scale.
+        assert read_style(at)?.scale == 16_000.0
+    }
+}

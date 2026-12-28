@@ -1,0 +1,102 @@
+namespace carto
+
+priv fn plot_offset(line: [f64], d: f64) -> Vec<topo.Ground> {
+    let (kept, out): (Vec<topo.Ground>, Vec<topo.Ground>) = ([], [])
+    add_offset(plot(line), d, mut kept, mut out)
+    out
+}
+
+test "a short line stretches about its middle" {
+    let line = plot([10.0, 0.0, 20.0, 0.0])
+    lengthen(mut line, 50.0)
+    assert line == plot([-10.0, 0.0, 40.0, 0.0])
+    lengthen(mut line, 40.0)
+    assert line == plot([-10.0, 0.0, 40.0, 0.0])
+    let slope = plot([0.0, 0.0, 3.0, 4.0])
+    lengthen(mut slope, 10.0)
+    assert metres(slope[0], plot_at(-1.5, -2.0)) < 1e-9 && metres(slope[1], plot_at(4.5, 6.0)) < 1e-9
+}
+
+test "a line comes round if it ends where it began and has been somewhere" {
+    assert comes_round(plot([0.0, 0.0, 5.0, 0.0, 5.0, 5.0, 0.0, 0.0])) && !comes_round(plot([0.0, 0.0, 5.0, 0.0, 5.0, 5.0, 0.0, 5.0]))
+    assert !comes_round(plot([0.0, 0.0, 5.0, 0.0, 0.0, 0.0]))
+}
+
+test "an offset copes with repeats, hairpins and rings" {
+    // A repeated point makes no spike.
+    for p in plot_offset([0.0, 0.0, 10.0, 0.0, 10.0, 0.0, 20.0, 0.0], 1.0) { assert (p.y - 1.0).abs() < 1e-9 }
+    // It lies to the left of the way, whichever that is.
+    let steep = plot_offset([0.0, 0.0, 30.0, 40.0], 5.0)
+    assert metres(steep[0], plot_at(-4.0, 3.0)) < 1e-9 && metres(steep[1], plot_at(26.0, 43.0)) < 1e-9
+    // The ends of a line that does not come round to its start have no corner.
+    let open = plot_offset([0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 20.0, 10.0], 1.0)
+    assert open.len() == 4 && metres(open[0], plot_at(0.0, 1.0)) < 1e-9 && metres(open[3], plot_at(20.0, 11.0)) < 1e-9
+    // A square corner is mitred to an offset either way.
+    let corner = plot_offset([0.0, 0.0, 10.0, 0.0, 10.0, 10.0], 1.0)[1]
+    assert (corner.x - 9.0).abs() < 1e-9 && (corner.y - 1.0).abs() < 1e-9
+    // So is a sharp one, up to four of them: the way back rises 3 for every 4 it goes.
+    let sharp = plot_offset([0.0, 0.0, 10.0, 0.0, 2.0, 6.0], 1.0)[1]
+    assert (sharp.x - 7.0).abs() < 1e-9 && (sharp.y - 1.0).abs() < 1e-9
+    // A hairpin is held at four offsets from its corner and never falls inwards.
+    let hairpin = plot_offset([0.0, 0.0, 10.0, 0.0, 0.0, 0.5], 1.0)[1]
+    assert (metres(hairpin, plot_at(10.0, 0.0)) - 4.0).abs() < 1e-6
+    // A clockwise square moved to its left grows, and stays closed and square.
+    let square = plot_offset([0.0, 0.0, 0.0, 10.0, 10.0, 10.0, 10.0, 0.0, 0.0, 0.0], 1.0)
+    assert square[0] == square[square.len() - 1]
+    assert (square[0].x + 1.0).abs() < 1e-9 && (square[0].y + 1.0).abs() < 1e-9
+}
+
+test "places along a line are those that adding up its lengths finds" (seed: u64) {
+    let (r, m) = (std.rand.seeded(seed), measured_new())
+    for _ in 0..50 {
+        let line = plot_walk(mut r, 2 + r.below(30), 20.0)
+        measure(mut m, line)
+        assert m.total == line_length(line)
+        for _ in 0..20 {
+            let distance = r.range_f64(0.0, m.total * 1.05)
+            let (want, along): (Option<topo.Ground>, f64) = (.None, 0.0)
+            for i in 1..line.len() {
+                let length = metres(line[i - 1], line[i])
+                if want is .None && length > 0.0 && distance <= along + length { want = .Some(between(line[i - 1], line[i], ((distance - along) / length).clamp(0.0, 1.0))) }
+                along += length
+            }
+            let got: Option<topo.Ground> = if point_along(m, line, distance) is .Some((p, _)) { .Some(p) } else { .None }
+            assert got == want
+        }
+        let middle: Option<topo.Ground> = if point_along(m, line, m.total / 2.0) is .Some((p, _)) { .Some(p) } else { .None }
+        assert line_middle(line) == middle
+    }
+}
+
+test "the middle of a ring is that of its area" {
+    let middle = ring_middle(plot([0.0, 0.0, 4.0, 0.0, 4.0, 2.0, 0.0, 2.0, 0.0, 0.0]))
+    assert middle == plot_at(2.0, 1.0)
+    assert ring_middle(plot([3.0, 5.0, 9.0, 5.0, 3.0, 5.0])) == plot_at(3.0, 5.0)
+}
+
+test "inward rings have the inside on the right, and rays find the far side" {
+    // A box of 10 by 2 with a hole, both drawn anticlockwise.
+    let shapes = Shapes.new()
+    let polygon = plot_polygon(mut shapes, [
+        plot([0.0, 0.0, 10.0, 0.0, 10.0, 2.0, 0.0, 2.0, 0.0, 0.0]), plot([4.0, 0.5, 6.0, 0.5, 6.0, 1.5, 4.0, 1.5, 4.0, 0.5])
+    ])
+    let rings = Shapes.new()
+    add_inward_rings(shapes, polygon, mut rings)
+    assert ring_turn(rings.run(0)) < 0.0 && ring_turn(rings.run(1)) > 0.0
+    let (a, b) = (rings.run(0)[0], rings.run(0)[1])
+    let left = left_of(a, b)
+    let inside = between(a, b, 0.5)
+    inside = plot_at(inside.x - left.x * 0.1, inside.y - left.y * 0.1)
+    assert strictly_within(inside, plot_box(0.0, 0.0, 10.0, 2.0))
+    let rays = rays_new()
+    rays_clear(mut rays, 1.0)
+    for i in 0u32..2 { rays_add(mut rays, rings.run(i)) }
+    rays_sort(mut rays)
+    let up = plot_at(0.0, 1.0)
+    // From the bottom straight up: the top is 2 away, and where the hole is, its side comes first.
+    assert (rays_hit(rays, plot_at(1.0, 0.0), up, 0.01, 5.0).distance - 2.0).abs() < 1e-9
+    assert (rays_hit(rays, plot_at(5.0, 0.0), up, 0.01, 5.0).distance - 0.5).abs() < 1e-9
+    // With nothing in reach, it is the reach.
+    let none = rays_hit(rays, plot_at(1.0, 0.0), up, 0.01, 1.5)
+    assert none.distance == 1.5 && none.along is .None
+}

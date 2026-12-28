@@ -1,0 +1,16 @@
+namespace tool
+
+test "a window has four numbers or none" {
+    assert window_numbers([])?.is_none()
+    assert window_numbers([1, 2, 3, 4])? == .Some((1u32, 2u32, 3u32, 4u32))
+    let many: Vec<u32> = [1, 2, 3, 4, 5]
+    for len in [1u64, 2, 3, 5] { assert (try window_numbers(many.view_of()[..len])).is_err() }
+}
+
+test "the artwork lies as far east and south of the file's place as was told" {
+    assert shift_of([])? == (0.0, 0.0) && shift_of([1.0])? == (1.0, 0.0) && shift_of([-0.5, 2.0])? == (-0.5, 2.0)
+    let wrong: [[f64]] = [[1.0, 2.0, 3.0], [std.f64.NAN, 0.0], [0.0, -std.f64.INFINITY]]
+    for bad in wrong {
+        assert try { shift_of(bad)? } is .Err(e) && e.why == "--registration takes east,south in pixels"
+    }
+}

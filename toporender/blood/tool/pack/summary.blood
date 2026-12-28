@@ -1,0 +1,37 @@
+namespace tool
+
+/// What a build made, for the script that publishes it.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct PackSummary {
+    bytes: u64
+    /// West, south, east and north of all that was to be covered.
+    extent_nztm: Vec<f64>
+    levels: Vec<u8>
+    seconds: f64
+    sheets: u64
+    /// How many tiles each level has.
+    tiles: Map<str, u64>
+}
+
+priv fn summary_text(pack: carto.Assembled, coverage: Coverage, ns: u64) -> str {
+    let e = coverage.extent()
+    let tiles: Map<str, u64> = Map.new()
+    for l in pack.levels { let _ = tiles.put("${l.level}", l.tiles) }
+    std.json.encode_pretty(PackSummary {
+        bytes: pack.bytes
+        extent_nztm: [e.min_x, e.min_y, e.max_x, e.max_y]
+        levels: [l.level for l in pack.levels]
+        seconds: ns.to_f64() / 1e9
+        sheets: coverage.areas.len()
+        tiles
+    })
+}
+
+/// The same for whoever waits at the terminal: `built` nanoseconds went into the tiles and `total` into everything.
+priv fn tell_pack(pack: carto.Assembled, coverage: Coverage, built: u64, total: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for l in pack.levels { answer("level ${l.level}: ${l.tiles} tiles, ${fixed(l.bytes.to_f64() / 1e6, 2)} MB")? }
+    let (bytes, km2) = (pack.bytes.to_f64(), coverage.square_metres() / 1e6)
+    let size = "pack ${fixed(bytes / 1e6, 2)} MB (${fixed(bytes / 1e3 / km2, 1)} kB per km2 of ${fixed(km2, 0)} km2, header ${fixed(pack.header.to_f64() / 1e3, 1)} kB)"
+    answer("$size; tiles built in ${fixed(built.to_f64() / 1e9, 1)}s, total ${fixed(total.to_f64() / 1e9, 1)}s")?
+}

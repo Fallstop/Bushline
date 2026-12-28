@@ -1,0 +1,26 @@
+namespace app
+
+/// The start of this library's own ELF file in memory. The linker names it.
+priv shareable extern service OwnFile { @c_symbol("__ehdr_start") fn head() -> std.ffi.CFn<u64> }
+
+/// `struct utsname` on Linux and Android is six strings, each with room for this many bytes.
+priv const UTS_FIELD: u64 = 65
+/// `e_machine` of an ELF header is its tenth `u16`.
+priv const ELF_MACHINE: u64 = 9
+priv const ELF_ARM64: u16 = 183
+
+/// The C library's `uname`, answered for this library alone, with the processor it is built for. The standard library picks
+/// system calls by that name, and an emulator that translates arm64 code would give its own.
+@export("uname")
+pub fn own_uname(out: std.ffi.MutPtr<u8>) -> i32 {
+    provide { std.Unsafe, OwnFile } {
+        let arm64 = std.ffi.Ptr.from_raw<u16>(OwnFile.head().raw()).read_at(ELF_MACHINE) == ELF_ARM64
+        let fields = ["Linux", "", "", "", if arm64 { "aarch64" } else { "x86_64" }, ""]
+        for i in 0..fields.len() {
+            for at in 0..UTS_FIELD {
+                out.write_at(i * UTS_FIELD + at, if at < fields[i].len() { fields[i].byte(at) } else { 0 })
+            }
+        }
+    }
+    0
+}

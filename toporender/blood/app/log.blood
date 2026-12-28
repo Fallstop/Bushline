@@ -1,0 +1,27 @@
+namespace app
+
+@derive(Copy, Eq, Show)
+pub enum LogLevel { Info, Warn, Error }
+
+/// Its name for people, and the number Android has for it.
+priv fn level_told(level: LogLevel) -> (str, i32) { match level { .Info => ("Info", 4), .Warn => ("Warn", 5), .Error => ("Error", 6) } }
+
+/// Where the layer says what it did and what went wrong.
+pub service Log { fn write(level: LogLevel, text: str) }
+
+priv shareable extern service LogCalls {
+    @indirect fn write(f: u64, priority: i32, tag: std.ffi.CStr, @ptr text: [u8]) -> i32
+}
+
+/// Android's log under the tag `BushlineTopo`, or standard error where there is no such log.
+pub layer Log.System: Log needs { Linker, LogCalls, std.sys.Stdio } {
+    fn write(level: LogLevel, text: str) {
+        let (name, priority) = level_told(level)
+        let write = linker_find(c"liblog.so", c"__android_log_write", 0)
+        if write == 0 {
+            std.sys.Stdio.eprintln("BushlineTopo $name: $text")
+            return
+        }
+        let _ = LogCalls.write(write, priority, c"BushlineTopo", std.bytes.of_str("$text\0"))
+    }
+}
