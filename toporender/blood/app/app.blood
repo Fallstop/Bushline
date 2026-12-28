@@ -66,15 +66,15 @@ priv fn detail_at(place: u32) -> topo.Detail { match place { 0 => .Normal, 1 => 
 
 priv fn detail_place(detail: topo.Detail) -> u32 { match detail { .Normal => 0, .Partial => 1, .Missing => 2, .Reduced => 3 } }
 
-/// Read the tile's whole block into `out`. If it cannot be had, the log says why.
-priv fn app_fetch(app: App, tile: Tile, mut out: Vec<u8>) -> bool needs { AppCalls, Log } {
-    out.resize_u8(tile.len.to_u64(), 0)
-    let why = match AppCalls.block(app, tile, mut out) {
-        DONE => return true
+/// The tile's whole block. If it cannot be had, the log says why.
+priv fn app_fetch(app: App, tile: Tile) -> Option<Vec<u8>> needs { AppCalls, Log } {
+    let block: Vec<u8> = Vec.filled(tile.len.to_u64(), 0)
+    let why = match AppCalls.block(app, tile, mut block) {
+        DONE => return .Some(block)
         MISSING => "it is not available"
         BAD_CALL => "it has the wrong length"
         _ => "the app failed to read it"
     }
     Log.write(.Warn, "no ${tile.text()}: $why")
-    false
+    .None
 }

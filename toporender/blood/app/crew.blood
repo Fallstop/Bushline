@@ -132,13 +132,11 @@ priv linear struct Bench {
     given_up: Shared<Mutex<Vec<u64>>>
     /// The renderer's, made when first needed and again after a trap of its own.
     shop: u64
-    /// Room for a block.
-    block: Vec<u8>
 }
 
 /// The handle of a bench.
 priv fn bench_open(h: Hand) -> u64 needs { Renderer } {
-    let new = Bench { app: h.core.with { c => c.app }, source: h.source, pack: h.pack.share(), given_up: h.given_up.share(), shop: 0, block: [] }
+    let new = Bench { app: h.core.with { c => c.app }, source: h.source, pack: h.pack.share(), given_up: h.given_up.share(), shop: 0 }
     box_shared(move new) { move b => bench_release(move b) }
 }
 
@@ -193,15 +191,15 @@ priv fn worker_make(h: Hand, mut bench: u64, order: WireOrder) -> u64 needs { Lo
 priv fn bench_make(mut b: Bench, order: WireOrder) -> u64 needs { Renderer, AppCalls, Log } {
     if b.given_up.with_mutex({ mut g => g.contains(order.offset) }) { return 0 }
     let tile = tile_of(b.source, order)
-    if !app_fetch(b.app, tile, mut b.block) { return 0 }
+    let .Some(block) = app_fetch(b.app, tile) else { return 0 }
     let shop = bench_shop(mut b)
-    let why = match try Renderer.prepare(shop, order, b.block) {
+    let why = match try Renderer.prepare(shop, order, block) {
         .Ok(sheet) => return sheet
         .Err(why) => why
     }
     Log.write(.Warn, "${tile.text()} was not prepared: ${why.text()}")
-    if bench_blames(mut b, why) {
-        AppCalls.reject(b.app, tile, b.block)
+    if bench_blames(mut b, block, why) {
+        AppCalls.reject(b.app, tile, block)
     } else {
         b.given_up.with_mutex { mut g => g.push(order.offset) }
     }
@@ -217,13 +215,13 @@ priv fn bench_shop(mut b: Bench) -> u64 needs { Renderer } {
     b.shop
 }
 
-/// Whether the block on the bench is to blame for what the renderer said of it. If that was a trap, which cost the shop, then
-/// reading the block without preparing it shows.
-priv fn bench_blames(mut b: Bench, why: Refused) -> bool needs { Renderer } {
+/// Whether the block is to blame for what the renderer said of it. If that was a trap, which cost the shop, then reading the
+/// block without preparing it shows.
+priv fn bench_blames(mut b: Bench, block: [u8], why: Refused) -> bool needs { Renderer } {
     if why.status == BAD_BLOCK { return true }
     b.shop = 0
     let shop = bench_shop(mut b)
-    let .Err(read) = try Renderer.check(shop, b.block) else { return false }
+    let .Err(read) = try Renderer.check(shop, block) else { return false }
     if read.status != BAD_BLOCK { b.shop = 0 }
     read.status == BAD_BLOCK || read.trap != ""
 }

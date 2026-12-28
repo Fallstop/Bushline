@@ -224,9 +224,8 @@ test "a block is to blame if reading it alone fails" {
         for (status, trap, blamed, shop) in [(BAD_BLOCK, "", true, 5u64), (0, "trap: a bug", true, 0), (0, "", false, 0)] {
             let bench = kit_bench(hand)
             bench.shop = 4
-            bench.block = [1]
             state.with_mutex { mut s => s.refused = .Some(("check", status, trap.clone())) }
-            assert bench_blames(mut bench, Refused { status: 0, trap: "trap: a bug" }) == blamed
+            assert bench_blames(mut bench, [1], Refused { status: 0, trap: "trap: a bug" }) == blamed
             assert bench.shop == shop
             bench_release(move bench)
         }
