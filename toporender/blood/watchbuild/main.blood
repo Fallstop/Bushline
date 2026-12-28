@@ -1,0 +1,34 @@
+namespace watchbuild
+
+/// The `topo-watch` program. It ends with 0, with 1 when a command could not do its work, and with 2 when the command
+/// line makes no sense.
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = read_args() catch { usage => return cli.report(move usage) }
+    provide { std.tasks.PoolTasks, linz.Libm } {
+        try {
+            run(args)?
+            0
+        } catch {
+            Trouble { why } => complain(why)
+            std.sys.IoError { path, kind } => complain("$path: $kind")
+            carto.SourceError { why } => complain(why)
+            carto.StyleError { why } => complain("the style: $why")
+        }
+    }
+}
+
+priv fn complain(why: str) -> u8 needs { std.sys.Stdio } {
+    say("Error: $why")
+    1
+}
+
+priv fn run(args: Args)
+needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, linz.Libm }
+fails { Trouble, std.sys.IoError, carto.SourceError, carto.StyleError }
+{
+    match args.command {
+        .Preview(a) => run_preview(a, args.common)?
+        .Base(a) => run_base(a)?
+        .Build(a) => run_build(a, args.common)?
+    }
+}

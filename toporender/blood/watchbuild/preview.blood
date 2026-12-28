@@ -1,0 +1,20 @@
+namespace watchbuild
+
+/// Draw one screen as the watch would show it.
+priv fn run_preview(a: PreviewArgs, common: Common)
+needs { std.sys.Env, std.sys.Fs, linz.Libm }
+fails { Trouble, std.sys.IoError, carto.SourceError, carto.StyleError }
+{
+    let at = read_place(a.at)?
+    if a.size == 0 || a.magnify == 0 { fail Trouble { why: "a picture has at least one pixel" } }
+    let folders = common.folders()
+    let level = Level.open(common.style, a.level)?
+    let relief = linz.Relief.open(folders.relief)?
+    let library = linz.Library.open(folders.data, level.databases)?
+    defer linz.Library.close(move library)
+    let (metres, size) = (a.level.to_f64(), a.size.to_i64())
+    let (c, drawer) = (Canvas.new(), Drawer.new())
+    let screen = Frame { left: (at.x / metres).to_i64() - size / 2, top: (-at.y / metres).to_i64() - size / 2, wide: size, high: size }
+    provide { linz.FromLibrary(library), linz.FromRelief(relief) } { drawer.draw(level, screen, mut c)? }
+    write_file(a.out, c.picture(DAY, a.magnify).png())?
+}

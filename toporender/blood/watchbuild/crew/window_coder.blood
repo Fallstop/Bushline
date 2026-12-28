@@ -1,0 +1,55 @@
+namespace watchbuild
+
+/// Codes the blocks of one window after another.
+pub struct WindowCoder { priv coder: watch.Coder, priv tile: Vec<u8>, priv tiles: std.bytes.Bytes, priv bytes: std.bytes.Bytes, priv blocks: Vec<Stored> }
+
+pub fn WindowCoder.new() -> WindowCoder {
+    WindowCoder { coder: watch.Coder.new(), tile: [], tiles: std.bytes.Bytes.new(), bytes: std.bytes.Bytes.new(), blocks: [] }
+}
+
+/// Leave the blocks of a window in `blocks`, their bytes in `bytes`. Open sea has none: the watch paints water where a
+/// block is missing.
+pub fn WindowCoder.code(mut w: WindowCoder, c: Canvas, plan: LevelPlan, window: At) {
+    w.bytes.clear()
+    w.blocks.clear()
+    if is_sea(c.px) { return }
+    for row in 0..plan.side {
+        for column in 0..plan.side {
+            let from = w.bytes.len()
+            w.block(c, plan, At { row: window.row + row, column: window.column + column }, MARGIN + row * BLOCK_PIXELS, MARGIN + column * BLOCK_PIXELS)
+            let at = At { row: window.row + row, column: window.column + column }
+            w.blocks.push(Stored { at, from, len: (w.bytes.len() - from).to_u32() })
+        }
+    }
+}
+
+/// Append a block, whose first pixel is at `x`, `y` of the canvas: the lengths of its tiles, and those.
+pub fn WindowCoder.block(mut w: WindowCoder, c: Canvas, plan: LevelPlan, block: At, y: i64, x: i64) {
+    w.tiles.clear()
+    for row in 0..BLOCK {
+        for column in 0..BLOCK {
+            let start = w.tiles.len()
+            tile_of(c, x + column * TILE, y + row * TILE, mut w.tile)
+            w.coder.encode(w.tile)
+            w.tiles.push_u16_le(w.coder.out.len().to_u16())
+            w.tiles.push_bytes(w.coder.out)
+            w.tiles.push_bytes(plan.names.on(At { row: block.row * BLOCK + row, column: block.column * BLOCK + column }))
+            w.bytes.push_u16_le((w.tiles.len() - start).to_u16())
+        }
+    }
+    w.bytes.push_bytes(w.tiles)
+}
+
+/// Put the tile with its first pixel at `x`, `y` of the canvas in place of what `out` held.
+priv fn tile_of(c: Canvas, x: i64, y: i64, mut out: Vec<u8>) {
+    out.clear()
+    for row in y..y + TILE {
+        let from = (row * c.wide + x).to_u64()
+        out.push_bytes(c.px.view_of()[from..from + TILE.to_u64()])
+    }
+}
+
+priv fn is_sea(px: [u8]) -> bool {
+    for p in px { if p != WATER { return false } }
+    true
+}

@@ -2,6 +2,7 @@
 Package {
     name: "watchbuild"
     version: "0.1.0"
+    entry: "watchbuild.main"
     deps: [
         Dep { name: "topo" }
         Dep { name: "carto" }

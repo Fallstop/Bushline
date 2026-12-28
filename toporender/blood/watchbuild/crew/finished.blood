@@ -1,0 +1,62 @@
+namespace watchbuild
+
+/// Windows of a level after which its progress is told.
+priv const NEWS: u64 = 200
+
+/// What the workers have done together.
+pub struct Finished { priv spool: Spool, priv levels: Vec<LevelDone>, priv told: u64 }
+
+/// How far one level is. `began` is the clock when the first of its windows was begun.
+priv struct LevelDone { metres: u32, names: u64, windows: u64, done: u64, began: u64, bytes: u64, blocks: Vec<Stored>, line: str }
+
+pub fn Finished.new(plans: [LevelPlan], move spool: Spool) -> Finished {
+    let levels: Vec<LevelDone> = []
+    for p in plans {
+        levels.push(LevelDone {
+            metres: p.level.metres, names: p.names.count, windows: p.windows.len(), done: 0, began: 0, bytes: 0, blocks: [], line: ""
+        })
+    }
+    Finished { spool, levels, told: 0 }
+}
+
+/// Note that a level is begun, unless it was before.
+pub fn Finished.begin(mut f: Finished, level: u64) needs { std.sys.Clock } {
+    if f.levels[level].began == 0 { f.levels[level].began = std.sys.Clock.now() }
+}
+
+/// Take in the blocks of a window, whose places are in `bytes`, and tell how far things are.
+pub fn Finished.add(
+    mut f: Finished, level: u64, blocks: [Stored], bytes: [u8]
+) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let from = if bytes.is_empty() { 0 } else { f.spool.add(bytes)? }
+    for b in blocks { f.levels[level].blocks.push(Stored { from: from + b.from, ..b }) }
+    f.levels[level].bytes += bytes.len()
+    f.levels[level].done += 1
+    let l: view LevelDone = f.levels[level]
+    if l.done % NEWS == 0 { say("${l.metres} m: ${l.done} of ${l.windows} windows, ${seconds_since(l.began)} s") }
+    if l.done == l.windows { f.levels[level].line = level_line(l, seconds_since(l.began)) }
+    f.tell()?
+}
+
+/// Tell of the levels that are done, each after those before it.
+pub fn Finished.tell(mut f: Finished) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    while f.told < f.levels.len() && !f.levels[f.told].line.is_empty() {
+        answer(f.levels[f.told].line)?
+        f.told += 1
+    }
+}
+
+priv fn level_line(l: LevelDone, seconds: str) -> str {
+    "${l.metres} m: ${l.blocks.len()} blocks, ${fixed(l.bytes.to_f64() / 1e6, 1)} MB, ${l.names} names, $seconds s"
+}
+
+/// Tell of the levels that had nothing to draw, now that all is done, and give what a pack is made of.
+pub fn Finished.end(mut f: Finished) -> Vec<GridLayer> needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let layers: Vec<GridLayer> = []
+    for i in 0..f.levels.len() {
+        if f.levels[i].windows == 0 { f.levels[i].line = level_line(f.levels[i], "0") }
+        layers.push(GridLayer { unit: f.levels[i].metres, blocks: f.levels[i].blocks.clone() })
+    }
+    f.tell()?
+    layers
+}
