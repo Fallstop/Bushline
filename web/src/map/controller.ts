@@ -303,6 +303,8 @@ if (opensOnVector()) {
   // MapLibre's own worker draws what is on screen: its script downloads while the app draws itself,
   // not once the map is made.
   maplibregl.prewarm();
+  // It asks for the letters of its labels only on reading a tile.
+  fetch('/glyphs/Noto Sans Medium/0-255.pbf').catch(() => {});
 }
 
 // Start on import. If a layer fails, retain other verified metadata and the

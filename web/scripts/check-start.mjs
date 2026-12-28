@@ -42,11 +42,12 @@ export async function checkFirstVisit({ page, site, errors }) {
   };
   const drawn = () => page.waitForFunction(() => window.__map?.loaded() && window.__map.queryRenderedFeatures().some((f) => f.source === 'vector'));
 
-  // Megabytes that only pages and search need, and that a slow link would share with the map.
-  const later = new Set();
+  // The letters of the labels, and then the megabytes that only pages and search need, which a slow
+  // link would share with the map.
+  const asked = new Set();
   page.on('request', (request) => {
-    const name = /\/datasets\/(places|doc-guide)\.json$/.exec(request.url())?.[1];
-    if (name) later.add(name);
+    const name = /\/(places|doc-guide|0-255)\.(json|pbf)$/.exec(request.url())?.[1];
+    if (name) asked.add(name);
   });
   let go;
   const held = new Promise((resolve) => { go = resolve; });
@@ -54,11 +55,11 @@ export async function checkFirstVisit({ page, site, errors }) {
   await open();
   await page.waitForFunction(() => window.__map);
   await page.waitForTimeout(1500);
-  assert.deepEqual([...later], [], 'asked for before the map was drawn');
+  assert.deepEqual([...asked], ['0-255'], 'asked for before the map was drawn');
   go();
   await drawn();
-  for (let i = 0; later.size < 2 && i < 50; i++) await page.waitForTimeout(100);
-  assert.equal(later.size, 2);
+  for (let i = 0; asked.size < 3 && i < 50; i++) await page.waitForTimeout(100);
+  assert.equal(asked.size, 3);
   await page.unroute(worker);
   console.log('PASS first visit: place names and the guide follow the map');
 
