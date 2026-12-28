@@ -22,7 +22,7 @@ At 4, 8 and 16 m to the pixel this app draws a tile itself, as the watch asks fo
 - **The edition in READY** changes with the newest such pack that an offline area keeps, and with the base file. The watch then asks for its tiles again. A pack that is only in the cache does not count, for it can go at any time.
 - **What was unpacked stays for the next tile,** up to some 40 MB for each of at most two packs. It goes after ten seconds without a question, and when the watch app closes.
 - **One thread draws,** at the low priority of those that prepare the map on screen. Tiles that are ready are sent when the next ones take longer than a second.
-- **A bug in the renderer** costs the tile that it was drawing. That memory is lost, so after four of them nothing more is drawn until the app starts anew.
+- **A bug in the renderer** costs the tile that it was drawing, or all tiles on the block that it was reading. The memory in use is lost, so after four of them nothing more is drawn until the app starts anew.
 
 Emulators have no such renderer ([vector-topo.md](vector-topo.md#how-it-fits-together)), so there the script answers for all of these.
 
@@ -57,7 +57,7 @@ The base file is fetched on a network that is not metered, or on any network onc
 
 ```sh
 adb shell setprop log.tag.BushlinePerf DEBUG
-adb logcat -s Watch WatchBase
+adb logcat -s Watch WatchBase BushlineTopo
 ```
 
-`Watch` then says when the service was bound, when READY was sent and taken, in milliseconds since the process started, and for each question how many tiles were asked for, sent and not here, the bytes, how many were drawn from which pack, and the time. "cold kit" is what the first tile from a pack took: opening it, reading blocks, and the tile with both. A message that the Pebble app or the watch did not take has a line with the reason. `WatchBase` logs only what went wrong. The setting lasts until the phone restarts.
+`Watch` then says when the service was bound, when READY was sent and taken, in milliseconds since the process started, and for each question how many tiles were asked for, sent and not here, the bytes, how many were drawn from which pack, and the time. "cold kit" is what the first tile from a pack took: opening it, reading blocks, and the tile with both. A message that the Pebble app or the watch did not take has a line with the reason. `WatchBase` logs only what went wrong, and `BushlineTopo` says at which tile or block the renderer failed, and why. The setting lasts until the phone restarts.
