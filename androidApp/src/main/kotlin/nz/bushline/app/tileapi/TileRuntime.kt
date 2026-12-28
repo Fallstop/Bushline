@@ -7,6 +7,9 @@ import android.net.NetworkCapabilities
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNot
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import nz.bushline.app.download.*
 import nz.bushline.app.BuildConfig
@@ -55,6 +58,8 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     private val _net = MutableStateFlow(NetStatus(checking = origin != null))
     /** Whether the phone has a network and whether Bushline's server answered the last release check on it. */
     val net = _net.asStateFlow()
+    /** Whether there is a network, for what draws the map. Being kept from it out of sight is no reason to draw another edition. */
+    val reach = net.filterNot { it.blocked }.map { it.online }.distinctUntilChanged()
     private val firstRefresh = MutableStateFlow(false)
     /** True once the first refresh from the server has finished (or at once without an origin); device tests wait for it. */
     val refreshDone = firstRefresh.asStateFlow()
@@ -85,11 +90,11 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     @Volatile private var internet = false
     private fun networkUp() = !offlineForTest && internet
 
-    private fun link(caps: NetworkCapabilities?) {
-        internet = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    private fun link(caps: NetworkCapabilities?, blocked: Boolean = false) {
+        internet = !blocked && caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         val online = !offlineForTest && caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
         val unmetered = !offlineForTest && caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
-        _net.update { it.copy(online = online, unmetered = unmetered) }
+        _net.update { it.copy(online = online, blocked = blocked, unmetered = unmetered) }
     }
 
     /**
@@ -141,30 +146,26 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
         MapLibre.setConnected(true)
         val initialNetwork = connectivity.activeNetwork
         link(connectivity.getNetworkCapabilities(initialNetwork))
+        // Validated, so a captive portal or a link with no upstream does not spend the reload.
+        // A switch to another validated network (Wi-Fi to mobile) counts as a return: no onLost comes first.
+        val parts = NetworkParts<Network, NetworkCapabilities>(initialNetwork) { network, caps, blocked ->
+            val now = !blocked && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            val returned = now && validated != network
+            validated = if (now) network else validated.takeIf { it != network }
+            link(caps, blocked)
+            if (returned) reloadIfMissed()
+            // A first launch offline has no map at all; it should arrive by itself once the network does.
+            if (returned) { returnedDuringFirst = !firstRefresh.value; retryIfWanted() }
+        }
         connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             // Use callback arguments. Synchronous queries during onLost can
             // still see the old link and leave the map online in airplane mode.
-            private var current = initialNetwork
-            override fun onAvailable(network: Network) { current = network }
-
-            // Validated, so a captive portal or a link with no upstream does not spend the reload.
-            // A switch to another validated network (Wi-Fi to mobile) counts as a return: no onLost comes first.
-            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                if (network != current) return
-                val now = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                val returned = now && validated != network
-                validated = if (now) network else validated.takeIf { it != network }
-                link(caps)
-                if (returned) reloadIfMissed()
-                // A first launch offline has no map at all; it should arrive by itself once the network does.
-                if (returned) { returnedDuringFirst = !firstRefresh.value; retryIfWanted() }
-            }
+            override fun onAvailable(network: Network) = parts.available(network)
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = parts.capabilities(network, caps)
+            override fun onBlockedStatusChanged(network: Network, blocked: Boolean) = parts.blocked(network, blocked)
             override fun onLost(network: Network) {
                 if (validated == network) validated = null
-                if (network == current) {
-                    current = null
-                    link(null)
-                }
+                if (parts.lost(network)) link(null)
             }
         })
         // Recovery verifies installed objects independently of release discovery. Tile requests still
@@ -211,7 +212,8 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
         if (firstRefresh.value && (checked.value == 0 || _net.value.serverDown || state.value == null)) refresh()
     }
 
-    internal fun online() = !offlineForTest && _net.value.online
+    /** Whether asking the server is worth it. */
+    internal fun online() = !offlineForTest && _net.value.reachable
 
     /** Falls back to the last verified release, but says why: a silent fallback hides server faults. */
     private fun refreshed(): VerifiedRelease? {
@@ -252,4 +254,9 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
  */
 data class NetStatus(val online: Boolean = true, val serverDown: Boolean = false, val checking: Boolean = false, val unreadable: Boolean = false,
                      /** Wi-Fi or another network that does not charge by the byte: optional downloads wait for one. */
-                     val unmetered: Boolean = false)
+                     val unmetered: Boolean = false,
+                     /** Android keeps this app from the network while it is out of sight. The screen, which it then has not, does not say so. */
+                     val blocked: Boolean = false) {
+    /** Whether a request can get through: the time to ask again for what did not come before. */
+    val reachable get() = online && !blocked
+}

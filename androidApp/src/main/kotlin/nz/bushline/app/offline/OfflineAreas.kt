@@ -125,7 +125,7 @@ class OfflineAreas(
             override fun onLost(network: Network) { post {} }
         })
         scope.launch {
-            tiles.net.map { it.online }.distinctUntilChanged().collect {
+            tiles.reach.collect {
                 if (it) topo.recheck() else topo.offline()
             }
         }

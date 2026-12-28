@@ -148,7 +148,7 @@ class AppGraph(context: Context) {
                     override fun onStart(owner: androidx.lifecycle.LifecycleOwner) { refresh() }
                 })
             }
-            tiles.net.map { it.online }.distinctUntilChanged().collect { if (it) refresh() }
+            tiles.net.map { it.reachable }.distinctUntilChanged().collect { if (it) refresh() }
         }
     }
 
@@ -179,8 +179,8 @@ class AppGraph(context: Context) {
         appScope.launch { offline.state.map { it.areas.isNotEmpty() }.distinctUntilChanged().collect { if (it) { network.keepAll(); watch.base.keepAll() } } }
         // A switch to Wi-Fi with a cached release does not necessarily trigger a release check.
         appScope.launch {
-            tiles.net.map { it.online to it.unmetered }.distinctUntilChanged().drop(1).collect { (online, _) ->
-                if (online) { network.reconnected(); watch.base.tryAgain() }
+            tiles.net.map { it.reachable to it.unmetered }.distinctUntilChanged().drop(1).collect { (reachable, _) ->
+                if (reachable) { network.reconnected(); watch.base.tryAgain() }
             }
         }
         // A release check also runs when connectivity comes back. The first one runs in parallel
