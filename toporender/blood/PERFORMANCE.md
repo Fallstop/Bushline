@@ -252,6 +252,8 @@ out/bench PACK watch > tiles.txt                # digests of every tile: two bui
 ```
 
 How the map looks is written twice: in `../style/watch` for the server's tiles, and in `watch/look.blood` for these.
+A pack has no names for what it shows, so `watch/kinds.blood` knows a mark by its place in the stack, its colour and its
+width in `../style/topo50`, and a change to those there needs one here. An app that has not had it does not draw the mark.
 After a change to `topo-watch/src/priors.bin`, run `watch/embed.py`.
 
 ## What each change gave
