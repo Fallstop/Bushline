@@ -27,6 +27,15 @@ pub fn extend_min(line: &[Pt], min: f64) -> Vec<Pt> {
     out
 }
 
+/// The same for every line of `tbl`.
+pub fn extend_all(tbl: &mut Table, min: f64) {
+    for f in &mut tbl.rows {
+        if let Geometry::Lines(lines) = &mut f.geom {
+            lines.iter_mut().for_each(|l| *l = extend_min(l, min));
+        }
+    }
+}
+
 /// A band of half-width `r` along `line`: a box per segment and a disc at each
 /// interior vertex, so cutting with all of them removes the whole band.
 pub fn band(line: &[Pt], r: f64, out: &mut Vec<Mask>) {

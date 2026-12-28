@@ -82,10 +82,17 @@ pub fn build_scene<'a>(style: &'a Style, bbox: BBox, inputs: Inputs<'a>) -> Resu
     let query = bbox.grow(8.0 * mpm);
     b.query = query;
     let wanted = |id: &str| inputs.only.is_none_or(|f| f(id));
-    for layer in style.layers.iter().filter(|l| wanted(&l.id)) {
-        let run = |b: &mut Builder, source: &mut dyn FeatureSource| -> Result<()> {
+    let layers: Vec<&Layer> = style.layers.iter().filter(|l| wanted(&l.id)).collect();
+    // Tables that a later layer reads too. Reading the contours takes most of a build.
+    let mut kept: Vec<(&Layer, Table)> = Vec::new();
+    for (i, &layer) in layers.iter().enumerate() {
+        let same = |l: &Layer| l.source == layer.source && l.reach == layer.reach;
+        let mut run = |b: &mut Builder, source: &mut dyn FeatureSource| -> Result<()> {
             let (db, table) = split_source(&layer.source)?;
-            let mut tbl = source.query(db, table, query.grow(layer.reach * mpm))?;
+            let mut tbl = match kept.iter().position(|(l, _)| same(l)) {
+                Some(at) => kept.swap_remove(at).1,
+                None => source.query(db, table, query.grow(layer.reach * mpm))?,
+            };
             for def in &layer.join {
                 let (jdb, jtable) = split_source(&def.source)?;
                 let other = source.query(jdb, jtable, query)?;
@@ -97,16 +104,17 @@ pub fn build_scene<'a>(style: &'a Style, bbox: BBox, inputs: Inputs<'a>) -> Resu
                 crate::snap::snap(&mut tbl, &other, def, mpm)?;
             }
             if layer.min_length > 0.0 {
-                for f in &mut tbl.rows {
-                    if let Geometry::Lines(lines) = &mut f.geom {
-                        lines.iter_mut().for_each(|l| *l = crate::prep::extend_min(l, layer.min_length * mpm));
-                    }
-                }
+                crate::prep::extend_all(&mut tbl, layer.min_length * mpm);
             }
             let cut = masks(&layer.cut, source, query, mpm)?;
             // A layer with `within` keeps only what is inside, even when no shape is in view.
             let within = if layer.within.is_empty() { None } else { Some(masks(&layer.within, source, query, mpm)?) };
-            b.layer(layer, &tbl, &cut, within.as_deref())
+            b.layer(layer, &tbl, &cut, within.as_deref())?;
+            let as_read = layer.join.is_empty() && layer.snap.is_none() && layer.min_length == 0.0;
+            if as_read && layers[i + 1..].iter().any(|l| same(l)) {
+                kept.push((layer, tbl));
+            }
+            Ok(())
         };
         run(&mut b, inputs.source).with_context(|| format!("layer `{}`", layer.id))?;
     }
