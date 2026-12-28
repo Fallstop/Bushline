@@ -144,6 +144,19 @@ test "far parts are left out, but never a feature's only one" {
     assert rings == [pts(square(5.0, 5.0, 90.0)), pts(square(50.0, 50.0, 1.0))]
 }
 
+test "one near point keeps a long line, wherever it stands" {
+    let near = Option.Some(topo.Box { min_x: 0.0, min_y: 0.0, max_x: 10.0, max_y: 10.0 })
+    for at in [0u64, 63, 64, 65, 127, 128, 129, 199, 200] {
+        let line: Vec<(f64, f64)> = [if i == at { (5.0, 5.0) } else { (20.0, 20.0) } for i in 0u64..200]
+        let blob: Vec<u8> = []
+        put_package(mut blob, 0, 0)
+        put_head(mut blob, WKB_PLAIN, 5)
+        put_u32(mut blob, WKB_PLAIN, 1)
+        put_line(mut blob, WKB_PLAIN, line)
+        assert told(blob, near)?.3 == (if at < 200 { 200 } else { 0 })
+    }
+}
+
 test "a geometry that is cut short or unknown is refused" {
     let blob: Vec<u8> = []
     put_package(mut blob, 1, 4)
