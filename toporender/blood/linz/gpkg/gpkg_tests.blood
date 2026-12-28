@@ -115,8 +115,8 @@ test "features whose boxes touch the ground come by ascending key, with every at
     }
 }
 
-test "a table in degrees is asked for what a box in metres covers, and answers in metres" {
-    // The one river, across the Tararuas.
+/// One river in degrees, across the Tararuas.
+priv fn hutt_river() -> Vec<str> {
     let sql = rivers(4167)
     sql.push("delete from rivers")
     sql.push("delete from rtree_rivers_geom_node")
@@ -124,6 +124,11 @@ test "a table in degrees is asked for what a box in metres covers, and answers i
     sql.push("insert into rivers values(3, 'Hutt', x'${hex(blob[..])}', 1, 2)")
     let box = topo.Box { min_x: 174.0, min_y: -41.0, max_x: 174.5, max_y: -40.5 }
     sql.push("insert into rtree_rivers_geom_node values(1, x'${tree_node(0, [(3, box)])}')")
+    sql
+}
+
+test "a table in degrees is asked for what a box in metres covers, and answers in metres" {
+    let sql = hutt_river()
     provide { std.sys.SystemFs, std.sys.SystemEnv, Libm } {
         let near = ground_of(topo.Box { min_x: 173.0, min_y: -41.5, max_x: 174.1, max_y: -40.9 })
         let out = (read_rivers(sql, "rivers", .Some(near))?)?
@@ -138,6 +143,38 @@ test "a table in degrees is asked for what a box in metres covers, and answers i
 test "without ground a table is read whole, in degrees or in metres" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, Libm } {
         for srs in [4167i64, 2193] { assert (read_rivers(rivers(srs), "rivers", .None)?)?.rows.len() == 40 }
+    }
+}
+
+test "a table read in parts by its keys is the table" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, Libm } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let metres = topo.Box { min_x: 5.0, min_y: 0.0, max_x: 17.0, max_y: 20.0 }
+        let degrees = ground_of(topo.Box { min_x: 173.0, min_y: -41.5, max_x: 174.1, max_y: -40.9 })
+        for (sql, ground, count) in [(rivers(2193), metres, 14u64), (hutt_river(), degrees, 1)] {
+            let file = dir.join("$count.gpkg")?
+            made_at(file, sql)?
+            let g = Gpkg.open(file)?
+            defer Gpkg.close(move g)
+            let whole = carto.Table.new()
+            g.read("rivers", .Some(ground), mut Reader.new(), mut whole)?
+            let reader = Reader.new()
+            let keys = g.keys("rivers", ground, mut reader)?
+            assert keys.len() == whole.rows.len() && keys.len() == count
+            let part = carto.Table.new()
+            let row: u64 = 0
+            for at in [0u64, 1, std.num.min(5, count), count, count] {
+                // Each part starts where the last ended.
+                g.read_keys("rivers", ground, keys.view_of()[row..at], mut reader, mut part)?
+                assert part.columns == whole.columns && part.rows.len() == at - row
+                for i in 0..part.rows.len() {
+                    assert part.row_values(i) == whole.row_values(row + i)
+                    assert part.shapes.run(part.rows[i].span.start).to_vec() == whole.shapes.run(whole.rows[row + i].span.start).to_vec()
+                }
+                row = at
+            }
+        }
     }
 }
 
