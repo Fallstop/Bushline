@@ -128,13 +128,14 @@ As calibrated against the rasters:
 
 ## What print hides
 
-The watch's map at 4, 8 and 16 m per pixel is drawn from Topo50 packs
-(`../blood/watch`), and needs a few facts that the printed map does not show.
-The Topo50 style says them in ways that leave the print as it was: widths that
-differ by less than 0.0004 mm, marks in a colour with alpha 0, and two patterns
-whose dots are listed last to first. A pack that says them is *told*. The watch
-relies on what follows, and `../crates/topo-pack/tests/told.rs` holds it: change
-the two together, or not at all.
+The Android app draws the watch's map at 4, 8 and 16 m per pixel from Topo50
+packs (`../blood/watch`), and needs a few facts that the printed map does not
+show. The Topo50 style says them in ways that leave the print as it was: widths
+that differ by less than 0.0004 mm, overprinted marks in a colour with alpha 0,
+and two patterns whose dots are listed last to first. A pack that says them is
+*told*. The watch relies on what follows, and
+`../crates/topo-pack/tests/told.rs` holds it: change the two together, or not at
+all.
 
 **Whether a pack is told.** The pattern with a tile of 2.5191 mm is twice in the
 style block, and in one of them the first item lies further down than the last.
@@ -158,8 +159,9 @@ The colour says where a contour is: `ink_orange` on land, `ink_blue` on ice, and
 `unseen` (`#ffffff00`) under a contour number, on land or ice, where print leaves
 a gap. The parts meet end to end. A depression contour has its ticks as markers,
 and is a line like the others. Supplementary contours, between those of 20 m, are
-dashed, and are left out under numbers. LINZ has 89 m of one on ice, which is a
-plain line of 0.13 mm as in print.
+dashed, and are left out under numbers. Two print as plain lines of 0.13 mm, and
+so look like contours of 20 m: 89 m of the one at 2090 m that meets ice, and a
+depression at 570 m that LINZ does not call supplementary.
 
 **Rivers and streams** are lines at z 330: 0.2602 mm if the name has "River" in
 it, 0.2601 with any other name and 0.26 with none.

@@ -7,7 +7,7 @@ use topo_core::build::{Inputs, build_scene};
 use topo_core::expr::Value;
 use topo_core::geom::{BBox, Geometry, Pt};
 use topo_core::scene::*;
-use topo_core::style::{Rgba, Style};
+use topo_core::style::{Blend, Rgba, Style};
 use topo_pack::{Grid, codec, overview, tile};
 
 const GRID: Grid = Grid { origin: Pt { x: 0.0, y: 0.0 }, tile_size: 4000.0 };
@@ -169,6 +169,24 @@ fn ice_and_scree_are_told_from_what_prints_the_same() {
     };
     for tile in [1.91823, 2.51905] {
         assert!(dots(tile).count() > 1 && dots(tile).all(|d| Some(d) == dots(tile).next()));
+    }
+}
+
+#[test]
+fn an_unseen_mark_takes_nothing_off_the_print() {
+    let scene = told();
+    let blends = |colour: Rgba| -> Vec<Blend> {
+        let has = |prim: &Prim| match prim {
+            Prim::Fill { paint, .. } => *paint == Paint::Solid(colour),
+            Prim::Stroke { stroke, .. } => stroke.color == colour,
+            _ => false,
+        };
+        scene.items.iter().filter(|i| has(&i.prim)).map(|i| i.blend).collect()
+    };
+    // Knocked out, a mark in no colour is white paper over all that lies beneath it.
+    for colour in [UNSEEN, ICE] {
+        let found = blends(colour);
+        assert!(!found.is_empty() && found.iter().all(|b| *b == Blend::Multiply), "{colour:?}: {found:?}");
     }
 }
 
