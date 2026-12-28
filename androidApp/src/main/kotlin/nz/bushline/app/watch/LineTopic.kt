@@ -48,7 +48,9 @@ internal class LineTopic(
     init { visit.launch { work() } }
 
     override fun heard(type: Int, body: ByteArray) {
-        if (type != ASK_LINE or WatchLink.APP) { heardAt = clock(); return }
+        // What this app says to the script is heard here too, as the watch passes it on.
+        if (type and WatchLink.APP.inv() != ASK_LINE) heardAt = clock()
+        if (type != ASK_LINE or WatchLink.APP) return
         when (body.firstOrNull()?.toInt()) {
             HAVE -> list.value = gifts(body)
             PIECE -> if (body.size > HEAD) pieces.trySend(body)

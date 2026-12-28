@@ -53,13 +53,12 @@ class LineTest {
         val link = test.link(tiles, walk, PhoneLibrary(store, WalkRoutes(life, WatchStays({ null }, { null }, { null }), { _, _ -> null }, { test.currentTime })) { 77 },
             LineParts(File(root, "watch/line")), log = log::add, life = life) { type, body ->
             sent += test.currentTime to "%02x ".format(type) + body.toHexString()
-            take(type).also { if (it == Sent.TAKEN && type == 0xcb && relay(++messages)) script.answer(body).forEach(::offer) }
+            take(type).also { if (it == Sent.TAKEN && type == 0xcb && relay(++messages)) { pass(0x0b, body); script.answer(body).forEach(::offer) } }
         }
 
-        fun offer(body: ByteArray) {
-            // As fast as the watch passes them on.
-            if (open && relay(++messages)) life.launch { delay(50); if (open) link.heard(0x4b, body, 1900) }
-        }
+        fun offer(body: ByteArray) { if (open && relay(++messages)) pass(0x4b, body) }
+        /** As fast as the watch can. Whatever it says is heard by both. */
+        private fun pass(type: Int, body: ByteArray) { life.launch { delay(50); if (open) link.heard(type, body, 1900) } }
         fun opens() = apply { open = true; link.opened(); test.runCurrent() }
         fun closes() = apply { open = false; link.closed() }
         fun dies() = apply { open = false; life.cancel() }
@@ -82,6 +81,8 @@ class LineTest {
         assertEquals("00${u32(number)}", phone.lines.first())
         assertEquals(1, phone.lines.count { it.startsWith("00") })
         assertEquals(emptyList<String>(), parts)
+        // One request follows the other without a pause.
+        assertTrue(phone.sent.last().first - phone.sent.first { "cb 01" in it.second }.first < 1_000)
         // The next time there is one question, and nothing to say after it.
         phone.closes().sent.clear()
         phone.opens().waits()
