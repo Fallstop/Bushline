@@ -1,0 +1,53 @@
+namespace proof
+
+test "a flattened curve stays near the curve and reaches its highest place" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for trial in 0..60 {
+        let p = [any_spot(mut rng, 40.0) for _ in 0..4]
+        let o = outline_new()
+        outline_begin(mut o)
+        outline_push(mut o, p[0])
+        let cubic = trial % 2 == 0
+        if cubic { outline_cubic(mut o, p[1], p[2], p[3], 4.0) } else { outline_quad(mut o, p[1], p[2], 4.0) }
+        let highest: f64 = 1e9
+        for i in 0..400 + 1 {
+            let t = i.to_f64() / 400.0
+            let u = 1.0 - t
+            let on = if cubic {
+                let (k0, k1, k2, k3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t)
+                spot(k0 * p[0].x + k1 * p[1].x + k2 * p[2].x + k3 * p[3].x, k0 * p[0].y + k1 * p[1].y + k2 * p[2].y + k3 * p[3].y)
+            } else {
+                spot(u * u * p[0].x + 2.0 * u * t * p[1].x + t * t * p[2].x, u * u * p[0].y + 2.0 * u * t * p[1].y + t * t * p[2].y)
+            }
+            highest = highest.min(on.y)
+            let near: f64 = 1e9
+            for k in 1..o.points.len() { near = near.min(apart_from(on, o.points[k - 1], o.points[k])) }
+            assert near < 0.2
+        }
+        let reached: f64 = 1e9
+        for q in o.points { reached = reached.min(q.y) }
+        assert (reached - highest).abs() < 2e-3
+        assert o.points[o.points.len() - 1] == if cubic { p[3] } else { p[2] }
+    }
+}
+
+test "a curve that is straight takes few pieces" {
+    let o = outline_new()
+    outline_begin(mut o)
+    outline_push(mut o, spot(0.0, 0.0))
+    outline_cubic(mut o, spot(10.0, 10.0), spot(20.0, 20.0), spot(30.0, 30.0), 1.0)
+    assert o.points.len() == 3
+    // Nor does one whose ends and turns fall together come apart.
+    outline_cubic(mut o, spot(30.0, 30.0), spot(30.0, 30.0), spot(30.0, 30.0), 1.0)
+    for p in o.points { assert p.x == p.y }
+}
+
+test "a path's rings close, and its lines do not" {
+    let o = outline_new()
+    let nodes = [spot(0.0, 0.0), spot(4.0, 0.0), spot(4.0, 4.0), spot(2.0, 9.0), spot(7.0, 7.0), spot(8.0, 8.0)]
+    outline_path(mut o, [.Move, .Line, .Line, .Close, .Line, .Move, .Line], 1.0) { i => nodes[i] }
+    assert [l.closed for l in o.lines] == [true, false, false]
+    // After a ring the path goes on from where the ring began.
+    assert outline_line_points(o, o.lines[1]) == [spot(0.0, 0.0), spot(2.0, 9.0)]
+    assert outline_line_points(o, o.lines[2]) == [spot(7.0, 7.0), spot(8.0, 8.0)]
+}

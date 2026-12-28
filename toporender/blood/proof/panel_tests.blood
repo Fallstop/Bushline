@@ -1,0 +1,38 @@
+namespace proof
+
+test "heat is red where a picture is off and grey where not" {
+    let theirs = Picture.new(3, 1, [255, 255, 255, 0, 0, 0, 255, 0, 0])
+    assert heat(theirs, [0, 64, 10]).rgb == [255, 255, 255, 255, 0, 0, 191, 162, 162]
+}
+
+test "pictures stand beside each other, enlarged" {
+    let pictures = [grey(2, [1, 2, 3, 4]), grey(2, [5, 6, 7, 8])]
+    let p = beside(pictures, 2)
+    assert (p.width, p.height) == (8, 4)
+    assert [p.rgb[3 * i] for i in 0..32] == [
+        1, 1, 2, 2, 5, 5, 6, 6, 1, 1, 2, 2, 5, 5, 6, 6, 3, 3, 4, 4, 7, 7, 8, 8, 3, 3, 4, 4, 7, 7, 8, 8
+    ]
+    assert beside(pictures, 1) == grey(4, [1, 2, 5, 6, 3, 4, 7, 8])
+}
+
+test "a probe counts the colours in the midst of a class" {
+    // Five by four pixels, all of class 1 but the last column.
+    let ids = classed(5, [if i % 5 == 4 { 2 } else { 1 } for i in 0..20u64])
+    let ours = grey(5, [7; 20])
+    let theirs = grey(5, [9; 20])
+    theirs.rgb[3 * 6] = 1
+    let classes = ["road/sealed", "river"]
+    assert probe(ours, theirs, ids, classes, "road") == [
+        "probe road/sealed (4 core px)", "   theirs: (9,9,9) 75%  (1,9,9) 25%", "   ours:   (7,7,7) 100%"
+    ]
+    assert probe(ours, theirs, ids, classes, "river").len() == 1
+}
+
+test "a probe names five colours, the darker first of those as common" {
+    // One row of pixels with their own class all round: the last two columns are bare paper.
+    let ids = classed(11, [if i % 11 < 9 { 1 } else { 0 } for i in 0..33u64])
+    let theirs = grey(11, [8; 33])
+    let core: Vec<u8> = [9, 5, 1, 9, 3, 2, 4]
+    for i in 0..7 { for c in 0..3 { theirs.rgb[3 * (12 + i) + c] = core[i] } }
+    assert probe(theirs, theirs, ids, ["road"], "")[1] == "   theirs: (9,9,9) 29%  (1,1,1) 14%  (2,2,2) 14%  (3,3,3) 14%  (4,4,4) 14%"
+}

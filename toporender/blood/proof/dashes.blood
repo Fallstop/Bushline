@@ -1,0 +1,49 @@
+namespace proof
+
+/// Cut a line into dashes, all in pixels. `lengths` are those of dashes and gaps in turn, an even number of them that
+/// add up to more than nothing, and `offset` is how far into them the line begins.
+priv fn outline_dash(mut o: Outline, points: [carto.Spot], lengths: [f64], offset: f64) {
+    let total: f64 = 0.0
+    for l in lengths { total += l }
+    let into = offset.rem_euclid(total)
+    let turn: u64 = 0
+    // A dash of no length is a dot, also where the line begins with one.
+    while into > 0.0 && turn + 1 < lengths.len() && into >= lengths[turn] {
+        into -= lengths[turn]
+        turn += 1
+    }
+    let left = (lengths[turn] - into).max(0.0)
+    let drawing = turn % 2 == 0
+    if drawing {
+        outline_begin(mut o)
+        outline_push(mut o, points[0])
+    }
+    let at = points[0]
+    for to in points[1..] {
+        let length = (to.x - at.x).hypot(to.y - at.y)
+        if length == 0.0 { continue }
+        let done: f64 = 0.0
+        while length - done > left {
+            done += left
+            let t = done / length
+            let cut = carto.Spot { x: at.x + (to.x - at.x) * t, y: at.y + (to.y - at.y) * t }
+            if !drawing { outline_begin(mut o) }
+            outline_push(mut o, cut)
+            drawing = !drawing
+            turn = (turn + 1) % lengths.len()
+            left = lengths[turn]
+        }
+        left -= length - done
+        if drawing { outline_push(mut o, to) }
+        at = to
+    }
+}
+
+/// Where the last dash of a ring runs into `start`, the place the first sets out from, make the two one.
+priv fn outline_join_ends(mut o: Outline, start: carto.Spot) {
+    if o.lines.len() < 2 { return }
+    let head = o.lines[0]
+    if o.points[head.start.to_u64()] != start || o.points[o.points.len() - 1] != start { return }
+    for i in head.start + 1..head.end { outline_push(mut o, o.points[i.to_u64()]) }
+    o.lines[0].end = head.start
+}

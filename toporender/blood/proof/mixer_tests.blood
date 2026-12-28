@@ -1,0 +1,96 @@
+namespace proof
+
+priv fn opaque(r: u8, g: u8, b: u8) -> topo.Colour { topo.Colour { r, g, b, a: 255 } }
+
+/// The colours of coverages 0 to 255, straight from paper through each stop, a coverage and its colour.
+priv fn ramp_through(stops: [(u32, topo.Colour)]) -> Vec<u8> {
+    let ramp: Vec<u8> = [255, 255, 255]
+    let from = (0u32, opaque(255, 255, 255))
+    for to in stops {
+        for level in from.0 + 1..to.0 + 1 {
+            let t = (level - from.0).to_f64() / (to.0 - from.0).to_f64()
+            for (a, b) in [(from.1.r, to.1.r), (from.1.g, to.1.g), (from.1.b, to.1.b)] {
+                ramp.push((a.to_f64() + (b.to_f64() - a.to_f64()) * t).round().to_u8())
+            }
+        }
+        from = to
+    }
+    ramp
+}
+
+/// Inks of a plate for each list of stops, and then one for relief.
+priv fn mixed(plates: [Vec<(u32, topo.Colour)>]) -> topo.Inks {
+    let inks = topo.Inks { plates: [], colours: [] }
+    for p in 0..plates.len() {
+        for s in plates[p] {
+            inks.colours.push(topo.Assignment { r: s.1.r, g: s.1.g, b: s.1.b, ink: topo.Ink { plate: p.to_u8(), coverage: s.0.to_u8() } })
+        }
+        inks.plates.push(topo.Plate { name: "ink", ramp: ramp_through(plates[p]) })
+    }
+    let shade: Vec<u8> = []
+    for level in 0..256u32 {
+        for absorb in [0.76f64, 0.65, 0.79] { shade.push((255.0 * (1.0 - level.to_f64() / 255.0 * absorb)).round().to_u8()) }
+    }
+    inks.plates.push(topo.Plate { name: "relief", ramp: move shade })
+    inks
+}
+
+priv fn plates_of(ink: topo.Ink) -> u64 { ink.coverage.to_u64() << (8 * ink.plate.to_u64()) }
+
+test "a tint gives way to a line of its ink, and flat relief lies over bare paper" {
+    let blue = opaque(0, 139, 202)
+    let sea = opaque(209, 231, 245)
+    let inks = mixed([[(47, sea), (255, blue)], [(255, opaque(241, 145, 0))], [(55, opaque(200, 200, 200)), (255, opaque(0, 0, 0))]])
+    let m = mixer_new(inks)
+    assert mixer_colour(m, 0) == 0xff_ffff
+    assert mixer_colour(m, plates_of(inks.assign(sea))) == 0xd1e7f5
+    assert mixer_colour(m, greater(plates_of(inks.assign(sea)), plates_of(inks.assign(blue)))) == 0x008bca
+    // A relief sample of 230 is a coverage of 25.
+    assert mixer_colour(m, 25 << 24) == 0xecefeb
+}
+
+test "one ink prints its ramp, and relief multiplies it" {
+    let inks = mixed([[(255, opaque(0, 139, 202))], [(255, opaque(164, 190, 92))]])
+    let m = mixer_new(inks)
+    for p in 0..3 {
+        for level in 0..256 {
+            for shade in [0u64, 1, 25, 128, 255] {
+                if p == 2 && shade > 0 { continue }
+                let got = mixer_colour(m, level << (8 * p) | shade << 16)
+                for c in 0..3 {
+                    let ink = inks.plates[p].ramp[3 * level + c].to_f64()
+                    let wanted = (ink * inks.plates[2].ramp[3 * shade + c].to_f64() / 255.0).round().to_u64()
+                    assert got.to_u64() >> (16 - 8 * c) & 255 == wanted
+                }
+            }
+        }
+    }
+}
+
+test "inks that cross add up, and black hides them" {
+    let m = mixer_new(mixed([[(255, opaque(225, 235, 195))], [(255, opaque(0, 139, 202))], [(255, opaque(0, 0, 0))]]))
+    assert mixer_colour(m, 0x1800_ffff) == 0x007d96
+    assert mixer_colour(m, 0x18ff_ffff) == 0
+}
+
+test "grey darkens a colour as relief does" {
+    let blue = opaque(0, 139, 202)
+    let m = mixer_new(mixed([[(255, blue)], [(255, opaque(0, 0, 0))]]))
+    for grey in [1u64, 55, 128, 254] {
+        // A ramp from white to black: what is left of the light is 255 less the coverage.
+        let left = (255 - grey).to_f64() / 255.0
+        let wanted = (139.0 * left).round().to_u32() << 8 | (202.0 * left).round().to_u32()
+        assert mixer_colour(m, grey << 8 | 255) == wanted
+    }
+}
+
+test "a cached colour is the colour" (seed: u64) {
+    let m = mixer_new(mixed([[(255, opaque(0, 139, 202))]]))
+    let cache = colours_new()
+    let rng = std.rand.seeded(seed)
+    for _ in 0..20_000 {
+        let plates = rng.next() & 0xffff
+        assert colours_at(mut cache, m, plates) == mixer_colour(m, plates)
+    }
+    assert colours_at(mut cache, m, 0) == 0xff_ffff
+}

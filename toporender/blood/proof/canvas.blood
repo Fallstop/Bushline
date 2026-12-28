@@ -1,0 +1,50 @@
+namespace proof
+
+/// The plates of a strip of the picture, a `u64` to a pixel as `ink.blood` lays it out.
+priv struct Canvas {
+    pub width: u64
+    pub rows: u64
+    pub cells: Vec<u64>
+}
+
+priv fn canvas_new(width: u64, rows: u64) -> Canvas { Canvas { width, rows, cells: Vec.filled(width * rows, 0) } }
+
+priv fn canvas_clear(mut c: Canvas) { c.cells.items.fill(0) }
+
+/// The cells of a run.
+@inline priv fn canvas_run(mut c: Canvas, r: Run) -> [u64] {
+    let at = r.row.to_u64() * c.width
+    c.cells.slice_mut(at + r.start.to_u64(), at + r.end.to_u64())
+}
+
+/// Print a shape whose samples are whole pixels.
+priv fn canvas_print(mut c: Canvas, runs: [Run], ink: Ink) {
+    match ink {
+        .Overprint { mask, value } => for r in runs {
+            let cells = canvas_run(mut c, r)
+            for cell in mut cells { cell = if cell & mask < value { cell & ~mask | value } else { cell } }
+        }
+        .KnockOut(value) => for r in runs {
+            let cells = canvas_run(mut c, r)
+            cells.fill(value)
+        }
+        .Erase(mask) => for r in runs {
+            let cells = canvas_run(mut c, r)
+            for cell in mut cells { cell = cell & ~mask }
+        }
+        .Nothing | .Hatch { .. } | .Relief { .. } => ()
+    }
+}
+
+/// Print a pattern from `layer`, a canvas of the same size, through a shape. Where the layer has no mark nothing
+/// changes.
+priv fn canvas_print_layer(mut c: Canvas, runs: [Run], layer: Canvas, knock_out: bool) {
+    for r in runs {
+        let at = r.row.to_u64() * c.width
+        for i in at + r.start.to_u64()..at + r.end.to_u64() {
+            let mark = layer.cells[i]
+            if mark == 0 { continue }
+            c.cells[i] = if knock_out { mark & PLATE_BYTES } else { greater(c.cells[i], mark & PLATE_BYTES) }
+        }
+    }
+}

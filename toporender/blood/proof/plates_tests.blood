@@ -1,0 +1,27 @@
+namespace proof
+
+priv fn byte_of(cell: u64, i: u64) -> u64 { cell >> (8 * i) & 255 }
+
+test "greater takes each byte by itself" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0..500 {
+        let a = rng.next()
+        // Bytes that are equal, or one apart, are where a borrow would show.
+        let b = if rng.below(2) == 0 { rng.next() } else { a ^ (rng.next() & 0x0101_0101_0101_0101) }
+        let got = greater(a, b)
+        for i in 0..8 { assert byte_of(got, i) == std.num.max(byte_of(a, i), byte_of(b, i)) }
+    }
+}
+
+test "blend goes the same way in every byte" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0..500 {
+        let a = rng.next()
+        let b = rng.next()
+        let part = rng.below(256)
+        let got = blend(a, b, part)
+        for i in 0..8 { assert byte_of(got, i) == (byte_of(a, i) * (255 - part) + byte_of(b, i) * part + 255) / 256 }
+    }
+    assert blend(0x1234, 0x5678, 0) == 0x1234
+    assert blend(0x1234, 0x5678, 255) == 0x5678
+}
