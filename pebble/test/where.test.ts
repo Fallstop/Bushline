@@ -87,6 +87,23 @@ test('no more positions than were asked for, and two to a message when nobody lo
   assert.deepEqual(told.slice(2), [[44], [50]]);
 });
 
+test('asked the same again, it goes on, and passes what it holds', async () => {
+  const where = new Where(radio, height);
+  where.ask(WHERE.live, 12);
+  where.ask(WHERE.live, 12);
+  await seconds(1);
+  assert.deepEqual([watches, told], [[12000], []]);
+  where.ask(WHERE.live, 12);
+  await settle();
+  assert.deepEqual([watches, told], [[12000], [[0]]]);
+  // But one that has failed begins again, and says once more that it cannot.
+  fail('Location permission not granted');
+  where.ask(WHERE.live, 12);
+  fail('Location permission not granted');
+  assert.deepEqual([watches, told.slice(1)], [[12000, 12000], [`sorry ${SORRY.noPermission}`, `sorry ${SORRY.noPermission}`]]);
+  where.stop();
+});
+
 test('one good position: the first and each clearly better, until it is good enough', async () => {
   new Where(radio, height).ask(WHERE.once, 0);
   await seconds(8, (i) => ({ latitude: -44.7 - i / 1e4, accuracy: [90, 95, 80, 60, 50, 40, 20, 10][i] }));

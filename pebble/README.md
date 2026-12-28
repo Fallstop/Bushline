@@ -15,8 +15,10 @@ You need the [Pebble SDK](https://developer.repebble.com/sdk/) 4.44 or later, No
 
 ```sh
 node tools/build.mjs watchface            # or app
-pebble install --phone <the phone's address> watchface/build/watchface.pbw
+pebble install watchface/build/watchface.pbw --adb
 ```
+
+`--adb` goes through the Pebble app on an Android phone that is plugged in, with USB debugging on. Over the network it is `--phone <the phone's address>`, with the developer connection on in the Pebble app.
 
 The server's address is `BUSHLINE_WEB_DOMAIN` from the repository's `.env`, or an origin given as the last argument. The server needs:
 

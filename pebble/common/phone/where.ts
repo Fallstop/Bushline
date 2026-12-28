@@ -45,6 +45,7 @@ export class Where {
   private trouble = 0;                   // the last told, and not told twice
   private first = true;                  // the next position is the first since then
   private last = { what: '', at: 0 };
+  private every = 0;                     // seconds between them, while they come without end
   private together = 1;                  // fixes to a message
   private held: Uint8Array[] = [];
   private order: Promise<void> = Promise.resolve();
@@ -56,18 +57,23 @@ export class Where {
   }
 
   ask(how: number, seconds: number): void {
+    const every = how === WHERE.live ? Math.max(1, seconds) : 0;
+    // The watch asks again each time we greet it, and a GPS that is still searching must not begin anew.
+    if (every && every === this.every && !this.trouble) return this.pass();
     this.stop();
+    this.every = every;
     this.trouble = 0;
     this.first = true;
     this.together = 1;
     this.pass();
     if (how === WHERE.cheap) navigator.geolocation.getCurrentPosition(...this.take((p) => this.tell(p), () => {}), CHEAP);
     if (how === WHERE.once) this.once();
-    if (how === WHERE.live) this.live(Math.max(1, seconds));
+    if (every) this.live(every);
   }
 
   stop(): void {
     this.turn++;
+    this.every = 0;
     clearTimeout(this.again);
     if (this.watching !== null) navigator.geolocation.clearWatch(this.watching);
     this.watching = null;

@@ -32,7 +32,7 @@ Flash holds values of up to 256 bytes under a number, and [store.c](../common/c/
 
 The app's own keys are in [app.h](../app/src/c/app.h), but for two: 120 to 138 are the last list of huts ([kept.c](../app/src/c/kept.c)), and 5000 up are the marks ([marks.c](../app/src/c/marks.c)).
 
-**The system's file is a log.** A value that changes is added at the end, and what it was before stays as waste until the file is full, when all of it is written anew. That takes a second or so in the emulator, and has not been timed on a watch. A look-up walks the log from the last record used. So:
+**The system's file is a log.** A value that changes is added at the end, and what it was before stays as waste until the file is full, when all of it is written anew. On a Round 2 a write takes 2 ms while the file has room and 10 ms when it is nearly full, and the longest stop seen, with 360 KB written, was 0.4 s. A look-up walks the log from the last record used. So:
 
 - In the app 200 KB are for tiles: 320 slots of 640 bytes on average. The file then has 307 KB, and is written anew after 70 to 110 new tiles. More tiles would mean more of those stops, and a larger file is untested. The watchface has 40 slots.
 - The records of a tile are written together and read in order. Nothing is looked up that the directory does not list.
@@ -58,7 +58,7 @@ For a route these are 16 and 8 m a pixel, to follow it by, then 64 and 32, then 
 
 ## The link
 
-Each message makes the link fast, and costly, for ten seconds. Tiles are therefore asked for 16 at a time, and sent in as few messages as they fit in.
+Each message makes the link fast, and costly, for ten seconds: the watch asks for that itself whenever it sends, and to say that a message has come is to send. Tiles are therefore asked for 16 at a time, and sent in as few messages as they fit in. They come at 25 to 30 KB a second.
 
 **What is on screen** ([fetch.c](../app/src/c/fetch.c)). A request takes the place of the one before it, on the phone too, so what was dragged past is not waited for. Tiles missing from the view go first. What is left of the 16 goes to the ground ahead of a drag, then to the next zooms. The map says that it has no signal when there is nothing to show and a request has failed, or has had no answer for 8 seconds. After a failure it asks again in 15 seconds, then twice as long each time up to 4 minutes, but in 4 seconds for new ground. When the phone comes back it asks at once.
 
