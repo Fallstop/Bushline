@@ -6,21 +6,17 @@ namespace web
 /// A layer with what its press and its loader keep from frame to frame.
 priv struct Resident { layer: TopoLayer, gpu: Kept<Gpu>, mail: Kept<Mail> }
 
-// `render` bits, which the page knows by these numbers.
+// `draw` bits, which the page knows by these numbers.
 priv const RENDER_DREW: u32 = 1
 priv const RENDER_LOADING: u32 = 2
 priv const RENDER_TOO_WIDE: u32 = 4
-/// Drawn straight into the map's framebuffer.
-priv const RENDER_SHARED: u32 = 8
 
 /// A layer of the pack with this header, for `workers` workers. 0 if the header cannot be read.
 @export("web_layer_new")
 pub fn web_layer_new(head: [u8], workers: u32) -> u64 {
     provide { Host, Reply.Host } {
         let .Some(pack) = settle(try offline_pack(head)) else { return 0 }
-        let mail = Mail.new()
-        mail.hire(workers)
-        std.hot.box_new(Resident { layer: TopoLayer.new(move pack), gpu: Kept.new(Gpu.new()), mail: Kept.new(move mail) })
+        std.hot.box_new(Resident { layer: TopoLayer.new(move pack), gpu: Kept.new(Gpu.new()), mail: Kept.new(Mail.new(workers)) })
     }
 }
 
@@ -32,15 +28,15 @@ pub fn web_layer_drop(layer: u64) {
     }
 }
 
-/// Its tiles come from `workers` workers of its own, or with 0 from the main pack's.
+/// The workers serve it beside the main pack.
 @export("web_layer_add_overview")
-pub fn web_layer_add_overview(layer: u64, head: [u8], workers: u32) {
+pub fn web_layer_add_overview(layer: u64, head: [u8]) {
     provide { Host, Reply.Host } {
         let .Some(pack) = settle(try offline_pack(head)) else { return }
         let _ = std.hot.try_with_box_mut<Resident, ()>(layer) { r =>
             if r.layer.has_overview() { return }
             r.layer.add_overview(move pack)
-            r.mail.with { m => if workers == 0 { m.share() } else { m.hire(workers) } }
+            r.mail.with { m => m.add_pack() }
         }
     }
 }
@@ -165,7 +161,7 @@ priv fn page_bits(outcome: Outcome) -> u32 needs { Page } {
     match outcome {
         .Drew { loading, again } => {
             if again { Page.again() }
-            RENDER_DREW | RENDER_SHARED | if loading { RENDER_LOADING } else { 0 }
+            RENDER_DREW | if loading { RENDER_LOADING } else { 0 }
         }
         .Waiting => {
             Page.again()

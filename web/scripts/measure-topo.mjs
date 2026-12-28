@@ -15,7 +15,7 @@ function observe() {
   localStorage.setItem('bushline', JSON.stringify({version:2, state:{basemap:'topo',
     overlays:{tracks:false, huts:false, campsites:false, hillshade:false}}}));
   window.__topoStats = [];
-  // Count geometry submitted by wgpu (the basemap), including indexed triangles.
+  // Count what the Topo renderer draws in instances, its lines. MapLibre draws nothing that way.
   const g = WebGL2RenderingContext.prototype;
   window.__geometry = {draws:0, vertices:0};
   for (const method of ['drawElementsInstanced','drawArraysInstanced']) {

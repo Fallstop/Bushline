@@ -63,7 +63,7 @@ export interface TopoBoot {
    * packs of that view, so without Topo250 a view on it never settles this.
    */
   ordered: Promise<boolean>;
-  /** From a renderer module that can: a layer made before the map (topoAhead.ts). */
+  /** A layer made before the map (topoAhead.ts). */
   ahead?: Promise<TopoAhead | undefined>;
 }
 
@@ -84,9 +84,6 @@ export async function pointerOf(name: 'current' | 'topo250', useSelection = true
 
 let boot: TopoBoot | undefined;
 let abandon = () => {};
-
-/** A tile worker for a pack of its own. */
-export const tileWorker = () => new Worker(workerUrl, { type: 'module' });
 
 export function watchWorker(w: Worker, fail: () => void, signal: AbortSignal) {
   w.addEventListener('error', fail, {signal});
@@ -120,7 +117,7 @@ export async function takeAhead(from: TopoBoot): Promise<TopoAhead | undefined> 
 
 /** The map's canvas exists: a layer made ahead begins on its programs, which link while the style loads. */
 export function offerCanvas(canvas: HTMLCanvasElement) {
-  void boot?.ahead?.then((a) => a?.layer.attach!(canvas)).catch(() => {});
+  void boot?.ahead?.then((a) => a?.layer.attach(canvas)).catch(() => {});
 }
 
 /** What index.html started, until it is taken. */

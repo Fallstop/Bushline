@@ -4,8 +4,8 @@ Every road and track in the country as one routable graph, so a leg in the
 app can follow the lines the Topo map draws instead of only DOC's. Built from
 the same LINZ rows as the map, so a routed leg lies on the printed line.
 
-It is written twice, with the same files and the same answers. All but the
-tool and the readers of source data is without I/O:
+Most of it is written twice, with the same files and the same answers. All but
+the tool and the readers of source data is without I/O:
 
 | Blood | Rust | |
 |---|---|---|
@@ -13,7 +13,7 @@ tool and the readers of source data is without I/O:
 | `blood/net/write` | `crates/topo-net` | Writing the file, cutting edges at tile boundaries |
 | `blood/net/make` | `crates/topo-netbuild` | Making a network of lines and DOC's tracks |
 | | `crates/topo-netbuild` | Reading the lines from the GeoPackage and DOC's GeoJSON |
-| `blood/net/web` | `crates/topo-net-web` | The browser module, with its JavaScript |
+| `blood/net/web` | | The browser module, with its JavaScript |
 | `blood/net/tool` | `topo net-info`, `topo route` | Looking into a file, and checks |
 
 The app and the website use the Blood; `topo`, which builds the network, uses
@@ -164,7 +164,7 @@ on the order junctions leave the heap, and a cost is a sum of rounded numbers.
 So `heap.blood` keeps the order of a standard binary heap, `hypot.blood` gives
 the double nearest to the true length, and `msun.blood` has the sines and
 logarithms of FreeBSD's msun: the same bits on every machine. The Rust takes
-these functions from the system it is built for. In a browser that gives the
+these functions from the system it is built for. In a browser that gave the
 bits of the Blood; with glibc, 5,000 questions had the same ways for an answer,
 and no point or length was off by more than about 0.1 mm.
 
@@ -195,6 +195,9 @@ instructions are those of the whole program, on the published network:
 | The same 150 in the browser module, under node | 39.5 G, 2.9 s | 163.8 G, 12.7 s |
 | Its memory after them | 33 MB | 54 MB |
 | The module, with Brotli 11 | 62 kB | 77 kB |
+
+The browser module in Rust is no longer in the tree. `c307eef` is the last commit
+that has it.
 
 ## Publishing
 

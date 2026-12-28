@@ -36,30 +36,27 @@ export function lead({ wasm, page, crew, view }: LeadOrder, work: (message: unkn
     } catch (e) {
       return report({ slot, error: why(e) });
     }
-    // A module whose workers serve one pack each gets others for the overview.
-    if (slot === 0 || TopoLayer.ahead) for (const t of tell) t({ type: 'pack', slot, head });
+    for (const t of tell) t({ type: 'pack', slot, head });
     report({ slot, head });
     packs[slot] = { url: pointer.url, head };
     if (view && packs[0] && (!view.overview || packs[1])) {
       const first = view;
       view = undefined;
-      report({ ordered: await module.then((m) => order(m, first)).catch(() => false) });
+      report({ ordered: await module.then((m) => order(m, first)).then(() => true, () => false) });
     }
   };
 
   /** Order as a layer on the page will by itself, so that it can tell what has been. */
   async function order(m: WebAssembly.Module, view: FirstView) {
-    if (!TopoLayer.ahead) return false;
     await init({ module_or_path: m });
     const hands = tell.map((postMessage) => ({ postMessage })) as unknown as Worker[];
-    const layer = TopoLayer.ahead(packs[0]!.head, packs[0]!.url, hands);
+    const layer = new TopoLayer(packs[0]!.head, packs[0]!.url, hands);
     if (view.overview) {
-      layer.add_overview(packs[1]!.head, packs[1]!.url, hands);
+      layer.add_overview(packs[1]!.head, packs[1]!.url);
       layer.set_overview(true);
     }
-    layer.expect!(view.width, view.height, firstCamera(view));
+    layer.expect(view.width, view.height, firstCamera(view));
     layer.free();
-    return true;
   }
 }
 

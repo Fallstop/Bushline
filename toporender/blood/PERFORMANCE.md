@@ -6,7 +6,7 @@ it so, what was tried without success, and where it is worse. Measured on 23 and
 
 Three builds appear throughout:
 
-- **Rust**: the renderer in `../crates`, on wgpu.
+- **Rust**: the renderer in `../crates`, on wgpu. The last commit with its browser module is `c307eef`.
 - **Initial**: the first complete Blood port, before any tuning.
 - **Final**: the renderer as it shipped.
 

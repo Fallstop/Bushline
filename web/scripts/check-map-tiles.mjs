@@ -106,7 +106,7 @@ for (const name of ['osm','satellite','aerial']) {
         if (block) verified++;
       }
       assert.equal(verified,lookup.size);
-      console.log('Rust server',name,pages.size,'pages,',wire,'bytes,',verified,'verified addresses and hashes');
+      console.log('Tile server',name,pages.size,'pages,',wire,'bytes,',verified,'verified addresses and hashes');
     }
     if (saved) {
       assert.equal(saved.release,release);

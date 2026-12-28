@@ -4,7 +4,6 @@
 # secrets and authenticates wrangler with CLOUDFLARE_API_TOKEN):
 #   BUSHLINE_API_ORIGIN  the tile server the Worker proxies /v1 and /topo to
 #   BUSHLINE_WEB_DOMAIN  the custom domain the site is served on
-#   BUSHLINE_TOPO  "rust" for the Rust version of the vector Topo renderer (optional)
 #   BUSHLINE_CF_ACCOUNT_ID  the Cloudflare account that holds the domain (optional
 #                           when the login has only one account)
 set -eu
@@ -21,8 +20,6 @@ domain="$(get BUSHLINE_WEB_DOMAIN)"
 account="$(get BUSHLINE_CF_ACCOUNT_ID)"
 [ -n "$account" ] && export CLOUDFLARE_ACCOUNT_ID="$account"
 cd "$here"
-BUSHLINE_TOPO="$(get BUSHLINE_TOPO)"
-export BUSHLINE_TOPO="${BUSHLINE_TOPO:-blood}"
 sh scripts/build-topo.sh
 pnpm build
 node scripts/precompress.mjs
