@@ -12,7 +12,7 @@ frame. The raster Topo50 tiles are no longer drawn, downloaded or offered. Measu
 | Pack store | `androidApp/.../topo/TopoPacks.kt` | Finds the current packs, keeps their headers so the map starts offline, and keeps tile blocks on disk (512 MB, least recently read first out). |
 | Layer | `androidApp/.../topo/TopoLayer.kt` | A MapLibre `CustomLayer`, in the style only while Topo is the basemap, so its GPU memory goes when it does. |
 | Host | `tooling/maplibre/topo_host.cpp`, in the MapLibre fork | Forwards the custom layer's callbacks to the renderer, with MapLibre's Vulkan instance, device, queue family, render pass and command buffer. |
-| Shim | `toporender/crates/topo-android` (`libbushline_topo.so`) | Answers the app and MapLibre: settings, packs, the threads that fetch and prepare tiles, and what stops when the renderer fails. Also holds the walking network. |
+| Shim | `toporender/crates/topo-android` (`libbushline_topo.so`) | Answers the app and MapLibre: settings, packs, the threads that fetch and prepare tiles, and what stops when the renderer fails. Also holds the walking network, and on phones draws the closer tiles of the [Pebble watch's map](pebble-link.md#closer-tiles). |
 | Renderer, phones (arm64-v8a) | `toporender/blood` (`libbushline_topo_blood.so`) | Written in Blood. On MapLibre's own Vulkan device, draws the map into cells and places the cells in MapLibre's render pass; also decodes and meshes the tiles. `app/` is the C interface the shim calls. |
 | Renderer, emulators (x86_64) | `topo-android/src/rust`, over `topo-layer`, `topo-view`, `topo-gpu` | The same job with wgpu, built into `libbushline_topo.so`. Blood 0.0.19 does not compile for Android on x86_64. |
 
