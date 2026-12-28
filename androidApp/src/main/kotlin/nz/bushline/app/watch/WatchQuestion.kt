@@ -22,18 +22,25 @@ internal class WatchQuestion(private val type: Int, body: ByteArray, val at: Lon
     private var sent = 0
     private var messages = 0
     private var bytes = 0
+    /** How many tiles this phone drew itself, by the pack it drew them from. */
+    private val drawn = LinkedHashMap<String, Int>()
 
-    /** The next message, with as many tiles as fit in [room], or null after the last. */
-    fun next(tiles: WatchTiles, room: Int): Message? {
+    /**
+     * The next message, with as many tiles as fit in [room], or null after the last. The watch waits a few seconds for
+     * any word, so the tiles that are ready go once [clock] says that the next ones are slow.
+     */
+    fun next(tiles: WatchTiles, room: Int, clock: () -> Long): Message? {
+        val began = clock()
         val page = WatchLink.bytes(room)
         var count = 0
         while (looked < keys.size && !dropped) {
+            if (count > 0 && clock() - began >= SOON_MS) break
             val key = keys[looked]
             val tile = over ?: when (val it = tiles.tile(key)) {
                 WatchTile.NotHere -> null
                 WatchTile.Sea -> SEA
                 // A length of 0 would say that it is sea.
-                is WatchTile.Drawn -> it.bytes.takeIf(ByteArray::isNotEmpty)
+                is WatchTile.Drawn -> it.bytes.takeIf(ByteArray::isNotEmpty)?.also { _ -> it.from?.let { pack -> drawn.merge(pack, 1, Int::plus) } }
             }
             over = null
             if (tile == null || HEAD + tile.size > room) {
@@ -61,13 +68,15 @@ internal class WatchQuestion(private val type: Int, body: ByteArray, val at: Lon
         messages++
     }
 
-    override fun toString() = "${if (type == WatchLink.ASK_KEEP) "KEEP" else "TILES"} of ${keys.size}: $sent sent, $missing not here, $bytes bytes in $messages messages"
+    override fun toString() = "${if (type == WatchLink.ASK_KEEP) "KEEP" else "TILES"} of ${keys.size}: $sent sent, $missing not here, $bytes bytes in $messages messages" +
+        drawn.entries.joinToString("") { (pack, count) -> ", $count drawn from $pack" }
 
     private companion object {
         const val KEY = 5
         const val HEAD = KEY + 2
         const val TELL = 0x80
         const val NO_NETWORK: Byte = 3
+        const val SOON_MS = 1_000L
         val SEA = ByteArray(0)
     }
 }

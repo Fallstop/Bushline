@@ -21,11 +21,11 @@ enum class Sent { TAKEN, FAILED, REFUSED }
 class WatchLink(
     private val scope: CoroutineScope,
     private val tiles: WatchTiles,
-    /** Where tiles are read, so that a message never waits for the disk to be acknowledged. */
+    /** Where tiles are read and drawn, so that a message never waits for that to be acknowledged. */
     private val disk: CoroutineDispatcher,
     /** Told when the Pebble app lets messages through, and when it does not. */
     private val allowed: (Boolean) -> Unit,
-    /** Milliseconds, for [log] only. */
+    /** Milliseconds. */
     private val clock: () -> Long,
     private val log: (String) -> Unit,
     private val send: suspend (type: Int, body: ByteArray) -> Sent,
@@ -99,7 +99,7 @@ class WatchLink(
     }
 
     private suspend fun answer(question: WatchQuestion) {
-        val message = question.message ?: withContext(disk) { question.next(tiles, room) }
+        val message = question.message ?: withContext(disk) { question.next(tiles, room, clock) }
         question.message = message
         if (question.dropped) return
         if (message != null) {

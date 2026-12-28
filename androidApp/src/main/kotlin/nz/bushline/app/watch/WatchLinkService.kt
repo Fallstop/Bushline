@@ -64,7 +64,7 @@ class WatchLinkService : BasePebbleListenerService() {
     }
 
     private fun link(watch: WatchIdentifier) = links.getOrPut(watch) {
-        WatchLink(coroutineScope, host.tiles, Dispatchers.IO, host::allowed, ::sinceStart, ::say) { type, body -> send(watch, type, body) }
+        WatchLink(coroutineScope, host.tiles, host.worker, host::allowed, ::sinceStart, ::say) { type, body -> send(watch, type, body) }
     }
 
     private suspend fun send(watch: WatchIdentifier, type: Int, body: ByteArray): Sent {
@@ -88,7 +88,7 @@ class WatchLinkService : BasePebbleListenerService() {
     private fun say(line: String) { if (Perf.logging) Log.d(TAG, line) }
 
     companion object {
-        private const val TAG = "Watch"
+        internal const val TAG = "Watch"
         /** As in pebble/app/pebble.json, where the keys are named too. */
         internal val WATCH_APP: UUID = UUID.fromString("6c1a7a52-3b0e-4c39-8f0e-3f8f5b7d2a40")
         private const val KEY_TYPE = 10000u

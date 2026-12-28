@@ -142,6 +142,21 @@ class WatchLinkTest {
         assertEquals("TILES of 7: 4 sent, 3 not here, 116 bytes in 3 messages, all in 0 ms", phone.log.last())
     }
 
+    @Test fun sendsWhatIsReadyWhenTheNextTilesAreSlow() {
+        var now = 0L
+        val slow = object : WatchTiles {
+            override val holding = MutableStateFlow(ready)
+            override fun tile(key: TileKey): WatchTile {
+                now += if (key.x < 4) 400 else 5_000
+                return if (key.x == 0) WatchTile.NotHere else WatchTile.Drawn(ByteArray(10), if (key.x == 1) "new" else "old")
+            }
+        }
+        val question = WatchQuestion(3, keys(0, 1, 2, 3, 4, 5, 6).hexToByteArray(), 0)
+        val messages = generateSequence { question.next(slow, 1900) { now }?.also(question::taken) }.toList()
+        assertEquals(listOf(2, 2, 1, 1, 0), messages.map { it.tiles })
+        assertEquals("TILES of 7: 6 sent, 1 not here, 104 bytes in 5 messages, 1 drawn from new, 5 drawn from old", "$question")
+    }
+
     /** The lengths of the tiles in an answer. */
     private fun tiles(hex: String): List<Int> {
         val body = hex.hexToByteArray()

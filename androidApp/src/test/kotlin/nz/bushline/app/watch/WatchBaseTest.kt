@@ -10,6 +10,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import nz.bushline.app.download.WaitingForUnmetered
 import nz.bushline.app.download.sha256
+import nz.bushline.app.topo.LocalTopo
+import nz.bushline.app.topo.TopoPacks
+import nz.bushline.app.topo.TopoPins
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -186,16 +189,21 @@ class WatchBaseTest {
         }
     }
 
+    private fun host(base: WatchBase): WatchHost {
+        val pins = TopoPins(File(tmp.root, "pins"))
+        return WatchHost(root, base, LocalTopo(TopoPacks(tmp.root, tmp.root, null, { client }, scope, pins = pins), pins), scope)
+    }
+
     @Test fun aRefusalIsRememberedUntilThePebbleAppLetsUsSpeak() {
         val base = base()
-        WatchHost(root, base, scope).run {
+        host(base).run {
             recall()
             assertFalse(refused.value)
             allowed(false)
             assertTrue(refused.value)
         }
         assertFalse("nobody has spoken yet", "met" in files())
-        WatchHost(root, base, scope).run {
+        host(base).run {
             recall()
             assertTrue(refused.value)
             allowed(true)
@@ -206,7 +214,7 @@ class WatchBaseTest {
         assertEquals(setOf("met"), files())
         // The answer can be here before the file of the last one has been read.
         File(root, "refused").createNewFile()
-        WatchHost(root, base, scope).run {
+        host(base).run {
             allowed(true)
             recall()
             assertFalse(refused.value)

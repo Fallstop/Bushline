@@ -1,15 +1,31 @@
 package nz.bushline.app.watch
 
+import android.os.Process
+import android.os.SystemClock
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import nz.bushline.app.Perf
+import nz.bushline.app.topo.LocalTopo
+import nz.bushline.app.topo.WatchNative
 import java.io.File
+import java.util.concurrent.Executors
 
 /** What outlives a visit of the watch app: the files it is answered from, and whether the Pebble app lets us speak to it. */
-class WatchHost(root: File, val base: WatchBase, private val scope: CoroutineScope) {
-    val tiles: WatchTiles = BaseTiles(base.held)
+class WatchHost(root: File, val base: WatchBase, topo: LocalTopo, private val scope: CoroutineScope) {
+    /** Reads and draws tiles one after another, at the priority of the threads that prepare the map's own. */
+    internal val worker = Executors.newSingleThreadExecutor { work ->
+        Thread { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); work.run() }.apply { name = "watch-tiles"; isDaemon = true }
+    }.asCoroutineDispatcher()
+    val tiles: WatchTiles = BaseTiles(base.held).let { wide ->
+        PhoneTiles(wide, DrawnTiles(topo, WatchNative, wide::names, scope, worker, SystemClock::elapsedRealtime) {
+            if (Perf.logging) Log.d(WatchLinkService.TAG, it)
+        })
+    }
     private val marker = File(root, "refused")
     private var told = false
     private val state = MutableStateFlow(false)

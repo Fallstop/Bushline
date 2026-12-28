@@ -1,9 +1,6 @@
 package nz.bushline.app.watch
 
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -51,15 +48,9 @@ class WatchTilesTest {
         assertNull(tiles.names(TileKey(0, 130, 130)))
     }
 
-    @Test fun saysWhatItCanAnswerOnceItHasLooked() = runBlocking {
-        assertNull(withTimeoutOrNull(50) { tiles.holding.first() })
-        held.value = WatchBase.Held(null)
-        assertEquals(Holding(0, 0), tiles.holding.first())
-        held.value = WatchBase.Held(pack)
+    @Test fun theEditionIsOfBothFiles() {
         // zlib.crc32(b"1|nz-watch-base-20261228-0123456789ab.tpk|")
-        assertEquals(Holding(EDITION, 0x108), tiles.holding.first())
-        assertNotEquals(EDITION, BaseTiles.edition(pack.name, "nz-topo50-20261213-aaaaaaaaaaaa.tpk"))
+        assertEquals(0x4327e0e5, PhoneTiles.edition("nz-watch-base-20261228-0123456789ab.tpk", ""))
+        assertNotEquals(0x4327e0e5, PhoneTiles.edition("nz-watch-base-20261228-0123456789ab.tpk", "nz-topo50-20261213-aaaaaaaaaaaa.tpk"))
     }
-
-    private companion object { val EDITION = 0x4327e0e5u.toInt() }
 }

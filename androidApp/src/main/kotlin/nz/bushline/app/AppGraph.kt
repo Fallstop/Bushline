@@ -63,7 +63,7 @@ class AppGraph(context: Context) {
             root, tiles.origin, { plainHttp }, appScope, wholeHttp = tiles::downloadClient,
             canContinue = { !tiles.downloads.unmeteredOnly.value || tiles.net.value.unmetered },
             connected = tiles::online, unmetered = { tiles.net.value.let { it.online && it.unmetered } },
-        ), appScope)
+        ), nz.bushline.app.topo.LocalTopo(topo, topoPins), appScope)
     }
 
     /** DOC reference data: the national snapshot from the current release, else the last one stored on this device. */
