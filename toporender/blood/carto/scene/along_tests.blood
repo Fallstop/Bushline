@@ -62,8 +62,8 @@ test "a line that moves out does not turn back in a notch" {
 test "a line moves only where most of it is narrow" {
     // A wall faces it from 15 to 25, and a stray post at 32.
     let rays = plot_rays([plot([25.0, -0.5, 15.0, -0.5]), plot([32.6, -0.5, 32.0, -0.5])])
-    let out = plot_room(plot([0.0, 0.0, 40.0, 0.0]), rays, rays)
-    assert out.len() == 51
+    let out = plot_room(plot([0.0, 0.0, 22.0, 0.0, 40.0, 0.0]), rays, rays)
+    assert out.len() == 52
     for p in out {
         if p.x < 14.0 || p.x > 26.0 { assert p.y == 0.0 }
         if p.x > 16.0 && p.x < 24.0 { assert p.y == 0.4 }
@@ -224,9 +224,11 @@ test "a name runs along its river from left to right" {
     add_point_row(mut names, 50.0, 3.0, [.Num(20.0)])
     add_point_row(mut names, 50.0, 90.0, [.Num(20.0)])
     add_point_row(mut names, 30.0, -5.0, [.Num(10.0)])
+    add_point_row(mut names, 70.0, 0.0, [.Null])
     let layer = plot_layer("names", "db.names", [plot_stroke(1)])
     layer.snap = .Some(SnapDef { source: "db.rivers", filter: .Some("kind = 'river'"), radius: 5.0, length: "len" })
-    // The point that is far from any river stays a point, which has no line to draw. One just within the radius does not.
+    // The point that is far from any river stays a point, which has no line to draw, and so does one of no length. One just
+    // within the radius does not.
     let scene = plot_scene([layer], [rivers, names])?
     assert scene.marks.len() == 2
     assert stroke_lines(scene, 0) == [plot([40.0, 0.0, 60.0, 0.0])] && stroke_lines(scene, 1) == [plot([25.0, 0.0, 35.0, 0.0])]
