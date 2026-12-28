@@ -161,6 +161,40 @@ static void no_room(void) {
   g_free = was;
 }
 
+// --- The bytes that the app makes of a Library, in its own tests
+
+static void its_own(uint8_t type, const uint8_t *body, int length) {
+  uint8_t golden[400];
+  if (type == ASK_LIST) phone_says(&g_app, 20, TELL_LIST, golden, phone_golden("the list of a Library", TELL_LIST | BY_APP, golden));
+  else if (type == ASK_ROUTE) phone_says(&g_app, 20, TELL_ROUTE, golden, phone_golden("that route", TELL_ROUTE | BY_APP, golden));
+  else hears(type, body, length);
+}
+
+static void as_the_app_writes_them(void) {
+  begin(true);
+  g_app_hears = its_own;
+  routes_push();
+  run(500);
+  READS(seen(), ">Kepler 1; Āwhina Hut");
+  uint8_t golden[400];
+  Reader r = reader(golden, phone_golden("the list of a Library", TELL_LIST | BY_APP, golden));
+  Place first, second;
+  SAME(read_u8(&r), LIST_YOURS);
+  CHECK(read_place(&r, &first) && read_place(&r, &second) && !reader_left(&r), "two places");
+  CHECK(first.kind == KIND_ROUTE && second.kind == KIND_RECORDED && first.flags == (PLACE_LINE | BY_APP) && second.flags == first.flags, "of the app");
+  CHECK(first.e == 1600000 && first.n == 5461243 && second.id == 1766900000, "%d %d %u", (int)first.e, (int)first.n, (unsigned)second.id);
+  READS(first.note, "1.38 km, 20 min");
+  READS(second.note, "Sun 28 Dec, 988 m, 3 min");
+  press(BUTTON_ID_SELECT);
+  run(500);
+  press(BUTTON_ID_SELECT);
+  READS(followed(), "Kepler 1");
+  const Route *route = walk_state()->route;
+  RouteSpot from = route_at(route, 0), to = route_at(route, route->metres);
+  CHECK(from.e == first.e && from.n == first.n && to.e == 1601580, "from %d %d to %d", (int)from.e, (int)from.n, (int)to.e);
+  CHECK(route->metres == 1375 && route->stop_count == 2 && route->mark_count == 1, "%d m, %d stops, %d marks", (int)route->metres, route->stop_count, route->mark_count);
+}
+
 // --- A route that the phone shows
 
 static void shows(uint8_t from, uint32_t id, const char *name) {
@@ -273,7 +307,7 @@ static void no_phone(void) {
 int main(void) {
   g_free = 1 << 24;
   s_left = mmap(NULL, KEYS * sizeof *s_left, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-  void (*const CASES[])(void) = { the_script_alone, both, nothing_yet, bushline_goes, no_room, shown, shown_and_planned, again_from_flash, no_phone };
+  void (*const CASES[])(void) = { the_script_alone, both, nothing_yet, bushline_goes, no_room, as_the_app_writes_them, shown, shown_and_planned, again_from_flash, no_phone };
   for (unsigned i = 0; i < ARRAY_LENGTH(CASES); i++) {
     if (CASES[i] != again_from_flash) memset(s_left, 0, KEYS * sizeof *s_left);
     opens(CASES[i]);

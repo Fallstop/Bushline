@@ -186,6 +186,16 @@ class PhoneLibraryTest {
         assertEquals(WatchMessage.GONE, phone.why(RouteTopic.WALKED, began))
     }
 
+    /** pebble/test/library_test.c has the watch read the same bytes. */
+    @Test fun aListAndARouteAreTheBytesThatTheWatchReads() {
+        walk("watch-$began", began, 200, title = "Āwhina Hut, Sun 28 Dec", pause = 100)
+        val gap = Leg(LegMode.STRAIGHT, listOf(line(40).last(), Pt.of(at(1000.0))))
+        val phone = phone(store().keep(route("kepler", began * 1000L + 5000, leg(line(40)), gap, leg(line(30, east = 1000.0)), name = "Kepler 1").copy(pointNames = mapOf(1 to "Ford"))))
+        val rows = runBlocking { phone.rows() }
+        assertEquals(golden(0xc4), "02" + rows.joinToString("") { it.bytes().toHexString() })
+        assertEquals(golden(0xc6), "01" + WatchLink.bytes(4).putInt(rows[0].id).array().toHexString() + phone.blob(RouteTopic.SAVED, rows[0].id).toHexString())
+    }
+
     @Test fun aLibraryThatCannotBeReadIsNeverReady() {
         library.mkdirs()
         File(library, "library.json").writeText("incomplete")
