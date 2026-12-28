@@ -1,0 +1,147 @@
+namespace proof
+
+/// A scene on ground of a metre to a millimetre, 24 by 20 of them, north up, and what it is drawn with.
+struct Workbench {
+    scene: carto.Scene
+    symbols: Vec<carto.Symbol>
+    patterns: Vec<carto.Pattern>
+    inks: topo.Inks
+    alphabets: Vec<Alphabet>
+}
+
+fn Workbench.new() -> Workbench {
+    let black = opaque(0, 0, 0)
+    let square = carto.Path { verbs: [.Move, .Line, .Line, .Line, .Close], nodes: [spot(0.0, 0.0), spot(1.0, 0.0), spot(1.0, 1.0), spot(0.0, 1.0)] }
+    let part = carto.Part { path: move square, fill: .Some(black), even_odd: false, stroke: .None }
+    Workbench {
+        scene: carto.Scene.new()
+        symbols: [carto.Symbol { parts: [move part] }]
+        patterns: [carto.Pattern { width: 4.0, height: 4.0, items: [carto.PatternItem { symbol: 0, place: grown(1.0, 1.0) }] }]
+        inks: mixed([[(47, opaque(209, 231, 245)), (255, opaque(0, 139, 202))], [(255, black)]])
+        alphabets: []
+    }
+}
+
+fn Workbench.stock(b: Workbench) -> Stock from { b } {
+    Stock { metres_per_mm: 1.0, symbols: b.symbols, patterns: b.patterns, inks: b.inks, alphabets: b.alphabets.clone() }
+}
+
+/// The picture, drawn by one worker.
+fn Workbench.drawn(b: Workbench, window: Window, mode: Mode) -> Picture {
+    provide { std.tasks.Tasks.Deterministic } { render(b.scene, b.stock(), window, mode) }
+}
+
+fn Workbench.add(mut b: Workbench, class: u32, blend: topo.Blend, shape: carto.Shape) {
+    let area = topo.Box { min_x: -100.0, min_y: -100.0, max_x: 100.0, max_y: 100.0 }
+    b.scene.marks.push(carto.Mark { z: b.scene.marks.len().to_i32(), class, blend, area, shape })
+}
+
+/// A run of these corners, with y up, and the span that holds it alone.
+fn Workbench.run(mut b: Workbench, corners: [(f64, f64)]) -> topo.Span {
+    let from = b.scene.shapes.points.len()
+    for c in corners { b.scene.shapes.points.push(topo.Ground { x: c.0, y: c.1 }) }
+    b.scene.shapes.end_run(from)
+    last_of(b.scene.shapes.runs.len())
+}
+
+fn last_of(count: u64) -> topo.Span { topo.Span { start: count.to_u32() - 1, end: count.to_u32() } }
+
+fn Workbench.box(mut b: Workbench, x0: f64, y0: f64, x1: f64, y1: f64) -> topo.Span {
+    b.run([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+}
+
+/// Everything a scene may hold.
+fn busy() -> Workbench {
+    let b = Workbench.new()
+    let black = opaque(0, 0, 0)
+    let shore = b.box(2.0, 2.0, 22.0, 18.0)
+    let _ = b.box(4.0, 4.0, 8.0, 8.0)
+    b.scene.shapes.polygons.push(topo.Span { start: shore.start, end: shore.end + 1 })
+    b.add(0, .Overprint, .Fill { colour: opaque(209, 231, 245), polygons: last_of(1) })
+    let marsh = b.box(12.0, 8.0, 20.0, 16.0)
+    b.scene.shapes.polygons.push(marsh)
+    b.add(1, .Overprint, .Hatch { pattern: 0, polygons: last_of(2) })
+    let pen = carto.Pen { colour: black, width: 2.0, cap: .Butt, join: .Miter, dash_offset: 0.0 }
+    let track = b.run([(0.0, 6.0), (24.0, 6.0)])
+    b.scene.dashes.push(6.0)
+    b.scene.dashes.push(2.0)
+    b.add(2, .Overprint, .Stroke { pen, closed: false, dashes: topo.Span { start: 0, end: 2 }, lines: track })
+    b.scene.stamps.push(carto.Stamp { at: topo.Ground { x: 10.0, y: 14.0 }, angle: 0.0, scale: 2.0 })
+    b.add(2, .KnockOut, .Stamps { symbol: 0, stamps: last_of(1) })
+    // A letter that is a square of half the em, standing on its origin.
+    let square = Alphabet.new(10)
+    square.add(7, carto.Path { verbs: [.Move, .Line, .Line, .Line, .Close], nodes: [spot(0.0, 0.0), spot(5.0, 0.0), spot(5.0, 5.0), spot(0.0, 5.0)] })
+    b.alphabets.push(move square)
+    b.scene.letters.push(carto.Letter { glyph: 7, at: topo.Ground { x: 14.0, y: 5.0 }, angle: 0.0, size: 4.0, stretch: 1.0 })
+    b.add(3, .Overprint, .Type { font: 0, colour: black, halo: 1.0, letters: last_of(1) })
+    let samples = carto.Samples { corner: topo.Ground { x: 0.0, y: 20.0 }, pixel: 1.0, width: 12, height: 20, data: Vec.filled(240, 230) }
+    b.scene.tints.push(carto.Tint { samples: move samples, plate: 2 })
+    b.add(4, .Overprint, .Relief { tint: 0 })
+    b
+}
+
+fn small_window() -> Window { Window { origin: topo.Ground { x: 0.0, y: 20.0 }, px_per_mm: 1.0, width: 24, height: 20 } }
+
+test "a scene prints mark by mark" {
+    let b = busy()
+    let picture = b.drawn(small_window(), .Print)
+    assert (picture.width, picture.height) == (24, 20)
+    let m = mixer_new(b.inks)
+    let sea: u64 = 47
+    let shade: u64 = 25 << 16
+    let black: u64 = 255 << 8
+    // Column, row from the top, and the plates that lie there.
+    let expected: Vec<(u64, u64, u64)> = [
+        (0, 0, shade), (23, 0, 0), (3, 3, sea | shade), (13, 17, sea)
+        // The hole in the sea, a mark of the pattern on every fourth pixel, and the sea between them.
+        (5, 15, shade), (12, 4, black | sea), (13, 4, sea), (16, 8, black | sea), (12, 5, sea)
+        // The first dash, its gap, and where the letter's halo takes the track away but not the sea.
+        (0, 13, black | shade), (5, 14, black | shade), (6, 13, shade), (7, 14, shade), (8, 13, black | sea | shade)
+        (13, 14, sea), (14, 14, black | sea), (15, 13, black | sea), (16, 13, sea)
+        // The stamp knocks out the sea, and relief lies over it.
+        (10, 6, black | shade), (11, 7, black | shade), (12, 6, sea)
+    ]
+    for (x, y, plates) in expected { assert picture.at(y * 24 + x) == mixer_colour(m, plates) }
+}
+
+test "classes are drawn whole, without halos and relief" {
+    let ids = busy().drawn(small_window(), .Classes)
+    let expected: Vec<(u64, u64, u32)> = [
+        (0, 0, 0), (3, 3, 1), (5, 15, 0), (12, 4, 2), (13, 4, 2), (0, 13, 3), (6, 13, 0), (13, 14, 3), (14, 14, 4), (10, 6, 3)
+    ]
+    for (x, y, class) in expected { assert ids.at(y * 24 + x) == class }
+}
+
+test "smooth edges are shared out and inner pixels are not touched" {
+    let b = Workbench.new()
+    let half = b.box(2.5, 2.0, 10.0, 18.25)
+    b.scene.shapes.polygons.push(half)
+    b.add(0, .Overprint, .Fill { colour: opaque(0, 0, 0), polygons: last_of(1) })
+    let picture = b.drawn(small_window(), .Smooth)
+    let m = mixer_new(b.inks)
+    let expected: Vec<(u64, u64, u64)> = [(1, 10, 0), (2, 10, 128), (3, 10, 255), (9, 10, 255), (10, 10, 0), (5, 1, 63), (5, 0, 0)]
+    for (x, y, coverage) in expected { assert picture.at(y * 24 + x) == mixer_colour(m, coverage << 8) }
+}
+
+test "threads draw the same picture as one after another" {
+    let b = busy()
+    let window = Window { px_per_mm: 7.3, width: 170, height: 145, ..small_window() }
+    for mode in [Mode.Print, Mode.Smooth, Mode.Classes] {
+        let together = provide { std.tasks.PoolTasks } { render(b.scene, b.stock(), window, mode) }
+        assert b.drawn(window, mode) == together
+    }
+}
+
+test "part of a picture is the same as in the whole" {
+    let b = busy()
+    let whole = b.drawn(Window { px_per_mm: 4.0, width: 96, height: 80, ..small_window() }, .Print)
+    // Fifty pixels right and thirty down.
+    let part = b.drawn(Window { origin: topo.Ground { x: 12.5, y: 12.5 }, px_per_mm: 4.0, width: 40, height: 48 }, .Print)
+    for y in 0..48 {
+        for x in 0..40 { assert part.at(y * 40 + x) == whole.at((y + 30) * 96 + x + 50) }
+    }
+}
+
+test "an empty scene is white paper" {
+    assert Workbench.new().drawn(Window { height: 17, ..small_window() }, .Print).rgb == Vec.filled(3 * 24 * 17, 255)
+}

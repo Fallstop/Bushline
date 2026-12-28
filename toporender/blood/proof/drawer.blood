@@ -1,0 +1,172 @@
+namespace proof
+
+/// The middle of a line along a curve is cut more finely than an outline, as its sides lie further apart.
+priv const LINE_FINENESS: f64 = 4.0
+
+/// How a picture is made.
+@derive(Copy, Eq, Show)
+pub enum Mode {
+    /// As the published sheets were: artwork of whole samples at twice the size, averaged down two by two.
+    Print
+    /// Smooth edges.
+    Smooth
+    /// Every pixel holds the number of the class that drew it last, counted from 1, or 0. No smoothing.
+    Classes
+}
+
+/// Where the ground lies in a picture, in its own pixels.
+@derive(Copy)
+priv struct Frame { pub origin: topo.Ground, pub scale: f64, pub width: f64, pub height: f64, pub px_per_mm: f64 }
+
+@inline priv fn frame_place(f: Frame, g: topo.Ground) -> carto.Spot {
+    carto.Spot { x: (g.x - f.origin.x) * f.scale, y: (f.origin.y - g.y) * f.scale }
+}
+
+/// Puts the marks of a scene into plans. Holds scratch.
+priv struct Drawer {
+    priv nib: Nib
+    priv outline: Outline
+    /// The part of a line that is in sight, pixels.
+    priv run: Vec<carto.Spot>
+    priv dashes: Vec<f64>
+}
+
+priv fn drawer_new() -> Drawer { Drawer { nib: nib_new(), outline: outline_new(), run: [], dashes: [] } }
+
+/// Add what a mark of `s` draws to `plan`.
+priv fn drawer_mark(mut d: Drawer, mut plan: Plan, stock: Stock, s: carto.Scene, mark: carto.Mark, f: Frame, mode: Mode) {
+    let blend = mark.blend
+    let press = Press { inks: stock.inks, use_as: if mode is .Classes { .Class { class: mark.class, blend } } else { .Plates(blend) } }
+    match mark.shape {
+        .Fill { colour, polygons } => fill_polygons(mut plan, s.shapes, polygons, f, press_ink(press, colour))
+        .Hatch { pattern, polygons } => {
+            let ink = if mode is .Classes {
+                press_ink(press, topo.Colour { r: 0, g: 0, b: 0, a: 255 })
+            } else {
+                Ink.Hatch { pattern, knock_out: blend is .KnockOut }
+            }
+            fill_polygons(mut plan, s.shapes, polygons, f, ink)
+        }
+        .Stroke { pen, closed, dashes, lines } => {
+            let ink = press_ink(press, pen.colour)
+            if ink is .Nothing { return }
+            d.dashes.clear()
+            // Fewer than a dash and its gap, or half a pair, is a whole line.
+            if dashes.len() >= 2 && dashes.len() % 2 == 0 {
+                for i in dashes.start..dashes.end { d.dashes.push(s.dashes[i] * f.px_per_mm) }
+            }
+            nib_set(mut d.nib, pen.width * f.px_per_mm, pen.cap, pen.join, 1.0)
+            let reach = (pen.width * 2.0 + 1.0) * f.px_per_mm
+            let offset = pen.dash_offset * f.px_per_mm
+            for i in lines.start..lines.end { drawer_line(mut d, mut plan, s.shapes.run(i), closed, f, reach, offset, ink) }
+        }
+        .Stamps { symbol, stamps } => for i in stamps.start..stamps.end {
+            let stamp = s.stamps[i]
+            let scale = stamp.scale.to_f64() * f.px_per_mm
+            let place = moved(frame_place(f, stamp.at)).after(turned(stamp.angle.to_f64())).after(grown(scale, scale))
+            drawer_symbol(mut d, mut plan, stock.symbols[symbol], place, scale, press)
+        }
+        .Relief { tint } => if !(mode is .Classes) { plan_cover(mut plan, .Relief { tint, blend }) }
+        .Type { font, colour, halo, letters } => {
+            let alphabet = stock.alphabets[font]
+            let set = s.letters.view_of()[letters.start..letters.end]
+            if halo > 0.0 && !(mode is .Classes) {
+                let cleared = Press { inks: stock.inks, use_as: .Plates(.Erase) }
+                drawer_letters(mut d, mut plan, alphabet, set, f, halo.to_f64(), press_ink(cleared, colour))
+            }
+            drawer_letters(mut d, mut plan, alphabet, set, f, 0.0, press_ink(press, colour))
+        }
+    }
+}
+
+/// What the colours of a mark are drawn as.
+@derive(Copy)
+priv struct Press { pub inks: view topo.Inks, pub use_as: Use }
+
+@derive(Copy)
+priv enum Use {
+    Plates { blend: topo.Blend }
+    /// The number of a class, wherever the mark would print or erase.
+    Class { class: u32, blend: topo.Blend }
+    /// Marks of a pattern on a layer of its own.
+    Layer
+}
+
+priv fn press_ink(p: Press, colour: topo.Colour) -> Ink {
+    let ink = p.inks.assign(colour)
+    match p.use_as {
+        .Plates(blend) => ink_of(ink, blend)
+        .Class { class, blend } => if ink_of(ink, blend) is .Nothing { .Nothing } else { .KnockOut(class.to_u64() + 1) }
+        .Layer => .KnockOut(ink.coverage.to_u64() << (8 * ink.plate.to_u64()) | OPAQUE)
+    }
+}
+
+/// Each polygon fills even-odd by itself, so that polygons which overlap are both drawn.
+priv fn fill_polygons(mut plan: Plan, s: carto.Shapes, polygons: topo.Span, f: Frame, ink: Ink) {
+    if ink is .Nothing { return }
+    for i in polygons.start..polygons.end {
+        let rings = s.polygons[i]
+        plan_begin(mut plan, ink, true)
+        for r in rings.start..rings.end {
+            let points = s.run(r)
+            if points.len() < 3 { continue }
+            let from = frame_place(f, points[points.len() - 1])
+            for p in points {
+                let to = frame_place(f, p)
+                plan_edge(mut plan, from.x, from.y, to.x, to.y)
+                from = to
+            }
+        }
+    }
+}
+
+/// Draw a symbol. `scale` is how many pixels `place` makes of a millimetre.
+priv fn drawer_symbol(mut d: Drawer, mut plan: Plan, symbol: carto.Symbol, place: topo.Affine, scale: f64, press: Press) {
+    for part in symbol.parts {
+        if part.fill is .Some(colour) {
+            let ink = press_ink(press, colour)
+            if !(ink is .Nothing) {
+                outline_clear(mut d.outline)
+                outline_path(mut d.outline, part.path.verbs, plan.samples) { i => placed(place, part.path.nodes[i]) }
+                plan_begin(mut plan, ink, part.even_odd)
+                outline_fill(d.outline, mut plan)
+            }
+        }
+        if part.stroke is .Some(pen) {
+            let ink = press_ink(press, pen.colour)
+            if ink is .Nothing { continue }
+            nib_set(mut d.nib, pen.width, pen.cap, pen.join, scale)
+            outline_clear(mut d.outline)
+            outline_path(mut d.outline, part.path.verbs, LINE_FINENESS * scale) { i => part.path.nodes[i] }
+            plan_begin(mut plan, ink, false)
+            for l in d.outline.lines { nib_line(mut d.nib, mut plan, place, outline_line_points(d.outline, l), l.closed) }
+        }
+    }
+}
+
+/// Draw letters, or where `halo` is more than 0 the letters with a margin of that many millimetres round them.
+priv fn drawer_letters(mut d: Drawer, mut plan: Plan, alphabet: Alphabet, letters: [carto.Letter], f: Frame, halo: f64, ink: Ink) {
+    if ink is .Nothing { return }
+    let em = alphabet.units_per_em
+    for l in letters {
+        let glyph = outline_of(alphabet, l.glyph)
+        let size = l.size.to_f64()
+        let scale = size * f.px_per_mm / em
+        let stretch = l.stretch.to_f64()
+        // Font units run up, pixels down.
+        let place = moved(frame_place(f, l.at)).after(turned(l.angle.to_f64())).after(grown(scale * stretch, -scale))
+        let fine = scale * stretch.max(1.0)
+        outline_clear(mut d.outline)
+        outline_path(mut d.outline, glyph.verbs, plan.samples) { i => placed(place, glyph.nodes[i]) }
+        plan_begin(mut plan, ink, false)
+        outline_fill(d.outline, mut plan)
+        if halo > 0.0 {
+            outline_clear(mut d.outline)
+            outline_path(mut d.outline, glyph.verbs, LINE_FINENESS * fine) { i => glyph.nodes[i] }
+            // No wider than the em, or a halo round type too small to see would swamp it.
+            nib_set(mut d.nib, (2.0 * halo * em / size).min(2.0 * em), .Butt, .Round, fine)
+            plan_begin(mut plan, ink, false)
+            for o in d.outline.lines { nib_line(mut d.nib, mut plan, place, outline_line_points(d.outline, o), o.closed) }
+        }
+    }
+}

@@ -1,0 +1,43 @@
+namespace proof
+
+test "a tint blends between the middles of its samples" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let data = [rng.below(256).to_u8() for _ in 0..20]
+    let samples = carto.Samples { corner: topo.Ground { x: 100.0, y: 200.0 }, pixel: 10.0, width: 5, height: 4, data: data.clone() }
+    let t = carto.Tint { samples: move samples, plate: 1 }
+    // Finer than the raster, coarser, and reaching past it on every side.
+    let f = Frame {
+        origin: topo.Ground { x: rng.range_f64(80.0, 120.0), y: rng.range_f64(180.0, 220.0) }
+        scale: rng.range_f64(0.05, 1.5), width: 30.0, height: 16.0, px_per_mm: 1.0
+    }
+    let c = any_canvas(mut rng, 30, 16)
+    let before = c.clone()
+    let first = 3 * rng.below(3)
+    let tinter = tinter_new()
+    tinter_print(mut tinter, mut c, f, first, t, .Overprint)
+    for row in 0..16 {
+        for column in 0..30 {
+            let x = (f.origin.x + (column.to_f64() + 0.5) / f.scale - 100.0) / 10.0 - 0.5
+            let y = (200.0 - f.origin.y + ((first + row).to_f64() + 0.5) / f.scale) / 10.0 - 0.5
+            let old = before.cells[row * 30 + column]
+            let new = c.cells[row * 30 + column]
+            if x < -0.5 || x > 4.5 || y < -0.5 || y > 3.5 {
+                assert new == old
+                continue
+            }
+            let light: f64 = 0.0
+            for v in 0..4 {
+                for u in 0..5 {
+                    // Each sample counts less the further off it is, and those on the border stand for all beyond.
+                    let near_x = (1.0 - (x.max(0.0).min(4.0) - u.to_f64()).abs()).max(0.0)
+                    let near_y = (1.0 - (y.max(0.0).min(3.0) - v.to_f64()).abs()).max(0.0)
+                    light += near_x * near_y * data[v * 5 + u].to_f64()
+                }
+            }
+            let wanted = std.num.max((255.0 - light).round().to_u64(), byte_of(old, 1))
+            let got = byte_of(new, 1)
+            assert std.num.max(got, wanted) - std.num.min(got, wanted) <= if (light.fract() - 0.5).abs() < 1e-6 { 1 } else { 0 }
+            assert new & ~plate_mask(1) == old & ~plate_mask(1)
+        }
+    }
+}

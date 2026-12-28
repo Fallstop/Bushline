@@ -1,0 +1,36 @@
+namespace proof
+
+/// A picture of part of the map: `origin` is the ground at the top left corner of its first pixel.
+@derive(Copy)
+pub struct Window {
+    pub origin: topo.Ground
+    pub px_per_mm: f64
+    pub width: u32
+    pub height: u32
+}
+
+/// The ground that the window shows, which is what its scene has to cover.
+pub fn Window.ground(w: Window, metres_per_mm: f64) -> topo.Box {
+    let metres = metres_per_mm / w.px_per_mm
+    topo.Box {
+        min_x: w.origin.x
+        min_y: w.origin.y - w.height.to_f64() * metres
+        max_x: w.origin.x + w.width.to_f64() * metres
+        max_y: w.origin.y
+    }
+}
+
+/// A published sheet as a raster: the ground at its top left corner and the metres along a side of a pixel.
+@derive(Copy)
+pub struct Raster { pub corner: topo.Ground, pub pixel: f64 }
+
+/// The window that covers `width` by `height` pixels of a raster from column `x` and row `y`, drawn `zoom` times as
+/// large. At 1 its pixels are the raster's own.
+pub fn Raster.window(r: Raster, x: u32, y: u32, width: u32, height: u32, metres_per_mm: f64, zoom: f64) -> Window {
+    Window {
+        origin: topo.Ground { x: r.corner.x + x.to_f64() * r.pixel, y: r.corner.y - y.to_f64() * r.pixel }
+        px_per_mm: metres_per_mm / r.pixel * zoom
+        width: (width.to_f64() * zoom).round().to_u32()
+        height: (height.to_f64() * zoom).round().to_u32()
+    }
+}

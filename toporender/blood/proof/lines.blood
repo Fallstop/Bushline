@@ -1,0 +1,70 @@
+namespace proof
+
+/// Draw the parts of a line in sight, or of a ring where `closed`. `reach` is how far beyond the picture a line may lie
+/// and still show in it, and `offset` how far into its dashes the line begins, pixels.
+priv fn drawer_line(mut d: Drawer, mut plan: Plan, points: [topo.Ground], closed: bool, f: Frame, reach: f64, offset: f64, ink: Ink) {
+    let count = points.len()
+    if count < 2 { return }
+    let ways = if closed { count } else { count - 1 }
+    let dashed = !d.dashes.is_empty()
+    let hidden = first_hidden(points, ways, f, reach)
+    // A ring is begun beyond a stretch that is out of sight, so that every corner in sight is joined. Dashes begin
+    // where the ring does, so a dashed ring that leaves the picture is not joined there.
+    let first = if closed && !dashed && hidden < ways { hidden } else { 0 }
+    d.run.clear()
+    let distance: f64 = 0.0
+    let began: f64 = 0.0
+    let from = frame_place(f, points[first])
+    for i in first..first + ways {
+        let to = frame_place(f, points[(i + 1) % count])
+        if in_sight(from, to, f, reach) {
+            if d.run.is_empty() {
+                d.run.push(from)
+                began = distance
+            }
+            d.run.push(to)
+        } else {
+            drawer_finish_run(mut d, mut plan, false, offset + began, ink)
+        }
+        if dashed { distance += (to.x - from.x).hypot(to.y - from.y) }
+        from = to
+    }
+    let whole = closed && hidden == ways
+    // The ring closes itself.
+    if whole { d.run.truncate(d.run.len() - 1) }
+    drawer_finish_run(mut d, mut plan, whole, offset + began, ink)
+}
+
+/// The first of a line's straight ways that cannot be seen, or how many there are.
+priv fn first_hidden(points: [topo.Ground], ways: u64, f: Frame, reach: f64) -> u64 {
+    let from = frame_place(f, points[0])
+    for i in 0..ways {
+        let to = frame_place(f, points[(i + 1) % points.len()])
+        if !in_sight(from, to, f, reach) { return i }
+        from = to
+    }
+    ways
+}
+
+@inline priv fn in_sight(a: carto.Spot, b: carto.Spot, f: Frame, reach: f64) -> bool {
+    a.x.max(b.x) >= -reach && a.x.min(b.x) <= f.width + reach && a.y.max(b.y) >= -reach && a.y.min(b.y) <= f.height + reach
+}
+
+priv fn drawer_finish_run(mut d: Drawer, mut plan: Plan, closed: bool, offset: f64, ink: Ink) {
+    if d.run.len() < 2 {
+        d.run.clear()
+        return
+    }
+    let here = grown(1.0, 1.0)
+    plan_begin(mut plan, ink, false)
+    if d.dashes.is_empty() {
+        nib_line(mut d.nib, mut plan, here, d.run, closed)
+    } else {
+        outline_clear(mut d.outline)
+        outline_dash(mut d.outline, d.run, closed, d.dashes, offset)
+        for l in d.outline.lines {
+            if l.end > l.start { nib_line(mut d.nib, mut plan, here, outline_line_points(d.outline, l), false) }
+        }
+    }
+    d.run.clear()
+}
