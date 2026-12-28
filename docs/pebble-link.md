@@ -36,7 +36,7 @@ The watch shows it, and can pause it, carry on and end it.
 - **What the watch asks for** goes to `TrackingService`, as from the notification, with the walk it is meant for. For another walk nothing is done. The app's screen follows the recording, so it looks as after its own buttons.
 - **It goes on with the phone locked.** A paused walk keeps the service in the foreground, with the right to the position that it got when the walk was started on the screen, so carrying on need not ask Android again. On an Android 16 emulator that was locked with a PIN, positions came again after a pause of 70 seconds, after one in deep Doze, and with the app swiped away.
 - **A walk that was cut short,** because Android ended the app or the phone restarted, comes back paused. Android does not let the app use the position again from out of sight, so carrying on and ending are left to the app's screen, and the watch is told so. It is told the same of a walk that stopped because this phone could not save it, until that is put away on the app's screen. Until the app has looked for such a walk it says neither READY nor PHONE, for "no walk" could be wrong.
-- **The route it follows** is sent in the direction it is followed, with the app's own length and what is closed or has no track. The stops are DOC's huts and campsites within 150 m, and from the names in the base file the shelters, and the huts that DOC does not have. It has heights, a climb and a time that counts it only if this phone has the elevation of the whole line. Otherwise it goes without them, and is made again when it is asked for later. A line abroad is not sent, for New Zealand's grid does not hold there.
+- **The route it follows** is sent in the direction it is followed, with the app's own length and what is closed or has no track. The stops are DOC's huts and campsites within 150 m, or within 200 m of its end, and from the names in the base file the shelters, and the huts that DOC does not have. It has heights, a climb and a time that counts it only if this phone has the elevation of the whole line. Otherwise it goes without them, and is made again when it is asked for later. A line abroad is not sent, for New Zealand's grid does not hold there.
 - **The way back** is the line walked so far, thinned to fit a message, at the pace of the walk.
 
 The code that makes a route's bytes, in `shared/src/commonMain/kotlin/nz/bushline/shared/watch`, is the twin of the phone script's. Both have to make the bytes in `pebble/test/golden/lines.json`.
@@ -100,7 +100,8 @@ The user has to allow Bushline in the Pebble app, which asks when the watch app 
 
 They are in `watch/` under the app's no-backup folder:
 
-- `nz-watch-base-<date>-<hash>.tpk`, 24 MB: the country at 32 m to the pixel and wider, and the names for the closer levels. `/topo/watch.json` on Bushline's server names it under `base`. It is fetched whole and its SHA-256 checked before it takes the place of the last.
+- `nz-watch-base-<date>-<hash>.tpk`, 24 MB: the country at 32 m to the pixel and wider, and the names for the closer levels. `/topo/watch.json` on Bushline's server names it under `base`. Its SHA-256 is checked before it takes the place of the last.
+- `nz-watch-base-<...>.tpk.part`: what is here of one that is still being fetched. Android takes the network from the app a few seconds after the watch app has closed, if nothing else keeps it going, and the next visit goes on from there.
 - `watch.json`: which file that is.
 - `met`: there once a watch app has spoken to this phone. Without it nothing is fetched.
 - `refused`: there while the Pebble app does not let Bushline speak.
@@ -108,7 +109,9 @@ They are in `watch/` under the app's no-backup folder:
 
 `library/watch.txt`, beside the Library's own file, has the number that the script knows this Library by, and then the ids of what came from a watch and was deleted.
 
-The base file is fetched on a network that is not metered, or on any network once an offline area is kept, like the [walking network](../toporender/NETWORK.md). "Unmetered downloads only" on the Offline maps page holds for it too.
+The base file is fetched on a network that is not metered, or on any network once an offline area is kept, like the [walking network](../toporender/NETWORK.md). "Unmetered downloads only" on the Offline maps page holds for it too, and its size is in "Map data" there. It leaves 16 MB of the phone's storage free, as an area does.
+
+When the watch app starts Bushline's process, Android opens the network to it only some hundred milliseconds later. Until Android says so nothing is asked of the server (`NetworkParts` in `tileapi/`).
 
 ## Seeing what happens
 
