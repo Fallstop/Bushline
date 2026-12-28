@@ -1,7 +1,7 @@
 namespace net
 
 test "junctions of equal cost leave the heap in the order they always have" {
-    // What Rust's BinaryHeap made of the same pushes and pops.
+    // What a standard binary heap makes of the same pushes and pops: ties decide between ways of one cost.
     let wanted: Vec<u32> = [0, 3, 2, 10, 12, 18, 15, 17, 24, 5, 9, 29, 23, 11, 19, 38, 22, 34, 47, 43, 48, 51, 57, 58, 46, 45, 8, 16, 54, 7, 27, 28, 55, 49, 44, 30, 40]
     let heap: Vec<Open> = []
     let left: Vec<u32> = []

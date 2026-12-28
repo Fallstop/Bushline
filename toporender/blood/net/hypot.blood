@@ -6,7 +6,8 @@ namespace net
 /// What a correction may be off by, in parts of the length: far above its rounding, far below a last bit.
 priv const HYPOT_DOUBT: f64 = 1.0 / 9_903_520_314_283_042_199_192_993_792.0
 
-@inline priv fn hypot(x: f64, y: f64) -> f64 {
+/// The length of (x, y).
+@inline pub fn hypot(x: f64, y: f64) -> f64 {
     let (xx, xx_low) = square(x)
     let (yy, yy_low) = square(y)
     let sum = xx + yy
