@@ -83,7 +83,7 @@ priv struct Town {
 @derive(Copy)
 priv struct Edge { a: Spot, b: Spot, polygon: u32 }
 
-priv const TOWN_ROW: f64 = 16.0
+priv const TOWN_ROW: f64 = 2.0
 
 priv fn town_new() -> Town { Town { edges: [], ends: [], in_row: [], bounds: REACH_NONE } }
 
