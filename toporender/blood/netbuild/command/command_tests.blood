@@ -1,0 +1,101 @@
+namespace netbuild
+
+priv fn network_args(move doc: Option<str>, out: str) -> NetworkArgs {
+    NetworkArgs { doc, tile_size: 16000.0, quantum: 0.5, simplify: 1.0, stamp: .None, out: out.clone() }
+}
+
+/// A snapshot of DOC's records with one track, along one of `some_tables` and on from its end.
+priv fn write_snapshot(folder: str) -> str needs { std.sys.Fs, linz.Libm } fails { std.sys.IoError } {
+    let points = [linz.from_nztm(topo.Ground { x, y: 5.4e6 + 3.0 }) for x in [1.7502e6f64, 1.7503e6, 1.75035e6]]
+    let line = std.text.join([("[${p.lng},${p.lat}]") for p in points], ",")
+    std.sys.Fs.make_dir_all("$folder/2026-11-03")?
+    let file = "$folder/2026-11-03/doc-tracks.geojson"
+    std.sys.Fs.write(file, std.bytes.of_str(
+        "{\"features\":[{\"properties\":{\"name\":\"Hut Track\",\"characteristics\":null},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[$line]}}]}"
+    ))?
+    file
+}
+
+test "topo network writes a file that topo net-info describes" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Fixed, std.sys.Stdio.Capture, std.tasks.PoolTasks, carto.Compressor.Std, linz.Libm } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        write_linz(dir.path(), some_tables())?
+        let out = "${dir.path()}/nz.tnk"
+        run_network(network_args(.Some(write_snapshot(dir.path())?), out), dir.path())?
+        let said = std.sys.Stdio.Capture.stderr_text()?
+        assert said.starts_with("LINZ: 10 lines, 1 bridges and tunnels (0.0 s)\ngraph: 11 junctions, 11 edges, 0 shape points (0.0 s)\n")
+        assert said.contains("\nDOC: 1 tracks, 0 km on LINZ lines (1 edges named), 0 km added\n")
+        assert said.contains("\n  metalled road            1 km\n") && said.ends_with("nz.tnk: 0.00 MB (0.0 s)\n")
+
+        run_net_info(NetInfoArgs { net: out.clone() })?
+        let told = std.sys.Stdio.Capture.stdout_text()?
+        assert told.starts_with("data as of 2026-11-03; lattice 0.5 m; tiles 16 km\n  Roads and tracks: LINZ NZ Topo50, CC BY 4.0\n  Track names, categories and closures: Department of Conservation, CC BY 4.0, as at 2026-11-03\n2 tiles, ")
+        assert told.contains("\n11 junctions, 11 edge records, 22 points, 5 names\n") && told.ends_with("every tile decoded in 0.00 s\n")
+        // The file is one that others are given.
+        assert std.sys.Fs.stat(out)?.mode & 0o004 != 0
+        // The same data makes the same bytes.
+        let first = std.sys.Fs.read(out)?
+        run_network(network_args(.Some("${dir.path()}/2026-11-03/doc-tracks.geojson"), out), dir.path())?
+        assert std.sys.Fs.read(out)? == first
+    }
+}
+
+test "topo network is told of LINZ's lines alone, of a stamp and of another lattice" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Fixed, std.sys.Stdio.Capture, std.tasks.PoolTasks, carto.Compressor.Std, linz.Libm } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        write_linz(dir.path(), some_tables())?
+        let out = "${dir.path()}/a.tnk"
+        run_network(network_args(.None, out), dir.path())?
+        assert !std.sys.Stdio.Capture.stderr_text()?.contains("DOC")
+        let plain = net.Header.read(std.sys.Fs.read(out)?)?
+        assert plain.built == "" && plain.sources == ["Roads and tracks: LINZ NZ Topo50, CC BY 4.0"]
+        assert plain.grid == net.Grid { quantum: 0.5, tile: 32_000 }
+        run_network(NetworkArgs { stamp: .Some("2020-02-29"), quantum: 1.0, tile_size: 8000.0, ..network_args(.None, out) }, dir.path())?
+        let other = net.Header.read(std.sys.Fs.read(out)?)?
+        assert other.built == "2020-02-29" && other.grid == net.Grid { quantum: 1.0, tile: 8000 }
+    }
+}
+
+/// Why `topo network` ends without a file, or nothing if it does not.
+priv fn why_not(args: NetworkArgs, data: str) -> str
+needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, carto.Compressor, linz.Libm }
+{
+    try {
+        run_network(args, data)?
+        ""
+    } catch {
+        carto.SourceError { why } => why
+        std.sys.IoError { path, kind } => "$path: $kind"
+        net.NetError.BadGrid => "BadGrid"
+        _ => "another fault"
+    }
+}
+
+test "topo network refuses a lattice there cannot be and a file that is none" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Fixed, std.sys.Stdio.Capture, std.tasks.PoolTasks, carto.Compressor.Std, linz.Libm } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        write_linz(dir.path(), some_tables())?
+        for (quantum, tile_size) in [(0.0f64, 16000.0f64), (-0.5, 16000.0), (0.5, 0.0), (std.f64.NAN, 16000.0), (1e-9, 16000.0)] {
+            assert why_not(NetworkArgs { quantum, tile_size, ..network_args(.None, "never") }, dir.path()) == "BadGrid"
+        }
+        let doc = "${dir.path()}/none.geojson"
+        std.sys.Fs.write(doc, b"{}")?
+        assert why_not(network_args(.Some(doc.clone()), "never"), dir.path()).starts_with("$doc: ")
+        assert why_not(network_args(.None, "never"), "${dir.path()}/nowhere") != ""
+        try {
+            run_net_info(NetInfoArgs { net: doc })?
+            assert false
+        } catch { net.NetError.NotANetwork => {}, _ => { assert false } }
+    }
+}
+
+test "the day of a snapshot is the name of its folder" {
+    let cases: Vec<(str, Option<str>)> = [
+        ("out/2026-11-03/doc-tracks.geojson", .Some("2026-11-03")), ("2026-11-03/a", .Some("2026-11-03")), ("out/latest/a", .None), ("a", .None)
+        ("2026_11_03/a", .None), ("/a", .None)
+    ]
+    for (file, day) in cases { assert snapshot_of(file) == day }
+}

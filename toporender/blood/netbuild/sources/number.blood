@@ -34,6 +34,7 @@ priv fn number_of(text: [u8]) -> f64 {
     }
     if at < text.len() { power += exponent_of(text[at + 1..]) }
     let size = digits.to_f64()
+    if digits == 0 { power = 0 }
     while power < -308 && size != 0.0 {
         size /= 1e308
         power += 308

@@ -1,0 +1,28 @@
+namespace netbuild
+
+test "a number has the bits that networks were made with" {
+    // The last of each is the nearest `f64`, where it is another.
+    let cases: [(str, u64, u64); 12] = [
+        ("177.575876580499574", 0x4066326d94b8f8e6, 0x4066326d94b8f8e5)
+        ("268.1088523307127170546511156226912729756367", 0x4070c1bddbf10813, 0x4070c1bddbf10812)
+        ("3.6177946897817735677e-160", 0x1ed4585dea7fb6ca, 0x1ed4585dea7fb6cb)
+        ("783160E-31", 0x3ab83cd530c5e438, 0x3ab83cd530c5e437)
+        ("61769335251993470096912121290231945811762.5830679867676184092", 0x4866b0c2a7b39350, 0x4866b0c2a7b39351)
+        ("5.4684618580507344058e33", 0x46f0d9db13d771c3, 0x46f0d9db13d771c4)
+        ("0", 0, 0)
+        ("-0", 0x8000000000000000, 0x8000000000000000)
+        ("-0.5", 0xbfe0000000000000, 0xbfe0000000000000)
+        ("18446744073709551615", 0x43f0000000000000, 0x43f0000000000000)
+        ("0e400", 0, 0)
+        ("25e-1", 0x4004000000000000, 0x4004000000000000)
+    ]
+    for (text, wanted, nearest) in cases {
+        assert number_of(std.bytes.of_str(text)).to_bits() == wanted
+        assert std.num.parse_f64(text)?.to_bits() == nearest
+    }
+}
+
+test "a number too small for its digits is nothing, not a trap" {
+    for text in ["1e-400", "0.000001e-330", "1e-99999999999999999999"] { assert number_of(std.bytes.of_str(text)) == 0.0 }
+    assert number_of(b"123456789e-315") == 123456789.0 / 1e308 / 1e7
+}

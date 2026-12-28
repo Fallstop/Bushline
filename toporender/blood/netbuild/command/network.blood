@@ -24,8 +24,9 @@ needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, carto.Compres
 fails { std.sys.IoError, carto.SourceError, net.NetError, net.write.WriteError }
 {
     let start = std.sys.Clock.now()
-    let grid = net.Grid { quantum: args.quantum, tile: (args.tile_size / args.quantum).round().to_i32() }
-    if !(args.quantum > 0.0) || grid.tile <= 0 { fail net.NetError.BadGrid }
+    let tile = (args.tile_size / args.quantum).round()
+    if !(args.quantum > 0.0 && tile >= 1.0 && tile <= std.i32.MAX.to_f64()) { fail net.NetError.BadGrid }
+    let grid = net.Grid { quantum: args.quantum, tile: tile.to_i32() }
     let options = Options { grid, simplify: args.simplify, ..Options.national() }
 
     let input = read_linz(data)?
@@ -45,8 +46,15 @@ fails { std.sys.IoError, carto.SourceError, net.NetError, net.write.WriteError }
     let as_of = if args.stamp is .Some(stamp) { stamp.clone() } else { snapshot ?? "" }
     let file = network_file(built.network, grid, as_of, sources)?
     let size = std.text.fmt_f64_fixed_ties_even(file.len().to_f64() / 1e6, 2)
-    std.sys.Fs.write(args.out, file)?
+    write_file(args.out, file)?
     say("${args.out}: $size MB (${seconds_since(start)} s)")
+}
+
+/// Writes a file that others may read. `std.sys.Fs.write` makes one that only its owner can.
+priv fn write_file(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Truncate)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, bytes)?
 }
 
 priv fn read_track_file(file: str) -> Vec<Track> needs { std.sys.Fs, linz.Libm } fails { std.sys.IoError, carto.SourceError } {
