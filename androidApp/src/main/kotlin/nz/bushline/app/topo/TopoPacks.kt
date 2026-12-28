@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -119,7 +120,11 @@ class TopoPacks(
     val retries = retry.asSharedFlow()
     fun retryTiles() { retry.tryEmit(Unit) }
 
-    init { pins?.onChange = { scope.launch(Dispatchers.IO) { publish(); retryTiles() } } }
+    private val keptChange = MutableStateFlow(0)
+    /** Another number whenever what offline areas keep may have changed. */
+    internal val keptChanges = keptChange.asStateFlow()
+
+    init { pins?.onChange = { keptChange.update { it + 1 }; scope.launch(Dispatchers.IO) { publish(); retryTiles() } } }
 
     fun start() {
         scope.launch(Dispatchers.IO) {
@@ -257,7 +262,7 @@ class TopoPacks(
         if (length !in 1..MAX_BLOCK || offset < pack.head.size || offset > Long.MAX_VALUE - length ||
             (pack.pointer.bytes > 0L && offset > pack.pointer.bytes - length)) return null
         pins?.block(pack.pointer.name, level, tx, ty, length)?.let { return it }
-        val file = File(File(cache, pack.pointer.name), "$level/${tx}_$ty")
+        val file = cached(pack.pointer.name, level, tx, ty)
         if (file.length() == length.toLong()) runCatching { return file.readBytes().also { touch(file) } }
         if (localOnly || !connected()) return null
         return try {
@@ -274,14 +279,20 @@ class TopoPacks(
     /** Only discard the bytes that actually failed decoding. A repair or a
      * different edition may have arrived since the native worker read them. */
     fun reject(source: Int, level: Int, tx: Int, ty: Int, bytes: ByteArray) {
-        val name = state.value.firstOrNull { it.source == source }?.pointer?.name ?: return
-        val file = File(File(cache, name), "$level/${tx}_$ty")
-        synchronized(writeLock(file)) { file.discardMatching(bytes) }
-        pins?.reject(name, level, tx, ty, bytes)
+        reject(state.value.firstOrNull { it.source == source }?.pointer?.name ?: return, level, tx, ty, bytes)
     }
 
+    internal fun reject(pack: String, level: Int, tx: Int, ty: Int, bytes: ByteArray) {
+        val file = cached(pack, level, tx, ty)
+        synchronized(writeLock(file)) { file.discardMatching(bytes) }
+        pins?.reject(pack, level, tx, ty, bytes)
+    }
+
+    /** Where a block of [pack] is in the cache, if it is there. */
+    internal fun cached(pack: String, level: Int, tx: Int, ty: Int) = File(File(cache, pack), "$level/${tx}_$ty")
+
     /** A read marks a block as wanted, at most once an hour: the oldest go first when the cache is full. */
-    private fun touch(file: File) {
+    internal fun touch(file: File) {
         val now = System.currentTimeMillis()
         if (now - file.lastModified() > 3_600_000) file.setLastModified(now)
     }

@@ -51,15 +51,18 @@ class TopoPins(
 
     /** A kept block of [pack], or null when no area has it. */
     fun block(pack: String, level: Int, tx: Int, ty: Int, length: Int): ByteArray? {
-        val file = blockFile(pack, level.toLong(), tx.toLong(), ty.toLong())
+        val file = file(pack, level, tx, ty)
         if (file.length() != length.toLong()) return null
         return runCatching { file.readBytes() }.getOrNull()?.takeIf { it.size == length }
     }
 
+    /** Where a kept block is, if any area has it. It is renamed into place, so a file there is whole. */
+    internal fun file(pack: String, level: Int, tx: Int, ty: Int) = blockFile(pack, level.toLong(), tx.toLong(), ty.toLong())
+
     /** Keep the receipt. The area now reports the damaged block as missing,
      * and repair downloads just that gap, including for overlapping areas. */
     internal fun reject(pack: String, level: Int, tx: Int, ty: Int, bytes: ByteArray) {
-        val file = blockFile(pack, level.toLong(), tx.toLong(), ty.toLong())
+        val file = file(pack, level, tx, ty)
         if (synchronized(this) { file.discardMatching(bytes) }) onChange()
     }
 
