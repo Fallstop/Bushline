@@ -1,5 +1,6 @@
 package nz.bushline.app.library
 
+import android.util.Log
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -9,12 +10,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import nz.bushline.app.download.DurableFiles
 import nz.bushline.shared.plan.SavedRoute
 import nz.bushline.shared.plan.LibraryFile
 import nz.bushline.shared.plan.Pt
 import nz.bushline.shared.plan.UserLayer
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.plan.RecordingSummary
+import nz.bushline.shared.watch.WristWalk
 import java.io.File
 import java.io.FileOutputStream
 
@@ -29,11 +32,13 @@ class LibraryStore(
     private val recordings: File,
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher,
+    private val disk: DurableFiles = DurableFiles(),
     /** Journal currently being written; never listed or deleted from here. */
     private val active: () -> String?,
 ) {
-    private val files = RouteFiles(dir)
+    private val files = RouteFiles(dir, disk)
     private val tracks = RecordingFiles(recordings)
+    private val wrist = WristNotes(File(dir, "watch.txt"), disk)
 
     /** Open only the requested shape. Must run on a worker thread. */
     fun open(entry: SavedRoute): SavedRoute = files.open(entry)
@@ -46,6 +51,9 @@ class LibraryStore(
     private val _loaded = MutableStateFlow(false)
     /** True once the file has been read (or found unreadable), so callers can compare against it. */
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+    private val _listed = MutableStateFlow(false)
+    /** True once the walks have been looked through as well. It stays false if either could not be read. */
+    val listed: StateFlow<Boolean> = _listed.asStateFlow()
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
     /** Set when an existing file couldn't be read; it is then never overwritten. */
@@ -60,6 +68,9 @@ class LibraryStore(
                 readOnly = true
                 _problem.value = "Couldn't read saved places and routes. Your data is unchanged."
             }
+        runCatching { wrist.read() }.onFailure { Log.w(TAG, "Cannot read what came from a watch", it) }
+        // Of a process that ended while it wrote them.
+        recordings.listFiles { f -> f.extension == PART }?.forEach { File(recordings, "${it.nameWithoutExtension}.title").delete(); it.delete() }
         _loaded.value = true
         rescanWalks()
     }
@@ -67,7 +78,7 @@ class LibraryStore(
     /** Applies [change] and persists it; a failed write keeps the previous file and says so. [done] runs on the main thread. */
     fun update(done: (Boolean) -> Unit = {}, change: (LibraryFile) -> LibraryFile) = scope.launch(io) {
         loaded.first { it }
-        val ok = write(change)
+        val ok = write(change = change)
         withContext(Dispatchers.Main) { done(ok) }
     }
 
@@ -93,15 +104,52 @@ class LibraryStore(
         write { f -> f.copy(layers = f.layers.map { if (it.id == layer.id) updated else it }) }
     }
 
-    private fun write(change: (LibraryFile) -> LibraryFile): Boolean {
+    private fun write(quiet: Boolean = false, change: (LibraryFile) -> LibraryFile): Boolean {
         if (readOnly) return false
         try {
-            _state.value = files.write(change(_state.value))
+            val next = change(_state.value)
+            wrist.bury(_state.value.routes.map { it.id } - next.routes.mapTo(HashSet()) { it.id })
+            _state.value = files.write(next)
             return true
         } catch (e: Exception) {
-            _problem.value = "Couldn't save: this device's storage refused the write."
+            if (!quiet) _problem.value = "Couldn't save: this device's storage refused the write."
             return false
         }
+    }
+
+    /** What a watch tells this Library apart from others by. Null until it has been asked to [count] itself. */
+    val number: Int? get() = wrist.number
+    suspend fun count() { withContext(io) { runCatching { wrist.count() }.onFailure { Log.w(TAG, "Cannot keep a number for the watch", it) } } }
+
+    /** Whether something from a watch is here, or was until the user deleted it. */
+    suspend fun has(id: String): Boolean = withContext(io) { had(id) }
+    private fun had(id: String) = journal(id).exists() || id in wrist.gone || _state.value.routes.any { it.id == id }
+    private fun journal(id: String) = File(recordings, "$id.btrack")
+
+    /** Adds a route from a watch. True once it is on the disk, or was before. */
+    suspend fun takeRoute(route: SavedRoute): Boolean = withContext(io) { had(route.id) || write(quiet = true) { f -> f.copy(routes = f.routes + route) } }
+
+    /**
+     * Adds a walk that a watch recorded from [started] on, in seconds. True once it is on the disk, or was before. It gets
+     * its name last, so that there is all of it or nothing. The recording under way has files of its own.
+     */
+    suspend fun takeWalk(started: Long, walk: WristWalk): Boolean = withContext(io) {
+        val id = WristThings.walkId(started)
+        if (had(id)) return@withContext true
+        val part = File(recordings, "$id.$PART")
+        val title = File(recordings, "$id.title")
+        try {
+            recordings.mkdirs()
+            WristThings.write(part, id, started, walk)
+            disk.write(title, walk.name.replace('\n', ' ').trim().ifEmpty { "Walk" }.toByteArray())
+            disk.move(part, journal(id))
+        } catch (e: Exception) {
+            Log.w(TAG, "Cannot keep a walk from the watch", e)
+            if (!journal(id).exists()) { part.delete(); title.delete() }
+            return@withContext false
+        }
+        runCatching { tracks.summary(journal(id)) }.getOrNull()?.let { new -> _walks.value = (_walks.value + new).sortedByDescending { it.startedMillis } }
+        true
     }
 
     fun rescanWalks() = scope.launch(io) {
@@ -117,11 +165,14 @@ class LibraryStore(
             .mapNotNull { file ->
                 runCatching { tracks.summary(file) }.onFailure { damaged = true }.getOrNull()
             }.sortedByDescending { it.startedMillis }.toList()
+        _listed.value = !readOnly
         if (damaged && !readOnly) _problem.value = "Some walks couldn't be read. Their files are still on your phone."
     }
 
     fun deleteWalk(id: String) = scope.launch(io) {
         if (id == active() || !RecordingFiles.validId(id)) return@launch
+        // Before it goes, or it could come again. A full disk must not keep it here, though.
+        runCatching { wrist.bury(listOf(id)) }
         val file = File(recordings, "$id.btrack")
         if (file.exists() && (!file.isFile || !file.delete())) {
             _problem.value = "Couldn't delete this walk. Check the phone’s storage."
@@ -144,5 +195,11 @@ class LibraryStore(
         }.isSuccess
         if (ok) _walks.value = _walks.value.map { if (it.id == id) it.copy(title = name) else it }
         else _problem.value = "Couldn't save: this device's storage refused the write."
+    }
+
+    private companion object {
+        const val TAG = "Library"
+        /** A recording that is still being written, from a watch. */
+        const val PART = "part"
     }
 }
