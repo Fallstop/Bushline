@@ -3,6 +3,9 @@
 #
 # Colours are codes read by topo-watch, `#PP00CC`: PP is a dot pattern (see
 # `class::marks`) and CC the class. The watch picks the real colours.
+#
+# The phone draws 4, 8 and 16 m by itself, from ../../blood/watch/look.blood: what
+# changes here for those has to change there too.
 databases:
   topo: topographic-data/topographic-data.gpkg
   contour: topographic-contour-data/topographic-contour-data.gpkg
