@@ -1,0 +1,61 @@
+namespace tool
+
+test "roads, tracks and railways go on unseen where print leaves them out" {
+    provide { std.sys.SystemFs } {
+        let (scene, ways) = ((told()?).scene, told_ways())
+        for i in 0..ways.len() {
+            let way: view Way = ways[i]
+            let (shown, blank) = (told_at(scene, WAYS_AT + i), told_at(scene, WAYS_AT + i))
+            shown.retain { l => l.colour.a != 0 }
+            blank.retain { l => l.colour.a == 0 }
+            // Dashes go on from the start of the whole line, whichever part of it this is.
+            assert shown.all(dashes_go_on) && blank.all(dashes_go_on)
+            assert blank.is_empty() == !way.unseen
+            if way.z != 0 {
+                shown.retain { l => l.z == way.z && is_width(l.width, way.width) && same_dashes(l.dashes, way.dashes) }
+                assert !shown.is_empty()
+            } else { shown.clear() }
+            if !way.unseen { continue }
+            assert blank.all { l => l.z == 502 && l.colour == way.colour && is_width(l.width, 0.1) && same_dashes(l.dashes, way.unseen_dashes) }
+            if way.whole { shown.clear() }
+            shown.append_move(move blank)
+            shown.sort_by_key(|l| l.from.0)
+            assert no_gaps(shown) && shown[0].from.0 == 0.0 && shown[shown.len() - 1].to.0 == 4000.0
+            // A road goes on over a footbridge.
+            assert shown.len() == (if way.whole { 1 } else if way.table == "road_line" { 7 } else { 9 })
+        }
+    }
+}
+
+priv fn dashes_go_on(l: ToldLine) -> bool { l.dashes.is_empty() || (l.start - l.from.0 / 50.0).abs() < 1e-3 }
+
+priv fn same_dashes(a: [f64], b: [f64]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if !is_width(a[i], b[i]) { return false } }
+    true
+}
+
+test "cuttings, rapids and an older sea are told from cliffs and water" {
+    provide { std.sys.SystemFs } {
+        let scene = (told()?).scene
+        for i in 0..EDGES.len() {
+            let (_, _, fill, line, width) = EDGES[i]
+            let x = i.to_f64() * 400.0
+            let fills: Vec<i32> = []
+            for mark in scene.marks {
+                let .Fill { polygons, .. } = mark.shape else { continue }
+                for k in polygons.start..polygons.end { if is_edge(told_place(scene, told_corner(scene, k)), x) { fills.push(mark.z) } }
+            }
+            assert fills == (if fill == 0 { [] } else { [fill] })
+            let lines = told_lines(scene)
+            lines.retain { l => is_edge(l.from, x) }
+            assert lines.len() == (if line == 0 { 0 } else { 1 }) && lines.all { l => l.z == line && is_width(l.width, width) }
+        }
+    }
+}
+
+/// Whether a place is on the edge or area that starts `x` metres east.
+priv fn is_edge(p: (f64, f64), x: f64) -> bool { p.0 >= x && p.0 <= x + 80.0 && p.1 >= told_north(EDGES_AT) }
+
+/// The first point of polygon `k`.
+priv fn told_corner(scene: topo.Scene, k: u32) -> topo.Point { scene.points[scene.rings[scene.polygons[k].start].start] }

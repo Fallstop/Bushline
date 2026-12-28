@@ -1,0 +1,105 @@
+namespace tool
+
+test "ice and scree are told from what prints the same" {
+    provide { std.sys.SystemFs } {
+        let tile = told()?
+        let found: Vec<str> = []
+        for mark in tile.scene.marks {
+            if mark.z != 153 && mark.z != 197 { continue }
+            match mark.shape {
+                .Fill { colour, polygons } => {
+                    assert colour == ICE
+                    for k in polygons.start..polygons.end { found.push("${told_cover(tile.scene, k)} ${mark.z}") }
+                }
+                .Hatch { pattern, polygons } => {
+                    let order = dots_order(tile.style.patterns[pattern])
+                    for k in polygons.start..polygons.end { found.push("${told_cover(tile.scene, k)} ${mark.z} $order") }
+                }
+                _ => {}
+            }
+        }
+        found.sort()
+        let wanted: Vec<str> = ["ice 153"]
+        for kind in ["scree", "moraine"] {
+            wanted.append_move(["$kind 197 1.9182 last to first", "$kind 197 2.2186 in order", "$kind 197 2.5191 last to first"].to_vec())
+        }
+        for size in ["1.9182", "2.2186", "2.5191"] { wanted.push("shingle 197 $size in order") }
+        for size in ["1.9182", "2.2186"] { wanted.push("sand 197 $size in order") }
+        wanted.sort()
+        assert found == wanted
+
+        // The order is all that differs, so the print is the same.
+        for size in [1.91823f64, 2.51905] {
+            let alike: Vec<Vec<(i64, i64)>> = []
+            for p in tile.style.patterns { if is_width(p.width.to_f64(), size) { alike.push(dots_places(p)) } }
+            assert alike.len() > 1 && alike.all { dots => dots == alike[0] }
+        }
+    }
+}
+
+/// Which cover polygon `k` is.
+priv fn told_cover(scene: topo.Scene, k: u32) -> str {
+    let west = std.f64.INFINITY
+    let ring = scene.rings[scene.polygons[k].start]
+    for i in ring.start..ring.end { west = west.min(told_place(scene, scene.points[i]).0) }
+    COVER[(west / 500.0).to_u64()].clone()
+}
+
+/// How wide a pattern is, and whether its dots go down the tile or up it.
+priv fn dots_order(p: topo.Pattern) -> str {
+    let (down, up) = (true, true)
+    for i in 1..p.items.len() {
+        let (a, b) = (p.items[i - 1].m[5], p.items[i].m[5])
+        down = down && a <= b
+        up = up && a >= b
+    }
+    assert down || up
+    "${fixed(p.width.to_f64(), 4)} ${if down { "in order" } else { "last to first" }}"
+}
+
+/// Where the dots are, in tenths of a micrometre, in no order of their own.
+priv fn dots_places(p: topo.Pattern) -> Vec<(i64, i64)> {
+    let places = [((i.m[4].to_f64() * 1e4).round().to_i64(), (i.m[5].to_f64() * 1e4).round().to_i64()) for i in p.items]
+    places.sort()
+    places.dedup()
+    places
+}
+
+/// The colours of the marks that do not print, each once. Each has to add its ink: knocked out, a mark in no colour is
+/// white paper over all that lies beneath it.
+priv fn told_blanks(scene: topo.Scene) -> Vec<topo.Colour> {
+    let found: Vec<topo.Colour> = []
+    for mark in scene.marks {
+        let colour = match mark.shape {
+            .Fill { colour, .. } => colour
+            .Stroke { colour, .. } => colour
+            _ => continue
+        }
+        if colour.a != 0 { continue }
+        assert mark.blend == .Overprint
+        if !found.contains(colour) { found.push(colour) }
+    }
+    found
+}
+
+test "an unseen mark takes nothing off the print" {
+    provide { std.sys.SystemFs } {
+        let found = told_blanks((told()?).scene)
+        assert found.len() == 5
+        for colour in [UNSEEN, UNSEEN_BLACK, UNSEEN_ORANGE, UNSEEN_HIGHWAY, ICE] { assert found.contains(colour) }
+    }
+}
+
+test "overviews carry nothing unseen" {
+    provide { std.sys.SystemFs } {
+        let (kit, below) = (told_kit(told_sheet()?)?, carto.Scene.new())
+        carto.unpacked_scene((told()?).scene, kit.sizes(), mut below)
+        let (reducer, above) = (carto.Reducer.new(), carto.Scene.new())
+        let ground = carto.tile_ground(topo.TileGrid.of(PACK_ORIGIN, TOLD_TILE, 0), 0, 0)
+        reducer.reduce([below], kit.sizes(), carto.Reduction { tile: ground, pixel: 20.0, reach: 120.0 }, mut above)
+        let wide = (told_through(kit, above, carto.GlyphsUsed.new())?).scene
+        assert told_blanks(wide).is_empty()
+        let colours = [l.colour for l in told_lines(wide) if l.z == 200 || l.z == 330 || l.z == 504 || l.z == 512]
+        assert colours.contains(LAND) && colours.contains(ON_ICE) && colours.contains(BLACK)
+    }
+}
