@@ -56,6 +56,14 @@ pub(super) struct Order {
     pub reserved: u32,
 }
 
+/// A level 0 tile of a Topo50 pack: `watch.Place`.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(super) struct Place {
+    pub x: i32,
+    pub y: i32,
+}
+
 // As `wire_tests.blood` has them.
 const _: () = assert!(size_of::<Device>() == 32 && size_of::<FrameInfo>() == 184 && size_of::<Options>() == 72);
 const _: () = assert!(size_of::<FrameDone>() == 80 && size_of::<Order>() == 32);
@@ -63,6 +71,8 @@ const _: () = assert!(size_of::<FrameDone>() == 80 && size_of::<Order>() == 32);
 pub(super) const DONE: i32 = 1;
 pub(super) const OUT_OF_MEMORY: i32 = 3;
 pub(super) const BAD_BLOCK: i32 = 6;
+pub(super) const BAD_CALL: i32 = 8;
+pub(super) const MISSING: i32 = 9;
 
 pub(super) const ASK_MOVING: u32 = 1;
 pub(super) const ASK_OFFLINE: u32 = 2;
@@ -89,6 +99,12 @@ unsafe extern "C" {
     pub(super) fn topo_sheet_free(sheet: u64);
     pub(super) fn topo_spent_free(spent: u64);
     pub(super) fn topo_compiled_write(parcel: u64) -> i32;
+    pub(super) fn topo_watch_open(head: *const u8, len: usize) -> u64;
+    pub(super) fn topo_watch_close(kit: u64);
+    pub(super) fn topo_watch_begin(kit: u64, level: u32) -> i32;
+    pub(super) fn topo_watch_needs(kit: u64, x: u32, y: u32, out: *mut Place, len: usize) -> u64;
+    pub(super) fn topo_watch_add(kit: u64, x: i32, y: i32, block: *const u8, len: usize) -> i32;
+    pub(super) fn topo_watch_tile(kit: u64, x: u32, y: u32, coded: *mut u8, len: usize, length: *mut u32) -> i32;
     fn blood_cdylib_last_trap() -> i32;
     fn blood_last_trap_msg() -> *const c_char;
 }
@@ -103,6 +119,8 @@ pub(super) fn why(status: i32) -> String {
         5 => "something drawn is gone".into(),
         BAD_BLOCK => "its block does not decode".into(),
         7 => "the file could not be written".into(),
+        BAD_CALL => "there is no such thing".into(),
+        MISSING => "it lacks blocks".into(),
         code => format!("Vulkan refused with {code}"),
     }
 }

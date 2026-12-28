@@ -4,6 +4,7 @@ mod adopt;
 mod compositor;
 mod pipelines;
 mod source;
+pub(crate) mod watch;
 
 use crate::app::App;
 use crate::host::{Device, FrameInfo};
