@@ -82,6 +82,12 @@ test "what is wrong with a file is left to the job that says it" {
         assert longer.at_once(mut scratch) is .None && longer.run(mut std.bytes.Bytes.new()).outcome is .Failed { .. }
         let other = Job { need, work: .Archive { path: "$dir/file", size: 1000 } }
         assert other.at_once(mut scratch) is .None && other.run(mut std.bytes.Bytes.new()).outcome is .Failed { .. }
+        // Opening a pipe that nobody writes to would never end.
+        let make = std.sys.command("mkfifo")
+        make.args = ["$dir/pipe"]
+        let _ = std.sys.Process.run(make)?
+        let pipe = Job { need, work: .Archive { path: "$dir/pipe", size: 1000 } }
+        assert pipe.at_once(mut scratch) is .None
         // A large directory is not for the thread that answers.
         let fd = std.sys.Fs.open("$dir/file", .Read)?
         defer std.sys.Fs.close_quiet(move fd)

@@ -32,7 +32,8 @@ priv const RLIMIT_NOFILE: i32 = 7
 /// The same number on every kind of processor.
 priv const SYS_OPENAT2: i64 = 437
 priv const AT_FDCWD: i64 = -100
-priv const O_RDONLY_CLOEXEC: u64 = 0o2000000
+/// `O_CLOEXEC`, and `O_NONBLOCK` as opening a pipe would wait for its writer.
+priv const OPEN_WITHOUT_WAITING: u64 = 0o2004000
 priv const RESOLVE_CACHED: u64 = 0x20
 
 /// Copies what the page cache holds at `at` into `into` and answers how many bytes that was, without ever waiting
@@ -42,7 +43,7 @@ pub fn read_cached(fd: i32, at: u64, mut into: [u8]) -> u64 needs { Kernel } { r
 /// Open a file for reading if that takes no disk read: the kernel has every step of the path in memory. A kernel or a
 /// sandbox without this call answers none.
 pub fn open_cached(path: str) -> Option<i32> needs { Kernel } {
-    let how = Opening2 { flags: O_RDONLY_CLOEXEC, mode: 0, resolve: RESOLVE_CACHED }
+    let how = Opening2 { flags: OPEN_WITHOUT_WAITING, mode: 0, resolve: RESOLVE_CACHED }
     let fd = Kernel.openat2(SYS_OPENAT2, AT_FDCWD, "$path\0", how, std.mem.size_of<Opening2>()) ?? return .None
     .Some(fd.to_i32())
 }
