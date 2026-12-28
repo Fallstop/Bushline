@@ -45,7 +45,7 @@ The arm64 benchmark APK was 22.25 MB, 45.3% smaller than the 40.70 MB dual-archi
 
 ## Vector Topo
 
-The [renderer log](../toporender/PERFORMANCE.md) covers the changes from `e89c405` through the merge in `5cf4886`. On the OnePlus, [bench-phone.py](../toporender/tools/bench-phone.py) copied 16 MiB of a sparse pack to replay 12 detail and eight overview tiles. The table compares sums of per-tile medians. The 40 full and cropped cell images matched by SHA-256. All of this is the Rust renderer. Phones and the web have since moved to [the one in Blood](../toporender/blood/PERFORMANCE.md).
+The [renderer log](../toporender/PERFORMANCE.md) covers the changes from `e89c405` through the merge in `5cf4886`. On the OnePlus, `toporender/tools/bench-phone.py` of that time copied 16 MiB of a sparse pack to replay 12 detail and eight overview tiles. The table compares sums of per-tile medians. The 40 full and cropped cell images matched by SHA-256. All of this is the Rust renderer. Phones and the web have since moved to [the one in Blood](../toporender/blood/PERFORMANCE.md).
 
 | Phone replay, change from the earlier core | Detail | Overview |
 | --- | ---: | ---: |

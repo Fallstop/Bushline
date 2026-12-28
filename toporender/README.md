@@ -7,6 +7,11 @@ built from the same data. There is a CPU reference renderer and a harness that
 scores it against the LINZ rasters, and a compact tile format with a GPU core
 for phones and browsers. All of it is written in Blood.
 
+Until the end of 2026 it was written in Rust. `9a967bb` is the last commit that
+has those programs, with a desktop viewer that has no successor: explore a pack
+in the app or on the website, or draw a window of it with `topo gpu`. Packs,
+networks and watch maps of either are read by the other.
+
 ## Layout
 
 `blood/` is one Blood workspace. These make maps, and need no GPU but for `topo gpu`:
@@ -38,7 +43,6 @@ And these draw them:
 |---|---|
 | `style/topo50/*.yaml` | The style, merged in file-name order. Sizes are paper mm at 1:50,000. See `style/README.md`. |
 | `tools/` | `build.sh` builds the two programs, and `national-pack.sh`, `network.sh` and `watch.sh` make and publish what they build. |
-| `crates/topo-app` | Interactive viewer in Rust (winit, wgpu) for desktop and, as WebAssembly, the browser, over the Rust renderer in `crates/`. `web/` has its demo page and `android/` a minimal Android host, with a pack bundled as an asset. Not part of Bushline's app or website. |
 | `tools/qml_dump.py` | Summarises LINZ's QGIS styles as text, for reference only. |
 
 ## Data (not in the repo)
@@ -101,13 +105,6 @@ tools/national-pack.sh
 out/bin/topo gpu --sheet BP25 --window 2600,3300,900,700 --pack out/bp25.tpk --out out/gpu
 # Score sample windows across the ten newest sheets and write an HTML report.
 out/bin/topo report --windows 6 --out out/report
-
-# The viewer, with Rust. Explore a pack: drag to pan, wheel or pinch to zoom.
-cargo run --release -p topo-app -- out/bp25.tpk
-# In a browser (WebGPU, falling back to WebGL2): serve web/ with a pack beside it.
-web/build.sh && cp out/bp25.tpk web/map.tpk && python3 -m http.server -d web
-# Android demo APK (arm64 and x86_64), with the pack bundled.
-android/build.sh out/bp25.tpk && adb install -r android/build/outputs/apk/debug/toporender-demo-debug.apk
 ```
 
 `pack --sheets` accepts comma-separated sheet codes and excludes tiles outside
@@ -216,38 +213,18 @@ edge tiles stop dominating); the whole sheet at 21 m per pixel is 4 tiles and
 346,000 line segments (692,000 at full detail), at 42 m per pixel 2 tiles and
 59,000.
 
-These BP25 measurements on an RTX 3090 predate the
-[renderer optimisations](PERFORMANCE.md).
+**Size.** BP25 (864 km2, half of it sea) is 3.45 MB at full detail and
+5.10 MB with overview levels 2 and 3, against 145 MB for the raster. Denser
+sheets are larger: BW17 (alpine) is about 10 MB, and BP24, BP25, BQ24 and
+BQ25 as one pack are 29 MB (8 to 13 kB per km2 of land). Relief is stored
+through a lossless median-edge predictor, which took 7 to 10% off a pack.
 
-| | |
-|---|---|
-| Pack size | BP25 (864 km2, half of it sea): 3.45 MB at full detail and 5.10 MB with overview levels 2 and 3, against 145 MB for the raster. Denser sheets are larger: BW17 (alpine) is about 10 MB, and BP24, BP25, BQ24 and BQ25 as one pack are 29 MB (8 to 13 kB per km2 of land). Relief is stored through a lossless median-edge predictor, which took 7 to 10% off a pack |
-| Tile load | 4 tiles decoded and meshed in 140 to 175 ms, in parallel |
-| Frame | 0.3 to 0.6 ms at 900x700 and about 1.4 ms at 3120x1440, 4 tiles, about 10 draw calls per tile, GPU work complete |
-| GPU against CPU reference | about 1% of pixels differ by more than 32 levels at 300 dpi, almost none by more than 64; the difference is edge anti-aliasing and pattern softness |
+**GPU against the CPU reference.** About 1% of pixels differ by more than 32
+levels at 300 dpi, almost none by more than 64. The difference is edge
+anti-aliasing and pattern softness.
 
-These are desktop numbers. On a phone, with the viewer's benchmark mode (the
-camera flies a 3 km circle while zooming between 2 and 10 m per pixel,
-drawing every frame, vsync off):
-
-| OnePlus 6T (2018, Snapdragon 845 / Adreno 630, 1080x2340, Vulkan) | Frames per second |
-|---|---|
-| Plates at full resolution | 40 to 77 (worst frame while tiles load: 19 to 47 ms, was 100 to 110 before tiles loaded on worker threads) |
-| Plates at 70% while moving (what the viewer does) | 51 to 122 |
-| Plates at 50% | 65 to 162 |
-| Nothing drawn (targets, composition and present only) | about 180 |
-| Held at 15 m per pixel (level 0, 16 tiles; the heaviest band) | 34 to 42 |
-| Held at 30 m per pixel (level 2, 4 tiles) | 43 to 47 |
-| Held at 60 m per pixel (level 3, 2 tiles) | about 157 |
-
-The low end of each range is the zoomed-out part of the loop, where a dozen
-tiles and their line segments are on screen; that is geometry-bound, and is
-what an overview level would remove. A still map costs nothing: the viewer
-only draws on input. Run it with
-`adb shell setprop debug.toporender.bench 1` (and `debug.toporender.scale`
-as a percentage, `debug.toporender.upp` to hold a fixed number of metres per
-pixel, `debug.toporender.skip` as a bit mask of lines, triangles,
-relief, composition to leave out), or `TOPO_BENCH=1` on the desktop.
+How long tiles and frames take on a desktop, on a phone and in browsers is in
+[blood/PERFORMANCE.md](blood/PERFORMANCE.md).
 
 ## What the rasters are
 
@@ -379,7 +356,7 @@ The 62 densest overview tiles (Auckland, Hamilton, the Bay of Plenty:
 buildings and tree dots) failed the reader's symbol-vertex pre-check, which
 charges every path segment as a curve. Built for real, the worst meshes to
 1.04 million vertices, a third of the mesh builder's cap, so the pre-check's
-ceiling was raised; viewers built before that change leave those tiles
+ceiling was raised; programs built before that change leave those tiles
 blank.
 
 **What is left out.** The Chatham Islands. LINZ publishes six Topo50

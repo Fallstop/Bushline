@@ -1,9 +1,9 @@
 # Vector Topo renderer performance
 
 This log covers the core changes merged in `5cf4886`. Additional [Android and browser measurements](../docs/field-performance.md#vector-topo) cover the phone, later viewport culling and connectivity recovery.
-It is about the Rust renderer. Phones and the website now draw with the one in
-Blood, which [has a record of its own](blood/PERFORMANCE.md). The browser module
-measured here is no longer in the tree.
+It is about the Rust renderer, which is no longer in the tree: check out `5cf4886`
+to repeat it. The one in Blood that replaced it [has a record of its
+own](blood/PERFORMANCE.md).
 
 This comparison uses revision `e89c405f3649dc62ab2b5d62190c3a74e81f881c`
 as the baseline and the same two production packs on both builds.
@@ -60,7 +60,7 @@ the profiler.
 Measured on Linux x86-64, Ryzen 9 5900X, RTX 3090 Vulkan (620.70.06),
 Rust 1.98.1, wgpu 30.0.1 and Node 24.13.1. The web build used
 wasm-bindgen 0.2.130 and the app's fat LTO settings without wasm-opt.
-The benchmark fixes 29 keys in [bench-render.py](tools/bench-render.py).
+The benchmark fixes 29 keys in `tools/bench-render.py`.
 It deliberately includes expensive tiles. It does not estimate the
 frequency of different views in the app.
 

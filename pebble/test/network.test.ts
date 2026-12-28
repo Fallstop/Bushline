@@ -18,7 +18,7 @@ const reader = async (_url: string, first: number, last: number) => {
 };
 beforeEach(() => { reads.length = 0; });
 
-test('walks match the Rust router', async () => {
+test('walks match the router of toporender', async () => {
   const network = await Network.open(reader, '/n');
   for (const { name, from, to, followed, km, runs, points } of golden.walks) {
     const walk = await network.routeBetween(from, to);

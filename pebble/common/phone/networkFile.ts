@@ -1,7 +1,7 @@
 import { Reader } from './bytes.ts';
 import type { EN } from './geo.ts';
 
-// The walking network's file, `.tnk` version 1: toporender/crates/topo-net/src/{file,wire,tile}.rs.
+// The walking network's file, `.tnk` version 1: toporender/blood/net/{header,wire,tile}.blood.
 // Positions are on a lattice of `quantum` metres. Tiles are cut from it on a square grid.
 
 /** Bit of an edge's `to` that says the rest is a junction in another tile. */

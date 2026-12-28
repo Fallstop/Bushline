@@ -167,7 +167,7 @@ projected from Web Mercator to NZTM (37 points, and 13 back for the scale there)
 every frame for every cell on screen and for the cells of the ring round it that are drawn ahead (all of
 them at rest): 50 projections a cell, about 1,200 a frame with two dozen cells. A cell's ground does not
 change while its generation lives, so a generation now remembers it, and remembers the ground of the
-cells last wanted while that range of cells stays the same (`topo-layer`).
+cells last wanted while that range of cells stays the same.
 
 | Pan session, alternating builds, two runs each | Before | After |
 | --- | --- | --- |
@@ -269,7 +269,7 @@ costs that changed (garbage, parsing and the driver's compiler).
   same tile and cell budgets either way, so what stays is on the CPU side. It arrives on the way back
   out (101 to 123 MB allocated at zoom 15, 155 to 165 MB on return to zoom 12) and is the same with
   drawing ahead turned off (`noahead`), so it is not the cells drawn ahead. A test build that dropped
-  prepared tiles no longer wanted from `topo-view`'s upload queue held the same 151 MB, so it is not
+  prepared tiles no longer wanted from the view's upload queue held the same 151 MB, so it is not
   those either. It needs a heap profile of the layer.
 - **A still map** draws no frames. Fifteen seconds at rest cost about 0.1 s of CPU, nearly all of it the
   compass.

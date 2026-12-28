@@ -182,7 +182,7 @@ time. Two builds of the router are the same if their `tiles` and `routes` are.
 
 Measured 2026-12-29 on the same workstation, with other work running; the
 instructions are those of the whole program, on the published network. The Rust
-is the version that this one replaced:
+is the version that this one replaced, last in `9a967bb`:
 
 | | Blood | Rust |
 |---|---|---|
