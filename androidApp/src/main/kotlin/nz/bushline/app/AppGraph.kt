@@ -7,18 +7,23 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import nz.bushline.app.doc.DocRepository
 import nz.bushline.app.library.LibraryStore
 import nz.bushline.shared.tracking.SessionState
 import nz.bushline.app.tracking.AndroidTrackingClock
 import nz.bushline.app.tracking.CompassHub
 import nz.bushline.app.tracking.LocationHub
+import nz.bushline.app.tracking.SectionChoice
 import nz.bushline.app.tracking.SessionStore
+import nz.bushline.app.tracking.TrackingService
+import nz.bushline.shared.elevationpolicy.SourceKind
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -110,6 +115,16 @@ class AppGraph(context: Context) {
     val sessions = SessionStore(File(privateRoot, "recordings").apply { mkdirs() }, clock, appScope, serial("bushline-recording"))
     val library = LibraryStore(File(privateRoot, "library"), File(privateRoot, "recordings"), appScope, serial("bushline-library"),
         active = sessions::activeJournal)
+
+    /** The recording on this phone, for a watch to show and to steer. */
+    val watchWalk = nz.bushline.app.watch.PhoneWalk(appScope, sessions, TrackingService.inForeground, nz.bushline.app.watch.WalkRoutes(
+        appScope,
+        nz.bushline.app.watch.WatchStays({ withTimeoutOrNull(2_000) { docChecked.first { it } }; doc.value }, { guide.value },
+            nz.bushline.app.watch.BaseTiles(watch.base.held)::names),
+        { line, section -> profiles.here(line, section?.let { SectionChoice.source(it, library.state.value.routes) } ?: SourceKind.GNSS) },
+        android.os.SystemClock::elapsedRealtime,
+    )) { action, walk -> TrackingService.send(app, action, walk) }
+
     val drafts = nz.bushline.app.shell.DraftStore(File(privateRoot, "route-draft.gz"))
     private val checkpoints = kotlinx.coroutines.channels.Channel<nz.bushline.app.shell.PlanDraft?>(kotlinx.coroutines.channels.Channel.CONFLATED)
 

@@ -11,24 +11,16 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class WatchLinkTest {
     private val ready = Holding(0x12345678, 0x108)
-    /** The four messages both sides are held to. */
-    private val golden = Json.parseToJsonElement(File("../pebble/test/golden/link.json").readText()).jsonArray.associate {
-        val one = it.jsonObject
-        one.getValue("type").jsonPrimitive.content.toInt(16) to one.getValue("hex").jsonPrimitive.content
-    }
+    /** What READY says of that, and that this phone can be asked for its walk (bit 10) and the route it follows (bit 29). */
+    private val saysReady = golden(0xc1).dropLast(8) + "08050020"
 
-    /** A phone with some tiles and the watch at the other end. [take] says what becomes of each message. */
+    /** A phone with some tiles and no walk, and the watch at the other end. [take] says what becomes of each message but PHONE. */
     private class Phone(test: TestScope, override val holding: Flow<Holding>, private val has: Map<TileKey, WatchTile> = emptyMap()) : WatchTiles {
         val sent = mutableListOf<String>()
         val times = mutableListOf<Long>()
@@ -36,7 +28,8 @@ class WatchLinkTest {
         val log = mutableListOf<String>()
         var take: suspend () -> Sent = { Sent.TAKEN }
         private val dispatcher = StandardTestDispatcher(test.testScheduler)
-        val link = WatchLink(test.backgroundScope, this, dispatcher, { if (allowed.lastOrNull() != it) allowed += it }, { test.currentTime }, log::add) { type, body ->
+        val link = WatchLink(test.backgroundScope, this, dispatcher, { if (allowed.lastOrNull() != it) allowed += it }, { test.currentTime }, log::add, FakeWalk()) { type, body ->
+            if (type == 0xca) return@WatchLink Sent.TAKEN
             sent += "%02x ".format(type) + body.toHexString()
             times += test.currentTime
             take()
@@ -51,19 +44,23 @@ class WatchLinkTest {
     private fun keys(vararg x: Int) = x.joinToString("") { "03%02x000000".format(it) }
     private fun row(vararg tiles: WatchTile) = tiles.withIndex().associate { (x, tile) -> TileKey(3, x, 0) to tile }
 
+    @Test fun readyIsAsTheWatchReadsIt() {
+        assertEquals(golden(0xc1), WatchLink.ready(ready).toHexString())
+    }
+
     @Test fun speaksAsTheWatchDoes() = runTest {
         val first = TileKey(0, 2382, 6163)
         val second = TileKey(3, 297, 770)
         val both = Phone(this, MutableStateFlow(ready), mapOf(first to WatchTile.Drawn("aabbcc".hexToByteArray()), second to WatchTile.Sea))
         both.link.opened()
-        both.ask(0x43, golden.getValue(0x43))
+        both.ask(0x43, golden(0x43))
         runCurrent()
-        assertEquals(listOf("c1 ${golden[0xc1]}", "c3 ${golden[0xc3]}"), both.all())
+        assertEquals(listOf("c1 $saysReady", "c3 ${golden(0xc3)}"), both.all())
 
         val one = Phone(this, MutableStateFlow(ready), mapOf(first to WatchTile.Drawn("aabbcc".hexToByteArray())))
-        one.ask(0x43, golden.getValue(0x43))
+        one.ask(0x43, golden(0x43))
         runCurrent()
-        assertEquals(listOf("c1 ${golden[0xc1]}", "c3 004e0913180300aabbcc", "cf ${golden[0xcf]}"), one.all())
+        assertEquals(listOf("c1 $saysReady", "c3 004e0913180300aabbcc", "cf ${golden(0xcf)}"), one.all())
     }
 
     @Test fun saysReadyWhenOpenedAndToHelloAndWhenItsAnswersChange() = runTest {
@@ -71,7 +68,7 @@ class WatchLinkTest {
         val phone = Phone(this, holding)
         phone.link.opened()
         runCurrent()
-        assertEquals(listOf("c1 010000000000000000"), phone.all())
+        assertEquals(listOf("c1 010000000000040020"), phone.all())
         phone.ask(1, "01")
         runCurrent()
         assertEquals(1, phone.all().size)
@@ -81,17 +78,17 @@ class WatchLinkTest {
         assertEquals(emptyList<String>(), phone.all())
         holding.value = ready
         runCurrent()
-        assertEquals(listOf("c1 ${golden[0xc1]}"), phone.all())
+        assertEquals(listOf("c1 $saysReady"), phone.all())
         holding.value = ready.copy(edition = 1)
         runCurrent()
-        assertEquals(listOf("c1 010100000008010000"), phone.all())
+        assertEquals(listOf("c1 010100000008050020"), phone.all())
     }
 
     @Test fun anythingHeardOpensTheLinkForAProcessThatIsNew() = runTest {
         val phone = Phone(this, MutableStateFlow(ready))
         phone.ask(7, "01")
         runCurrent()
-        assertEquals(listOf("c1 ${golden[0xc1]}"), phone.all())
+        assertEquals(listOf("c1 $saysReady"), phone.all())
         phone.link.closed()
         phone.ask(3)
         runCurrent()
@@ -236,7 +233,7 @@ class WatchLinkTest {
         assertEquals(listOf(2L, 4, 8, 16, 32, 64, 128, 256, 256), gaps.take(9))
         assertEquals(setOf(256L), gaps.drop(9).toSet())
         assertEquals(listOf(false), phone.allowed)
-        assertEquals(setOf("c1 ${golden[0xc1]}"), phone.all().toSet())
+        assertEquals(setOf("c1 $saysReady"), phone.all().toSet())
         // Opened anew, it is not left to wait as long as at the end of the last visit.
         phone.link.opened()
         advanceTimeBy(10_000)

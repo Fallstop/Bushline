@@ -29,7 +29,8 @@ import java.util.UUID
 class WatchLinkService : BasePebbleListenerService() {
     /** One call at a time, and not on the main thread, which has the rest of the app to start. */
     override val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
-    private val host by lazy { (application as BushlineApplication).graph.watch }
+    private val graph get() = (application as BushlineApplication).graph
+    private val host by lazy { graph.watch }
     private val sender = lazy { DefaultPebbleSender(this) }
     private val links = HashMap<WatchIdentifier, WatchLink>()
 
@@ -64,7 +65,7 @@ class WatchLinkService : BasePebbleListenerService() {
     }
 
     private fun link(watch: WatchIdentifier) = links.getOrPut(watch) {
-        WatchLink(coroutineScope, host.tiles, host.worker, host::allowed, ::sinceStart, ::say) { type, body -> send(watch, type, body) }
+        WatchLink(coroutineScope, host.tiles, host.worker, host::allowed, ::sinceStart, ::say, graph.watchWalk) { type, body -> send(watch, type, body) }
     }
 
     private suspend fun send(watch: WatchIdentifier, type: Int, body: ByteArray): Sent {

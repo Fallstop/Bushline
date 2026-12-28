@@ -6,8 +6,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** A place a line may pass. [id] is what the watch knows it by, or 0. [flags] are those of a stop. */
-data class WatchSpot(val kind: Int, val id: Long, val name: String, val at: NztmPoint, val flags: Int = 0)
+/** A place a line may pass. [id] is what the watch knows it by, or 0. [flags] are those of a stop. [along]: where the line passes it, if that is known. */
+data class WatchSpot(val kind: Int, val id: Long, val name: String, val at: NztmPoint, val flags: Int = 0, val along: Double? = null)
 
 internal fun apart(a: NztmPoint, b: NztmPoint): Double {
     val dx = b.easting - a.easting
@@ -69,7 +69,7 @@ internal object WatchStops {
         var ending = finish
         var last: Stop? = null
         for (spot in spots) {
-            val stop = Stop(spot, pass(line, spot.at) ?: continue)
+            val stop = Stop(spot, spot.along?.let { Pass(0.0, it) } ?: pass(line, spot.at) ?: continue)
             val away = apart(spot.at, line.last())
             if (!loop && spot.kind != WatchRoute.WAYPOINT && away <= FINISH_M && away < apart(spot.at, line.first())) {
                 // Passed on the way as well, it is still where the walk ends.
