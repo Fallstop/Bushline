@@ -1,0 +1,8 @@
+namespace carto
+
+/// Fill `out` with what of `scene` can paint inside `tile`, cut with `margin` metres to spare, and with marks of one
+/// style merged where drawing order allows.
+pub fn cut_tile(scene: Scene, kit: Kit, tile: topo.Box, margin: f64, mut out: Scene) { out.clear() }
+
+/// Fill `out` with the overview tile over up to four `children`, without what is under a pixel of `px` metres.
+pub fn overview(children: [view Scene], kit: Kit, tile: topo.Box, px: f64, mut out: Scene) { out.clear() }

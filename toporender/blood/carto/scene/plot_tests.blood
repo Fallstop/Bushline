@@ -1,0 +1,90 @@
+namespace carto
+
+// A made-up country and small styles to draw it with.
+
+/// A table under `db.table`. A scene is given all of it, whatever area it asks for.
+priv struct PlotTable { name: str, table: Table }
+
+priv fn plot_table(name: str, columns: [str]) -> PlotTable {
+    let t = PlotTable { name: name.clone(), table: Table.new() }
+    for c in columns { t.table.columns.push(c.clone()) }
+    t
+}
+
+priv fn add_point_row(mut t: PlotTable, x: f64, y: f64, move values: Vec<Value>) {
+    let from = t.table.shapes.points.len()
+    t.table.shapes.points.push(plot_at(x, y))
+    t.table.rows.push(Row { kind: .Points, span: span_of(from, from + 1) })
+    t.table.values.append_move(move values)
+}
+
+/// A row of one line, from x, y, x, y and so on.
+priv fn add_line_row(mut t: PlotTable, xy: [f64], move values: Vec<Value>) {
+    t.table.rows.push(Row { kind: .Lines, span: plot_run(mut t.table.shapes, plot(xy)) })
+    t.table.values.append_move(move values)
+}
+
+/// A row of one polygon of one ring.
+priv fn add_area_row(mut t: PlotTable, xy: [f64], move values: Vec<Value>) {
+    t.table.rows.push(Row { kind: .Polygons, span: plot_polygon(mut t.table.shapes, [plot(xy)]) })
+    t.table.values.append_move(move values)
+}
+
+priv service PlotLog {
+    /// Every table asked for so far, and how far west of nought the question reached.
+    fn asked() -> Vec<(str, f64)>
+}
+
+priv layer PlotSource(tables: view Vec<PlotTable>): Features, Tints, PlotLog {
+    let log: Shared<Mutex<Vec<(str, f64)>>> = Shared.new_mutex([])
+    fn query(db: str, table: str, area: topo.Box, mut out: Table) fails { SourceError } {
+        let name = "$db.$table"
+        log.with_mutex { l => l.push((name.clone(), -area.min_x)) }
+        let at = tables.find_index({ t => t.name == name }) ?? fail SourceError { why: "there is no table `$name`" }
+        plot_copy(tables[at].table, mut out)
+    }
+    fn samples(id: str, area: topo.Box) -> Option<Samples> fails { SourceError } {
+        if id != "shade" { return .None }
+        .Some(Samples { corner: plot_at(area.min_x, area.max_y), pixel: 500.0, width: 2, height: 1, data: [10, 20] })
+    }
+    fn asked() -> Vec<(str, f64)> { log.with_mutex { l => l.clone() } }
+}
+
+priv fn plot_copy(from: Table, mut to: Table) {
+    to.columns = from.columns.clone()
+    to.values = from.values.clone()
+    to.rows = from.rows.clone()
+    to.shapes.clear()
+    add_points(mut to.shapes.points, from.shapes.points)
+    to.shapes.runs = from.shapes.runs.clone()
+    to.shapes.polygons = from.shapes.polygons.clone()
+}
+
+priv fn plot_named(name: str, value: str) -> Named<str> { Named { name: name.clone(), value: value.clone() } }
+
+/// A sheet at 1:1000, where a mm is a metre, with black, red and white.
+priv fn plot_sheet(move layers: Vec<LayerDef>) -> StyleSheet {
+    StyleSheet {
+        scale: 1000.0, databases: [], inks: [plot_named("black", "black"), plot_named("red", "red")]
+        palette: [plot_named("black", "#000000"), plot_named("red", "#ff0000"), plot_named("white", "#ffffff")], fonts: [], symbols: [], patterns: [], rasters: [], layers
+    }
+}
+
+/// A black line of no great width, at `z`.
+priv fn plot_stroke(z: i32) -> DrawDef { DrawDef { z, what: .Line(LineDef { color: "black", width: 0.1 }) } }
+
+priv fn plot_markers(z: i32, move markers: MarkersDef) -> DrawDef { DrawDef { z, what: .Markers(markers) } }
+
+/// A layer with one rule for all its rows.
+priv fn plot_layer(id: str, source: str, move draw: Vec<DrawDef>) -> LayerDef {
+    LayerDef { id: id.clone(), source: source.clone(), rules: [RuleDef { draw }] }
+}
+
+/// The lines of a stroke mark.
+priv fn stroke_lines(s: Scene, mark: u64) -> Vec<Vec<topo.Ground>> {
+    let out: Vec<Vec<topo.Ground>> = []
+    if s.marks[mark].shape is .Stroke { lines, .. } { for i in lines.start..lines.end { out.push(s.shapes.run(i).to_vec()) } }
+    out
+}
+
+priv const PLOT_AREA: topo.Box = topo.Box { min_x: 0.0, min_y: 0.0, max_x: 1000.0, max_y: 1000.0 }

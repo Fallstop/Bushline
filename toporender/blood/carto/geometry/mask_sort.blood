@@ -1,0 +1,85 @@
+namespace carto
+
+/// A side and the rows it runs through, counted from the first that is kept.
+@derive(Copy)
+priv struct SortedSide { a: topo.Ground, b: topo.Ground, low: u32, high: u32 }
+
+/// Scratch for `mask_sort`: the sides to keep, and how many are in each row.
+priv struct MaskSorter { kept: Vec<SortedSide>, counts: Vec<u32> }
+
+priv fn mask_sorter_new() -> MaskSorter { MaskSorter { kept: [], counts: [] } }
+
+/// Sort the sides of shape `k` into rows, if they are not yet, for points and lines in `area`; with `None`, for any.
+/// `table` holds the polygons that are not `made`.
+priv fn masks_sort(mut m: Masks, mut sorter: MaskSorter, table: Shapes, k: u64, area: Option<topo.Box>) {
+    let mask = m.shapes[k]
+    if mask.sorted == .Whole || mask.sorted == .Within && area.is_some() { return }
+    let shapes: view Shapes = if mask.made { m.made } else { table }
+    let rows = mask_rows(mask)
+    let (from, to, view) = match area {
+        .None => (0u32, rows - 1, NO_VIEW)
+        .Some(a) => {
+            // Rounding puts the end of a line that was cut to the area a hair outside it.
+            let near = box_grown(a, MASK_SPARE)
+            // A side to the east stays, for points count the sides east of them.
+            (mask_row(mask, near.min_y).to_u32(), mask_row(mask, near.max_y).to_u32(), topo.Box { max_x: std.f64.INFINITY, ..near })
+        }
+    }
+    sorter.kept.clear()
+    sorter.counts.clear()
+    for _ in from..=to { sorter.counts.push(0) }
+    for i in shapes.polygons[mask.polygon].start..shapes.polygons[mask.polygon].end {
+        let ring = shapes.run(i)
+        if ring.is_empty() { continue }
+        let at = first_near(ring, 0, view)
+        while at + 1 < ring.len() {
+            sorter_add(mut sorter, mask, from, to, ring[at], ring[at + 1])
+            at = first_near(ring, at + 1, view)
+        }
+        sorter_add(mut sorter, mask, from, to, ring[ring.len() - 1], ring[0])
+    }
+    mask.sorted = if area.is_some() { .Within } else { .Whole }
+    mask.from = from
+    mask.rows = m.rows.len().to_u32()
+    m.shapes[k] = mask
+    sorter_lay(mut sorter, mut m.rows, mut m.sides)
+}
+
+priv const NO_VIEW: topo.Box = topo.Box {
+    min_x: std.f64.NEG_INFINITY, min_y: std.f64.NEG_INFINITY, max_x: std.f64.INFINITY, max_y: std.f64.INFINITY
+}
+
+@inline priv fn sorter_add(mut s: MaskSorter, mask: Mask, from: u32, to: u32, a: topo.Ground, b: topo.Ground) {
+    if a == b { return }
+    let (low, high) = (mask_row(mask, a.y.min(b.y)).to_u32(), mask_row(mask, a.y.max(b.y)).to_u32())
+    if high < from || low > to { return }
+    let side = SortedSide { a, b, low: std.num.max(low, from) - from, high: std.num.min(high, to) - from }
+    for row in side.low..=side.high { s.counts[row] += 1 }
+    s.kept.push(side)
+}
+
+/// Write the kept sides row by row, four to a lane block.
+priv fn sorter_lay(mut s: MaskSorter, mut rows: Vec<topo.Span>, mut sides: Vec<SideLanes>) {
+    let first = rows.len()
+    let end = sides.len()
+    for count in s.counts {
+        let start = end
+        end += ((count + 3) / 4).to_u64()
+        rows.push(span_of(start, end))
+    }
+    sides.reserve(end - sides.len())
+    while sides.len() < end { sides.push(no_sides()) }
+    for row in 0..s.counts.len() { s.counts[row] = 0 }
+    for side in s.kept {
+        for row in side.low..=side.high {
+            let n = s.counts[row]
+            s.counts[row] = n + 1
+            let at = (rows[first + row.to_u64()].start + n / 4).to_u64()
+            let lane = (n % 4).to_u64()
+            sides[at].ax[lane] = side.a.x
+            sides[at].ay[lane] = side.a.y
+            sides[at].bx[lane] = side.b.x
+            sides[at].by[lane] = side.b.y
+        }
+    }
+}

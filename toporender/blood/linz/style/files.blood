@@ -1,0 +1,55 @@
+namespace linz
+
+/// The style in `folder`: every `.yaml` file, in the order of their names.
+pub fn read_style(folder: str) -> carto.StyleSheet needs { std.sys.Fs } fails { carto.StyleError } {
+    let names = file_names(folder, { n => n.ends_with(".yaml") }) catch { e => fail style_unread(e) }
+    if names.is_empty() { fail carto.StyleError { why: "$folder: no style files" } }
+    read_style_files(["$folder/$name" for name in names])?
+}
+
+/// The watch's style for the level of `metres` to a pixel, from the folder of its styles.
+pub fn read_watch_style(folder: str, metres: u32) -> carto.StyleSheet needs { std.sys.Fs } fails { carto.StyleError } {
+    let paths = ["$folder/common.yaml"].to_vec()
+    // What only the nearer levels draw.
+    if metres <= 64 { paths.push("$folder/close.yaml") }
+    paths.push("$folder/${metres}m.yaml")
+    read_style_files(paths)?
+}
+
+/// The style that some files make together, in the order given.
+pub fn read_style_files(paths: [str]) -> carto.StyleSheet needs { std.sys.Fs } fails { carto.StyleError } {
+    let files: Vec<carto.StyleFile> = []
+    for p in paths { files.push(carto.StyleFile { name: p.clone(), text: text_of(p)? }) }
+    carto.StyleSheet.read(files)?
+}
+
+/// Make a style ready to draw with, from the drawings and fonts that it names.
+pub fn read_kit(
+    sheet: carto.StyleSheet, folders: Folders
+) -> carto.Kit needs { std.sys.Fs } fails { carto.StyleError } {
+    let drawings: Vec<carto.Named<str>> = []
+    for symbol in sheet.symbols {
+        let .Some(name) = symbol.value.svg else { continue }
+        if drawings.any({ d => d.name == name }) { continue }
+        let value = text_of("${folders.symbols}/$name") catch {
+            e => fail carto.StyleError { why: "symbol `${symbol.name}`: ${e.why}" }
+        }
+        drawings.push(carto.Named { name: name.clone(), value })
+    }
+    let fonts: Vec<carto.Named<Vec<u8>>> = []
+    for font in sheet.fonts {
+        if fonts.any({ f => f.name == font.value }) { continue }
+        let value = std.sys.Fs.read("${folders.fonts}/${font.value}") catch {
+            e => fail carto.StyleError { why: "font `${font.name}`: ${style_unread(e).why}" }
+        }
+        fonts.push(carto.Named { name: font.value.clone(), value })
+    }
+    carto.Kit.of(sheet, drawings, move fonts)?
+}
+
+priv fn text_of(path: str) -> str needs { std.sys.Fs } fails { carto.StyleError } {
+    let bytes = std.sys.Fs.read(path) catch { e => fail style_unread(e) }
+    bytes.to_str() ?? fail carto.StyleError { why: "$path: not UTF-8 text" }
+}
+
+priv fn style_unread(e: std.sys.IoError) -> carto.StyleError { carto.StyleError { why: "$e" } }

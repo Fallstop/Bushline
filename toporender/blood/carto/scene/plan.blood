@@ -1,0 +1,128 @@
+namespace carto
+
+/// A style worked out as far as it goes without features: names looked up, expressions compiled, and lists flat.
+priv struct Plan {
+    exprs: Exprs
+    layers: Vec<LayerPlan>
+    rules: Vec<RulePlan>
+    draws: Vec<DrawPlan>
+    markers: Vec<MarkersPlan>
+    labels: Vec<LabelPlan>
+    masks: Vec<MaskPlan>
+    /// What `LayerPlan.cut` and `within` are spans of: indices of `masks`.
+    mask_lists: Vec<u32>
+    joins: Vec<JoinPlan>
+    readings: Vec<Reading>
+    rasters: Vec<RasterPlan>
+    dashes: Vec<f64>
+    /// The strokes of the symbols that are bent.
+    bends: Vec<BendPlan>
+    strokes: SymbolStrokes
+    /// For each class of the kit, the place of its z among all there are.
+    ranks: Vec<u32>
+    /// How many z there are.
+    levels: u64
+}
+
+/// A table that is read once for a scene, however many layers, masks and joins ask for it. `reach` is how many mm
+/// beyond the scene's usual margin.
+priv struct Reading { db: str, table: str, reach: f64 }
+
+priv struct LayerPlan {
+    id: str
+    reading: u32
+    scope: topo.Span
+    filter: u32
+    all: bool
+    cut: topo.Span
+    within: topo.Span
+    /// Whether only what is `within` is drawn, even if that is nothing.
+    keeps: bool
+    joins: topo.Span
+    /// The columns the joins add.
+    joined: Vec<str>
+    snap: Option<SnapPlan>
+    /// Metres that lines are lengthened to, 0 for none.
+    least: f64
+    rules: topo.Span
+}
+
+@derive(Copy)
+priv struct SnapPlan { reading: u32, scope: topo.Span, filter: u32, radius: f64, length: u32 }
+
+/// `columns` are looked for in the table that is joined; `radius` is in metres.
+priv struct JoinPlan { reading: u32, source: str, scope: topo.Span, filter: u32, radius: f64, columns: Vec<str> }
+
+@derive(Copy)
+priv struct MaskPlan { reading: u32, scope: topo.Span, filter: u32, buffer: Option<f64>, least: f64, rect: Option<BoxPlan> }
+
+@derive(Copy, Eq)
+priv struct BoxPlan { width: u32, height: f64, angle: u32 }
+
+@derive(Copy)
+priv struct RulePlan {
+    when: u32
+    draws: topo.Span
+    /// Whether it only strokes and fills, so that its lines may be cut to the area first. Markers and text are placed from
+    /// a line's ends, which must not move.
+    plain: bool
+    dashed: bool
+}
+
+@derive(Copy)
+priv struct DrawPlan { class: u32, z: i32, blend: topo.Blend, what: DrawWhat }
+
+@derive(Copy)
+priv enum DrawWhat {
+    /// `offset` is in metres.
+    Line { pen: Pen, dashes: topo.Span, offset: f64 }
+    Fill(topo.Colour)
+    Hatch(u32)
+    Marker { symbol: u32, scale: f64, angle: u32, offset: Spot }
+    /// Along lines: `Plan.markers` at this index.
+    Markers(u32)
+    /// `Plan.labels` at this index.
+    Label(u32)
+}
+
+/// `MarkersDef` with its symbol found, and for one that bends its strokes: a span of `Plan.bends`.
+priv struct MarkersPlan {
+    symbol: u32
+    placement: Placement
+    interval: f64
+    start: Option<f64>
+    rotate: bool
+    offset: f64
+    scale: f64
+    smooth: f64
+    inward: Option<f64>
+    narrow: Option<f64>
+    bent: Option<topo.Span>
+}
+
+/// A stroked part of a symbol that is bent along lines. `strokes` is a span of `SymbolStrokes.runs`.
+@derive(Copy)
+priv struct BendPlan { pen: Pen, blend: topo.Blend, strokes: topo.Span }
+
+/// Symbol strokes with their curves as chords, mm.
+priv struct SymbolStrokes { points: Vec<Spot>, runs: Vec<topo.Span> }
+
+/// `TextDef` compiled.
+priv struct LabelPlan {
+    text: u32
+    font: u32
+    size: u32
+    fit: u32
+    align: u32
+    chars: u32
+    angle: u32
+    colour: topo.Colour
+    layout: TextLayout
+    tracking: f64
+    rise: f64
+    scale: f64
+    halo: f64
+    offset: Spot
+}
+
+priv struct RasterPlan { id: str, z: i32, class: u32, blend: topo.Blend, plate: u8 }

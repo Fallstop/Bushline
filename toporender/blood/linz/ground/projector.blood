@@ -1,0 +1,132 @@
+namespace linz
+
+// `to_nztm` for many points at a tenth of its cost. NZTM is a smooth function of one complex number: isometric
+// latitude and longitude, i times. So a few terms of its Taylor series serve each patch of a quarter of a degree.
+
+/// Patches for each degree.
+priv const PATCH_DEGREE: f64 = 4.0
+/// Highest power of the series kept. The next one is under a tenth of a nanometre in every patch.
+priv const PATCH_ORDER: u64 = 6
+/// Places round a patch's centre from which its series is made.
+priv const PATCH_SAMPLES: u64 = 16
+
+priv struct Patch {
+    /// Degrees, of the centre. The longitude is as given, west ones negative.
+    lng: f64
+    lat: f64
+    /// Isometric latitude by powers of the radians from `lat`, without the power 0.
+    rise: [f64; 7]
+    /// NZTM by powers of (isometric latitude) + i (longitude), radians from the centre: metres north, and east.
+    north: [f64; 7]
+    east: [f64; 7]
+}
+
+/// Longitude and latitude to NZTM, fast. Nothing uses it yet: its results lie within 10 nm of `to_nztm`'s but are not
+/// the same, and now and then a point falls to the other side of a pack's grid, so taking it up changes maps.
+pub struct Projector {
+    priv patches: Map<i64, Patch>
+    priv last: Option<i64>
+    priv patch: Patch
+}
+
+pub fn Projector.new() -> Projector { Projector { patches: Map.new(), last: .None, patch: PATCH_BLANK } }
+
+priv const PATCH_BLANK: Patch = Patch { lng: 0.0, lat: 0.0, rise: [0.0; 7], north: [0.0; 7], east: [0.0; 7] }
+
+@inline(always) priv fn patch_key(lng: f64, lat: f64) -> i64 {
+    (lat * PATCH_DEGREE).floor().to_i64() * 4096 + (lng * PATCH_DEGREE).floor().to_i64()
+}
+
+@inline pub fn Projector.to_nztm(mut p: Projector, at: topo.LngLat) -> topo.Ground needs { Libm } {
+    let key = patch_key(at.lng, at.lat)
+    if p.last is .Some(last) && last == key { return patch_project(p.patch, at) }
+    projector_turn(mut p, key, at)
+    patch_project(p.patch, at)
+}
+
+@inline(never) priv fn projector_turn(mut p: Projector, key: i64, at: topo.LngLat) needs { Libm } {
+    p.last = .Some(key)
+    p.patch = match p.patches.get_cloned(key) {
+        .Some(known) => known
+        .None => {
+            let made = patch_new(at)
+            p.patches.insert(key, made.clone())
+            made
+        }
+    }
+}
+
+@inline(always) priv fn patch_project(p: Patch, at: topo.LngLat) -> topo.Ground {
+    let up = (at.lat - p.lat) * (std.f64.PI / 180.0)
+    let im = (at.lng - p.lng) * (std.f64.PI / 180.0)
+    let re = p.rise[PATCH_ORDER]
+    for k in 1..PATCH_ORDER { re = re * up + p.rise[PATCH_ORDER - k] }
+    re *= up
+    let (north, east) = (p.north[PATCH_ORDER], p.east[PATCH_ORDER])
+    for k in 1..=PATCH_ORDER {
+        let (a, b) = (north, east)
+        north = a * re - b * im + p.north[PATCH_ORDER - k]
+        east = a * im + b * re + p.east[PATCH_ORDER - k]
+    }
+    topo.Ground { x: east, y: north }
+}
+
+/// The patch round a place.
+priv fn patch_new(place: topo.LngLat) -> Patch needs { Libm } {
+    let lng = ((place.lng * PATCH_DEGREE).floor() + 0.5) / PATCH_DEGREE
+    let lat = ((place.lat * PATCH_DEGREE).floor() + 0.5) / PATCH_DEGREE
+    let phi = lat * (std.f64.PI / 180.0)
+    let psi = nztm_isometric(phi)
+    let lam = nztm_longitude(lng)
+    // Cauchy's integral over a circle that holds the patch gives each coefficient without subtracting like numbers.
+    let r = 0.004
+    let north: [f64; 7] = [0.0; 7]
+    let east: [f64; 7] = [0.0; 7]
+    for j in 0..PATCH_SAMPLES {
+        let turn = 2.0 * std.f64.PI * j.to_f64() / PATCH_SAMPLES.to_f64()
+        let at = nztm_of(psi + r * turn.cos(), lam + r * turn.sin())
+        let scale = 1.0 / PATCH_SAMPLES.to_f64()
+        for k in 0..=PATCH_ORDER {
+            let (sin, cos) = (turn * k.to_f64()).sin_cos()
+            north[k] += (at.y * cos + at.x * sin) * scale
+            east[k] += (at.x * cos - at.y * sin) * scale
+            scale /= r
+        }
+    }
+    Patch { lng, lat, rise: patch_rise(phi), north, east }
+}
+
+/// Isometric latitude has the slope (1 - e²) / ((1 - e² sin² phi) cos phi), whose own series is found by dividing.
+priv fn patch_rise(phi: f64) -> [f64; 7] {
+    let (sin, cos) = phi.sin_cos()
+    let e2 = nztm_e() * nztm_e()
+    // sin and cos of phi + u by powers of u.
+    let s: [f64; 7] = [0.0; 7]
+    let c: [f64; 7] = [0.0; 7]
+    s[0] = sin
+    c[0] = cos
+    for k in 1..7 {
+        s[k] = c[k - 1] / k.to_f64()
+        c[k] = -s[k - 1] / k.to_f64()
+    }
+    let below = patch_times(s, s)
+    for k in 0..7 { below[k] = -e2 * below[k] }
+    below[0] += 1.0
+    below = patch_times(below, c)
+    let slope: [f64; 7] = [0.0; 7]
+    for k in 0..7 {
+        let sum = if k == 0 { 1.0 - e2 } else { 0.0 }
+        for i in 0..k { sum -= slope[i] * below[k - i] }
+        slope[k] = sum / below[0]
+    }
+    let rise: [f64; 7] = [0.0; 7]
+    for k in 1..7 { rise[k] = slope[k - 1] / k.to_f64() }
+    rise
+}
+
+/// The product of two series, to the same power.
+priv fn patch_times(a: [f64; 7], b: [f64; 7]) -> [f64; 7] {
+    let out: [f64; 7] = [0.0; 7]
+    for i in 0..7 { for j in 0..7 - i { out[i + j] += a[i] * b[j] } }
+    out
+}

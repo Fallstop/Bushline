@@ -1,0 +1,30 @@
+namespace linz
+
+test "places are where PROJ puts them" {
+    // PROJ 9, EPSG:4167 to EPSG:2193.
+    let known: Vec<(f64, f64, f64, f64)> = [
+        (173.0, -41.0, 1600000.0, 5461242.9382)
+        (166.5, -46.0, 1096728.1030, 4885373.7638)
+        (178.5, -37.5, 2086339.9072, 5835423.6595)
+        (174.7762, -41.2865, 1748735.5531, 5427916.4789)
+        (-176.4, -44.3, 2445653.2199, 5039853.1595)
+    ]
+    provide { Libm } {
+        for (lng, lat, east, north) in known {
+            let p = to_nztm(topo.LngLat { lng, lat })
+            assert (p.x - east).abs() < 0.002 && (p.y - north).abs() < 0.002
+            let back = from_nztm(p)
+            assert (back.lng - lng).abs() < 1e-7 && (back.lat - lat).abs() < 1e-7
+        }
+    }
+}
+
+test "what is built and what is shown are in one place" {
+    provide { Libm } {
+        for i in 0..60 {
+            let at = topo.LngLat { lng: 166.0 + 0.2 * i.to_f64(), lat: -47.5 + 0.21 * i.to_f64() }
+            let (a, b) = (to_nztm(at), at.to_ground())
+            assert (a.x - b.x).abs() < 1e-6 && (a.y - b.y).abs() < 1e-6
+        }
+    }
+}

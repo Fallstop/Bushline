@@ -1,0 +1,142 @@
+namespace carto
+
+/// A table as it was read for a scene, with the boxes round its runs.
+priv struct Held { table: Table, ready: bool, reaches: Reaches }
+
+/// What a scene has read, and what is made of it for the layer at hand. Emptied and refilled, it keeps its storage.
+priv struct Tables {
+    /// Everything that can reach the scene's box, but for what a layer's own `reach` adds.
+    area: topo.Box
+    metres_per_mm: f64
+    /// By the index of its reading.
+    held: Vec<Held>
+    /// Where each column that an expression names is in its table.
+    slots: Vec<u32>
+    joins: JoinTable
+    hits: Vec<Hit>
+    /// The shapes of the hits of a layer that snaps or lengthens.
+    made: Held
+}
+
+/// A row that a rule draws, and its shape: in its table, or in `Tables.made`.
+@derive(Copy)
+priv struct Hit { row: u32, rule: u32, shape: Row }
+
+priv fn tables_new() -> Tables {
+    Tables { area: BOX_NONE, metres_per_mm: 1.0, held: [], slots: [], joins: join_table_new(), hits: [], made: held_new() }
+}
+
+priv fn held_new() -> Held { Held { table: Table.new(), ready: false, reaches: reaches_new() } }
+
+priv fn tables_start(mut t: Tables, kit: Kit, area: topo.Box) {
+    t.metres_per_mm = kit.metres_per_mm
+    // Symbols and wide strokes just outside the scene still paint into it.
+    t.area = box_grown(area, 8.0 * kit.metres_per_mm)
+    while t.held.len() < kit.plan.readings.len() { t.held.push(held_new()) }
+    for h in mut t.held { h.ready = false }
+    while t.slots.len() < kit.plan.exprs.names.len() { t.slots.push(0) }
+}
+
+/// Read a table unless the scene has.
+priv fn tables_read(mut t: Tables, kit: Kit, at: u32) needs { Features } fails { SourceError } {
+    if t.held[at].ready { return }
+    let r: view Reading = kit.plan.readings[at]
+    Features.query(r.db, r.table, box_grown(t.area, r.reach * t.metres_per_mm), mut t.held[at].table)?
+    held_forget(mut t.held[at])
+    t.held[at].ready = true
+}
+
+/// The boxes of a table that has just been filled are not known.
+@inline priv fn held_forget(mut h: Held) { reaches_start(mut h.reaches, h.table.shapes.runs.len()) }
+
+/// The runs of a row, which for points is none.
+priv fn row_runs(shapes: Shapes, row: Row) -> topo.Span {
+    match row.kind {
+        .Points => topo.Span { start: 0, end: 0 }
+        .Lines => row.span
+        .Polygons => {
+            if row.span.is_empty() { return topo.Span { start: 0, end: 0 } }
+            topo.Span { start: shapes.polygons[row.span.start].start, end: shapes.polygons[row.span.end - 1].end }
+        }
+    }
+}
+
+@inline priv fn held_measure(mut h: Held, row: Row) { reaches_measure(mut h.reaches, h.table.shapes, row_runs(h.table.shapes, row)) }
+
+priv fn boxes_union(boxes: [topo.Box], runs: topo.Span) -> topo.Box {
+    let box = BOX_NONE
+    for b in boxes[runs.start.to_u64()..runs.end.to_u64()] { box = box_union(box, b) }
+    box
+}
+
+/// Read a layer's table, join to it, and find which rules draw which rows and with what shapes.
+priv fn tables_layer(mut t: Tables, kit: Kit, layer: LayerPlan) needs { Features } fails { SourceError, StyleError } {
+    t.hits.clear()
+    tables_read(mut t, kit, layer.reading)?
+    tables_join(mut t, kit, layer)?
+    find_columns(kit.plan.exprs, layer.scope, t.held[layer.reading].table.columns, layer.joined, mut t.slots)?
+    tables_hits(mut t, kit, layer)
+    if t.hits.is_empty() { return }
+    if layer.snap is .Some(_) || layer.least > 0.0 { return tables_make(mut t, kit, layer)? }
+    for hit in t.hits { held_measure(mut t.held[layer.reading], hit.shape) }
+}
+
+priv fn tables_hits(mut t: Tables, kit: Kit, layer: LayerPlan) {
+    let table: view Table = t.held[layer.reading].table
+    for i in 0..table.rows.len() {
+        let q = Asked { exprs: kit.plan.exprs, slots: t.slots, cells: table.row_values(i), joined: joined_values(t.joins, i) }
+        if !says_yes(q, layer.filter) { continue }
+        for rule in layer.rules.start..layer.rules.end {
+            let r = kit.plan.rules[rule]
+            if !says_yes(q, r.when) { continue }
+            if !r.draws.is_empty() { t.hits.push(Hit { row: i.to_u32(), rule, shape: table.rows[i] }) }
+            if !layer.all { break }
+        }
+    }
+}
+
+/// Lay the layer's points along lines and lengthen its short lines, into `made`.
+priv fn tables_make(mut t: Tables, kit: Kit, layer: LayerPlan) needs { Features } fails { SourceError, StyleError } {
+    if layer.snap is .Some(s) {
+        tables_read(mut t, kit, s.reading)?
+        find_columns(kit.plan.exprs, s.scope, t.held[s.reading].table.columns, [], mut t.slots)?
+        for i in 0..t.held[s.reading].table.rows.len() { held_measure(mut t.held[s.reading], t.held[s.reading].table.rows[i]) }
+    }
+    t.made.table.shapes.clear()
+    let table: view Table = t.held[layer.reading].table
+    let last: Option<Hit> = .None
+    for i in 0..t.hits.len() {
+        let hit = t.hits[i]
+        if last is .Some(h) && h.row == hit.row {
+            t.hits[i].shape = h.shape
+            continue
+        }
+        let snapped: Option<Row> = .None
+        if layer.snap is .Some(s) && hit.shape.kind == .Points && hit.shape.span.len() == 1 {
+            let q = Asked {
+                exprs: kit.plan.exprs, slots: t.slots, cells: table.row_values(hit.row.to_u64()), joined: joined_values(t.joins, hit.row.to_u64())
+            }
+            let rivers = Snapping { held: t.held[s.reading], plan: s, metres_per_mm: t.metres_per_mm }
+            snapped = snap_point(rivers, q, table.shapes.points[hit.shape.span.start], mut t.made.table.shapes)
+        }
+        let shape = snapped ?? add_row(table.shapes, hit.shape, mut t.made.table.shapes)
+        if shape.kind == .Lines && layer.least > 0.0 { lengthen_runs(mut t.made.table.shapes, shape.span, layer.least) }
+        t.hits[i].shape = shape
+        last = .Some(t.hits[i])
+    }
+    held_forget(mut t.made)
+    for hit in t.hits { held_measure(mut t.made, hit.shape) }
+}
+
+/// Copy a row's shape to the end of `out`.
+priv fn add_row(shapes: Shapes, row: Row, mut out: Shapes) -> Row {
+    match row.kind {
+        .Points => {
+            let from = out.points.len()
+            add_points(mut out.points, shapes.points.view_of()[row.span.start.to_u64()..row.span.end.to_u64()])
+            Row { kind: .Points, span: span_of(from, out.points.len()) }
+        }
+        .Lines => Row { kind: .Lines, span: add_runs(shapes, row.span, mut out) }
+        .Polygons => Row { kind: .Polygons, span: add_polygons(shapes, row.span, mut out) }
+    }
+}

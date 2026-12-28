@@ -1,0 +1,70 @@
+namespace carto
+
+priv fn style_trouble(sheet: StyleSheet) -> str { match try Kit.of(sheet, [], []) { .Ok(_) => "", .Err(StyleError { why }) => why } }
+
+/// What is wrong with a layer of one rule that draws once.
+priv fn draw_trouble(move what: DrawKind) -> str { style_trouble(plot_sheet([plot_layer("huts", "db.huts", [DrawDef { z: 1, what: move what }])])) }
+
+test "a fault in a style is found when it is read and says where it is" {
+    let blue = draw_trouble(.Line(LineDef { color: "blue", width: 0.1 }))
+    assert blue.contains("huts") && blue.contains("unknown colour `blue`")
+    assert draw_trouble(.Fill(FillDef { color: .Some("#12345") })).contains("unknown colour `#12345`")
+    assert draw_trouble(.Fill(FillDef { pattern: .Some("dots") })).contains("`dots`")
+    assert draw_trouble(.Marker(MarkerDef { symbol: "hut" })).contains("unknown symbol `hut`")
+    assert draw_trouble(.Text(TextDef { text: "name", font: "'bold", size: "8", color: "black" })).contains("unterminated")
+    let layer = plot_layer("huts", "db.huts", [plot_stroke(1)])
+    layer.filter = .Some("beds >")
+    let why = style_trouble(plot_sheet([layer]))
+    assert why.contains("huts") && why.contains("beds >")
+    let sheet = plot_sheet([])
+    sheet.symbols = [Named { name: "hut", value: SymbolDef { svg: .Some("hut.svg") } }]
+    assert style_trouble(sheet) == "symbol `hut`: no drawing `hut.svg`"
+}
+
+test "colours are names of the palette or hex" {
+    let sheet = plot_sheet([])
+    assert sheet.colour("red")? == topo.Colour { r: 255, g: 0, b: 0, a: 255 }
+    assert sheet.colour("#0a0B0c80")? == topo.Colour { r: 10, g: 11, b: 12, a: 128 }
+    for name in ["Red", "0a0b0c", "#0a0b0g", ""] { assert (try sheet.colour(name)).ok() is .None }
+}
+
+test "black is printed over what lies beneath and other colours knock it out" {
+    assert blend_of(.KnockOut, true) == .Overprint && blend_of(.KnockOut, false) == .KnockOut
+    assert blend_of(.Overprint, false) == .Overprint
+    // A symbol is black if all its parts are, filled and stroked.
+    let sheet = plot_sheet([plot_layer("huts", "db.huts", [plot_stroke(1)])])
+    for name in ["black", "red"] { sheet.layers[0].rules[0].draw.push(DrawDef { z: 1, what: .Fill(FillDef { color: .Some(name.clone()) }) }) }
+    for (name, fill, stroke) in [("dot", "black", "black"), ("bird", "black", "red"), ("egg", "red", "black")] {
+        let part = PartDef { shape: .Circle { cx: 0.0, cy: 0.0, r: 1.0 }, fill: .Some(fill.clone()), stroke: .Some(stroke.clone()) }
+        sheet.symbols.push(Named { name: name.clone(), value: SymbolDef { parts: [part] } })
+        sheet.layers[0].rules[0].draw.push(DrawDef { z: 1, what: .Marker(MarkerDef { symbol: name.clone() }) })
+    }
+    let blends: Vec<topo.Blend> = []
+    for d in Kit.of(sheet, [], [])?.plan.draws { blends.push(d.blend) }
+    assert blends == [.Overprint, .Overprint, .KnockOut, .Overprint, .KnockOut, .KnockOut]
+}
+
+test "layers that cut by the same shapes share them" {
+    let (a, b, c) = (plot_layer("a", "db.a", [plot_stroke(1)]), plot_layer("b", "db.b", [plot_stroke(1)]), plot_layer("c", "db.c", [plot_stroke(1)]))
+    a.cut = [MaskDef { source: "db.lakes" }, MaskDef { source: "db.roads", buffer: .Some(0.5) }]
+    b.cut = [MaskDef { source: "db.lakes" }]
+    c.within = [MaskDef { source: "db.lakes", filter: .Some("type = 'lagoon'") }, MaskDef { source: "db.roads", buffer: .Some(0.6) }]
+    let plan: view Plan = Kit.of(plot_sheet([a, b, c]), [], [])?.plan
+    assert plan.masks.len() == 4 && plan.mask_lists == [0, 1, 0, 2, 3]
+    // Each table is read once, whatever asks for it.
+    assert plan.readings.len() == 5
+}
+
+test "symbols and patterns are laid out in mm" {
+    let sheet = plot_sheet([])
+    let ring = PartDef { shape: .Circle { cx: 1.0, cy: 0.0, r: 2.0 }, stroke: .Some("red"), width: .Some(0.5) }
+    let square = PartDef { shape: .Rect { x: -1.0, y: -1.0, w: 2.0, h: 2.0 }, fill: .Some("black") }
+    sheet.symbols = [Named { name: "ring", value: SymbolDef { parts: [ring] } }, Named { name: "square", value: SymbolDef { parts: [square] } }]
+    sheet.patterns = [Named { name: "bog", value: PatternDef { width: 4.0, height: 3.0, items: [PatternItemDef { symbol: "square", at: Spot { x: 1.0, y: 2.0 }, angle: 90.0, scale: 2.0 }] } }]
+    let kit = Kit.of(sheet, [], [])?
+    // The furthest corner of the ring's curves, and half its stroke.
+    assert (kit.radii[0] - (hypot(3.0, 0.552284749831 * 2.0) + 0.25)).abs() < 1e-12 && kit.radii[1] == hypot(1.0, 1.0)
+    let item = kit.patterns[0].items[0]
+    let (x, y) = item.place.apply(1.0, 0.0)
+    assert item.symbol == 1 && (x - 1.0).abs() < 1e-12 && (y - 4.0).abs() < 1e-12
+}

@@ -1,0 +1,248 @@
+namespace carto
+
+/// The rays of some lines, for rooms 1.1 deep.
+priv fn plot_rays(lines: [Vec<topo.Ground>]) -> Rays {
+    let rays = rays_new()
+    rays_clear(mut rays, 1.1)
+    for line in lines { rays_add(mut rays, line) }
+    rays_sort(mut rays)
+    rays
+}
+
+/// A line moved out by 0.4 where the outline is narrower than 1.1 behind it.
+priv fn plot_room(line: [topo.Ground], all: Rays, drawn: Rays) -> Vec<topo.Ground> {
+    let (work, out) = (room_work_new(), Vec<topo.Ground>.new())
+    make_room(Room { all, drawn: .Some(drawn), depth: 1.1, shift: 0.4, piece: 0.8 }, line, mut work, mut out)
+    out
+}
+
+/// A clockwise box from nought, `w` by `h`: its inside is on the right.
+priv fn plot_boxed(w: f64, h: f64) -> Vec<topo.Ground> { plot([0.0, 0.0, 0.0, h, w, h, w, 0.0, 0.0, 0.0]) }
+
+test "a narrow outline moves out and a wide one stays" {
+    // It is 1.5 across with both long sides drawn, so each has 0.75 to itself.
+    let thin = plot_boxed(20.0, 1.5)
+    let all = plot_rays([thin.clone()])
+    let moved = plot_room(thin, all, all)
+    assert moved[0] == moved[moved.len() - 1] && is_near(moved[..1], [0.0, -0.4])
+    let box = box_of(moved)
+    assert (box.min_y + 0.4).abs() < 1e-9 && (box.max_y - 1.9).abs() < 1e-9
+    // With the far side cut away, as at a coast, the near one has all 1.5, which is enough.
+    let near = plot([0.0, 0.0, 0.0, 1.5, 20.0, 1.5])
+    assert plot_room(near, all, plot_rays([near.clone()])) == near
+    // Even so, 1.0 across is too little.
+    let thinner = plot([0.0, 0.0, 0.0, 1.0, 20.0, 1.0])
+    let out = plot_room(thinner, plot_rays([plot_boxed(20.0, 1.0)]), plot_rays([thinner.clone()]))
+    assert (box_of(out).max_y - 1.4).abs() < 1e-9
+    // A wide one stays, and its corners do not count as narrow.
+    let wide = plot_boxed(20.0, 10.0)
+    assert plot_room(wide, plot_rays([wide.clone()]), plot_rays([wide.clone()])) == wide
+}
+
+test "a line that moves out does not turn back in a notch" {
+    // East, up a step of 0.3 and on east, with a wall to the south all the way.
+    let line = plot([0.0, 0.0, 10.0, 0.0, 10.0, 0.3, 20.0, 0.3])
+    let rays = plot_rays([plot([20.0, -0.5, 0.0, -0.5])])
+    let out = plot_room(line, rays, rays)
+    // 13 pieces lead to the step. Its lower corner moves past (9.6, 0.3), where the arc of the upper one would begin, so
+    // that is left out: 18 degrees on the arc comes next.
+    let (c, (s, t)) = (0.4 * 0.5f64.sqrt(), sin_cos(18.0 * DEGREE))
+    assert is_near(out[12..15], [9.0 + 3.0 / 13.0, 0.4, 10.0 - c, c, 10.0 - 0.4 * t, 0.3 + 0.4 * s])
+    assert is_near(out[out.len() - 1..], [20.0, 0.7])
+    // Round a ring it is the same wherever the ring begins, be it in the notch.
+    let (whole, notched) = (plot([0.0, 0.0, 10.0, 0.0, 10.0, 0.3, 20.0, 0.3, 20.0, -0.5, 0.0, -0.5, 0.0, 0.0]), plot([
+        10.0, 0.3, 20.0, 0.3, 20.0, -0.5, 0.0, -0.5, 0.0, 0.0, 10.0, 0.0, 10.0, 0.3
+    ]))
+    let ring = plot_rays([whole.clone()])
+    let (one, two) = (plot_room(whole, ring, ring), plot_room(notched, ring, ring))
+    assert one.len() == two.len()
+    for p in one { assert two.view_of().any { q => metres(p, q) < 1e-9 } }
+}
+
+test "a line moves only where most of it is narrow" {
+    // A wall faces it from 15 to 25, and a stray post at 32.
+    let rays = plot_rays([plot([25.0, -0.5, 15.0, -0.5]), plot([32.6, -0.5, 32.0, -0.5])])
+    let out = plot_room(plot([0.0, 0.0, 22.0, 0.0, 40.0, 0.0]), rays, rays)
+    assert out.len() == 52
+    for p in out {
+        if p.x < 14.0 || p.x > 26.0 { assert p.y == 0.0 }
+        if p.x > 16.0 && p.x < 24.0 { assert p.y == 0.4 }
+    }
+}
+
+test "a line that lies askew moves out as a straight one does" {
+    let (thin, short) = (plot_boxed(20.1, 1.5), plot([0.0, 0.0, 0.0, 1.0, 20.1, 1.0]))
+    for (line, across) in [(thin, 1.5f64), (short, 1.0)] {
+        let all = plot_boxed(20.1, across)
+        let (rays, askew) = (plot_rays([all.clone()]), plot_rays([plot_askew(all)]))
+        let (straight, moved) = (plot_room(line, rays, rays), plot_room(plot_askew(line), askew, askew))
+        assert straight.len() > 30 && moved.len() == straight.len()
+        let want = plot_askew(straight)
+        for i in 0..want.len() { assert metres(moved[i], want[i]) < 1e-9 }
+    }
+}
+
+/// A line turned about nought by the angle of 4 up for 3 along.
+priv fn plot_askew(line: [topo.Ground]) -> Vec<topo.Ground> {
+    let out: Vec<topo.Ground> = []
+    for p in line { out.push(plot_at(0.6 * p.x - 0.8 * p.y, 0.8 * p.x + 0.6 * p.y)) }
+    out
+}
+
+test "a piece is narrow where two of its three soundings are" {
+    // One piece of 0.8 with its inside to the south, sounded at 0.16, 0.4 and 0.64, and a wall that faces some of it.
+    let line = plot([0.0, 0.0, 0.8, 0.0])
+    let (two, one) = (plot_rays([plot([0.8, -0.5, 0.3, -0.5])]), plot_rays([plot([0.8, -0.5, 0.5, -0.5])]))
+    assert plot_room(line, two, two) == plot([0.0, 0.4, 0.8, 0.4]) && plot_room(line, one, one) == line
+}
+
+/// The lines of a tooth of 1 and a bar of 2 half-way down it, repeated along `line` and bent to follow it.
+priv fn plot_bent(line: [f64], interval: f64, start: f64, smooth: f64) -> Vec<Vec<topo.Ground>> fails { SourceError, StyleError } {
+    plot_bent_part("M 0 0 L 0 1 M 0 0.5 L 2 0.5", line, interval, start, smooth)?
+}
+
+priv fn plot_bent_part(data: str, line: [f64], interval: f64, start: f64, smooth: f64) -> Vec<Vec<topo.Ground>> fails { SourceError, StyleError } {
+    let lines = plot_table("db.lines", [])
+    add_line_row(mut lines, line, [])
+    let sheet = plot_sheet([plot_layer("teeth", "db.lines", [plot_markers(1, MarkersDef { symbol: "tooth", interval, start: .Some(start), smooth, bend: true })])])
+    let part = PartDef { shape: .Data(data.clone()), stroke: .Some("black") }
+    sheet.symbols = [Named { name: "tooth", value: SymbolDef { parts: [part] } }]
+    stroke_lines(plot_with(Kit.of(sheet, [], [])?, [lines], [])?, 0)
+}
+
+priv fn is_near(line: [topo.Ground], xy: [f64]) -> bool {
+    let want = plot(xy)
+    if line.len() != want.len() { return false }
+    for i in 0..line.len() { if metres(line[i], want[i]) >= 1e-9 { return false } }
+    true
+}
+
+test "a bent symbol turns the corner with its line" {
+    // East, then south: the right of the way is south, then west.
+    let line: [f64; 6] = [0.0, 0.0, 10.0, 0.0, 10.0, -10.0]
+    let bent = plot_bent(line, 100.0, 9.0, 0.0)?
+    // The tooth hangs square to its segment, and the bar turns the corner on the line that halves it.
+    let c = 10.0 - 0.5 * 0.5f64.sqrt()
+    assert bent.len() == 2 && is_near(bent[0], [9.0, 0.0, 9.0, -1.0]) && is_near(bent[1], [9.0, -0.5, c, c - 10.0, 9.5, -1.0])
+    // Smoothed, the bar is carried round in steps and still ends square to the line.
+    let round = plot_bent(line, 100.0, 9.0, 0.25)?
+    assert round[1].len() > 5 && metres(round[1][round[1].len() - 1], plot_at(9.5, -1.0)) < 1e-9
+    // A tooth on the corner stands on the line that halves it.
+    let half = 0.5 * 0.5f64.sqrt()
+    assert is_near(plot_bent(line, 100.0, 10.0, 0.0)?[0], [10.0, 0.0, c - half, 2.0 * (c - 10.0)])
+    // What would pass the end is cut off there.
+    let end = plot_bent(line, 100.0, 19.0, 0.0)?
+    assert end.len() == 2 && is_near(end[1], [9.5, -9.0, 9.5, -10.0])
+    // A stroke that goes past the end and comes back is two.
+    let hook = plot_bent_part("M 0 0 L 4 0 L 4 1 L 0 1", [0.0, 0.0, 20.0, 0.0], 100.0, 18.0, 0.0)?
+    assert hook.len() == 2 && is_near(hook[0], [18.0, 0.0, 20.0, 0.0]) && is_near(hook[1], [20.0, -1.0, 18.0, -1.0])
+    // One that goes aslant is cut half-way down, and stands where it should at a corner on its way.
+    let slant = plot_bent_part("M 0 0 L 4 4 M 4 4 L 0 0", [0.0, 0.0, 20.0, 0.0], 100.0, 18.0, 0.0)?
+    assert slant.len() == 2 && is_near(slant[0], [18.0, 0.0, 20.0, -2.0]) && is_near(slant[1], [20.0, -2.0, 18.0, 0.0])
+    let across = plot_bent_part("M 0 0 L 4 2", [0.0, 0.0, 19.0, 0.0, 30.0, 0.0], 100.0, 18.0, 0.0)?
+    assert across.len() == 1 && is_near(across[0], [18.0, 0.0, 19.0, -0.5, 22.0, -2.0])
+    let back = plot_bent_part("M 4 2 L 0 0", [0.0, 0.0, 19.0, 0.0, 20.0, 0.0, 30.0, 0.0], 100.0, 18.0, 0.0)?
+    assert back.len() == 1 && is_near(back[0], [22.0, -2.0, 20.0, -1.0, 19.0, -0.5, 18.0, 0.0])
+    // A part that is closed ends where it began.
+    let closed = plot_bent_part("M 0 0 L 1 0 L 1 1 Z", [0.0, 0.0, 30.0, 0.0], 100.0, 18.0, 0.0)?
+    assert closed.len() == 1 && is_near(closed[0], [18.0, 0.0, 19.0, 0.0, 19.0, -1.0, 18.0, 0.0])
+    // Round a ring the repeats stretch to fit: 3 of 12 round a square of 10, not 4 of 9.
+    let ring = plot_bent([0.0, 0.0, 0.0, 10.0, 10.0, 10.0, 10.0, 0.0, 0.0, 0.0], 12.0, 5.0, 0.0)?
+    assert ring.len() == 6 && is_near(ring[2], [40.0 / 3.0 - 10.0, 10.0, 40.0 / 3.0 - 10.0, 9.0])
+}
+
+/// Where dots go along a line east for 10 m and then north for 6.
+priv fn plot_placed(move markers: MarkersDef) -> Vec<Stamp> fails { SourceError, StyleError } {
+    let lines = plot_table("db.lines", [])
+    add_line_row(mut lines, [0.0, 0.0, 10.0, 0.0, 10.0, 6.0], [])
+    let sheet = plot_sheet([plot_layer("dots", "db.lines", [plot_markers(1, move markers)])])
+    sheet.symbols = [Named { name: "dot", value: SymbolDef { parts: [PartDef { shape: .Circle { cx: 0.0, cy: 0.0, r: 1.0 }, fill: .Some("red") }] } }]
+    let stamps: Vec<Stamp> = []
+    for s in plot_with(Kit.of(sheet, [], [])?, [lines], [])?.stamps { stamps.push(s) }
+    stamps
+}
+
+test "markers are placed as asked and turned with their line" {
+    let cases: [(Placement, Vec<f64>); 7] = [
+        // Half an interval in, and then every 5.
+        (.Interval, [2.5, 0.0, 7.5, 0.0, 10.0, 2.5])
+        // As near 5 apart as fits 16 with one at each end.
+        (.Fit, [0.0, 0.0, 4.0, 0.0, 8.0, 0.0, 10.0, 2.0, 10.0, 6.0])
+        (.Vertex, [0.0, 0.0, 10.0, 0.0, 10.0, 6.0]), (.First, [0.0, 0.0]), (.Last, [10.0, 6.0]), (.Ends, [0.0, 0.0, 10.0, 6.0]), (.Center, [8.0, 0.0])
+    ]
+    for (placement, xy) in cases {
+        let (stamps, at) = (plot_placed(MarkersDef { symbol: "dot", placement, interval: 5.0 })?, Vec<topo.Ground>.new())
+        for s in stamps {
+            at.push(s.at)
+            // Paper's y runs down, so north is a quarter turn back.
+            assert s.angle == if s.at.y > 0.0 { (-std.f64.PI / 2.0).to_f32() } else { 0.0f32 }
+        }
+        assert is_near(at, xy)
+    }
+    // From a start of its own, moved to the left, and not turned.
+    let moved = plot_placed(MarkersDef { symbol: "dot", interval: 9.0, start: .Some(4.0), offset: 1.0, rotate: false, scale: 2.0 })?
+    assert moved.len() == 2 && moved[0].at == plot_at(4.0, 1.0) && moved[0].angle == 0.0 && moved[0].scale == 2.0 && moved[1].at == plot_at(9.0, 5.0) && moved[1].angle == 0.0
+    assert plot_placed(MarkersDef { symbol: "dot" })?.is_empty()
+    // Smoothed, one on the corner takes the way of the chord across it.
+    let smooth = plot_placed(MarkersDef { symbol: "dot", interval: 99.0, start: .Some(10.0), smooth: 4.0 })?
+    assert smooth.len() == 1 && smooth[0].angle == (-std.f64.PI / 4.0).to_f32()
+}
+
+test "a marker at the seam of a ring is smoothed across it" {
+    let areas = plot_table("db.areas", [])
+    add_area_row(mut areas, [0.0, 0.0, 0.0, 10.0, 10.0, 10.0, 10.0, 0.0, 0.0, 0.0], [])
+    let sheet = plot_sheet([plot_layer("dots", "db.areas", [plot_markers(1, MarkersDef { symbol: "dot", placement: .First, smooth: 4.0 })])])
+    sheet.symbols = [plot_dot_symbol()]
+    // It comes from (4, 0) and goes to (0, 4).
+    let scene = plot_with(Kit.of(sheet, [], [])?, [areas], [])?
+    assert scene.stamps.len() == 1 && scene.stamps[0].angle == (-0.75 * std.f64.PI).to_f32()
+    // A line that ends where it began has no seam: at its start it goes north.
+    let lines = plot_table("db.areas", [])
+    add_line_row(mut lines, [0.0, 0.0, 0.0, 10.0, 10.0, 10.0, 10.0, 0.0, 0.0, 0.0], [])
+    assert plot_with(Kit.of(sheet, [], [])?, [lines], [])?.stamps[0].angle == (-0.5 * std.f64.PI).to_f32()
+}
+
+test "a marker inside a narrow polygon shrinks to its room" {
+    let areas = plot_table("db.areas", [])
+    for high in [3.0f64, 4.02, 9.0] { add_area_row(mut areas, [0.0, high, 40.0, high, 40.0, 0.0, 0.0, 0.0, 0.0, high], []) }
+    let teeth = MarkersDef { symbol: "dot", interval: 1000.0, start: .Some(20.0), inward: .Some(4.0) }
+    let sheet = plot_sheet([plot_layer("teeth", "db.areas", [plot_markers(1, teeth.clone()), plot_markers(2, MarkersDef { offset: 0.5, ..teeth })])])
+    sheet.symbols = [Named { name: "dot", value: SymbolDef { parts: [PartDef { shape: .Rect { x: -1.0, y: 0.0, w: 2.0, h: 4.0 }, fill: .Some("red") }] } }]
+    let scene = plot_with(Kit.of(sheet, [], [])?, [areas], [])?
+    // Of the 4 it is deep there are 3 behind it, less what is kept free.
+    // One that stands 0.5 outside has that much more.
+    assert scene.stamps.len() == 6 && scene.stamps[0].scale == ((3.0 - MARKER_GAP) / 4.0).to_f32()
+    assert (scene.stamps[1].scale.to_f64() - 3.45 / 4.0).abs() < 1e-6
+    assert (scene.stamps[2].scale.to_f64() - 3.97 / 4.0).abs() < 1e-6 && scene.stamps[4].scale == 1.0
+}
+
+test "a name runs along its river from left to right" {
+    let (rivers, names) = (plot_table("db.rivers", ["kind"]), plot_table("db.names", ["len"]))
+    add_line_row(mut rivers, [100.0, 1.0, 0.0, 1.0], [.Text("drain")])
+    add_line_row(mut rivers, [100.0, 7.5, 0.0, 7.5], [.Text("river")])
+    add_line_row(mut rivers, [100.0, 0.0, 0.0, 0.0], [.Text("river")])
+    add_point_row(mut names, 50.0, 3.0, [.Num(20.0)])
+    add_point_row(mut names, 50.0, 90.0, [.Num(20.0)])
+    add_point_row(mut names, 30.0, -5.0, [.Num(10.0)])
+    add_point_row(mut names, 70.0, 0.0, [.Null])
+    let layer = plot_layer("names", "db.names", [plot_stroke(1)])
+    layer.snap = .Some(SnapDef { source: "db.rivers", filter: .Some("kind = 'river'"), radius: 5.0, length: "len" })
+    // The point that is far from any river stays a point, which has no line to draw, and so does one of no length. One just
+    // within the radius does not.
+    let scene = plot_scene([layer], [rivers, names])?
+    assert scene.marks.len() == 2
+    assert stroke_lines(scene, 0) == [plot([40.0, 0.0, 60.0, 0.0])] && stroke_lines(scene, 1) == [plot([25.0, 0.0, 35.0, 0.0])]
+}
+
+test "markers move where half the room behind them is less than they are deep, and the gap" {
+    // Both sides of an area move out by 0.4: 2 m across is too narrow for 1 and the gap, 2.2 is not.
+    let areas = plot_table("db.areas", [])
+    for across in [2.0f64, 2.2] { add_area_row(mut areas, [0.0, 0.0, 40.0, 0.0, 40.0, across, 0.0, across, 0.0, 0.0], []) }
+    let teeth = MarkersDef { symbol: "dot", interval: 40.0, start: .Some(20.0), inward: .Some(1.0), narrow: .Some(0.4) }
+    let sheet = plot_sheet([plot_layer("teeth", "db.areas", [plot_markers(1, teeth)])])
+    sheet.symbols = [plot_dot_symbol()]
+    let scene = plot_with(Kit.of(sheet, [], [])?, [areas], [])?
+    let (low, high) = (0u64, 0u64)
+    for s in scene.stamps { if (s.at.y + 0.4).abs() < 1e-9 || (s.at.y - 2.4).abs() < 1e-9 { low += 1 } else if s.at.y == 0.0 || s.at.y == 2.2 { high += 1 } }
+    assert low > 0 && high > 0 && low + high == scene.stamps.len()
+}

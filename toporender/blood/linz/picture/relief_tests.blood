@@ -1,0 +1,62 @@
+namespace linz
+
+/// Write six sheets of two pixels each, 20 m apart, of which sheet i has shade 100 + i, with a file between them that is
+/// none.
+priv fn six_sheets(folder: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let form = TiffForm { packing: 1, sums: false, block: (2, 1), tiled: false }
+    for i in 0..6 {
+        let shade = 100 + i.to_u8()
+        let file = tiff_made([shade, shade], 2, 1, 1, i.to_f64() * 20.0, 10.0, form)
+        std.sys.Fs.write("$folder/combined${i}pt_other_reliefshade.tiff", file)?
+    }
+    std.sys.Fs.write("$folder/readme.txt", std.bytes.of_str("not a sheet"))?
+}
+
+/// What a scene is told of each area.
+priv fn shades(
+    folder: str, areas: Vec<topo.Box>
+) -> Vec<Option<carto.Samples>> needs { std.sys.Fs } fails { std.sys.IoError, carto.SourceError } {
+    let r = Relief.open(folder)?
+    provide { FromRelief(r) } { [carto.Tints.samples("relief", a)? for a in areas] }
+}
+
+priv fn six_shades(
+    areas: Vec<topo.Box>
+) -> Vec<Option<carto.Samples>> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, carto.SourceError } {
+    let dir = std.r#test.TempDir.new()?
+    defer std.r#test.TempDir.close_quiet(move dir)
+    six_sheets(dir.path())?
+    shades(dir.path(), areas)?
+}
+
+priv fn strip_of(from: f64, to: f64) -> topo.Box { topo.Box { min_x: from, min_y: 0.0, max_x: to, max_y: 10.0 } }
+
+test "sheets join into one picture, white where there is none" {
+    let areas: Vec<topo.Box> = [strip_of(10.0, 130.0), strip_of(20.0, 40.0), strip_of(200.0, 220.0), strip_of(12.0, 28.0)]
+    let got = provide { std.sys.SystemFs, std.sys.SystemEnv } { six_shades(areas)? }
+    let want: Vec<Vec<u8>> = [
+        [100, 101, 101, 102, 102, 103, 103, 104, 104, 105, 105, 255]
+        [101, 101]
+        []
+        // Pixels stay on multiples of ten metres.
+        [100, 101]
+    ]
+    for i in 0..4 { assert (if got[i] is .Some(s) { s.data.clone() } else { [] }) == want[i] }
+    let .Some(last) = got[3] else { fail std.Malformed { at: 3 } }
+    assert last.corner == topo.Ground { x: 10.0, y: 10.0 } && last.pixel == 10.0 && last.width == 2 && last.height == 1
+}
+
+test "a folder that is not there has no relief, and a request may be too large" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        assert shades("/nowhere/at/all", [strip_of(0.0, 10.0)])?[0].is_none()
+        let huge = topo.Box { min_x: 0.0, min_y: 0.0, max_x: 90000.0, max_y: 90000.0 }
+        let why = try { six_shades([huge])?.len(); "" } catch { carto.SourceError { why } => why, e => fail e }
+        assert why == "relief of 9000 by 9000 pixels is too much at once"
+    }
+}
+
+test "only the relief is to be had" {
+    provide { std.sys.SystemFs, FromRelief(Relief { sheets: [] }) } {
+        assert (try carto.Tints.samples("slope", strip_of(0.0, 1.0))).err() is .Some(e) && e.why.contains("`slope`")
+    }
+}

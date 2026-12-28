@@ -1,0 +1,111 @@
+namespace linz
+
+/// A map sheet as LINZ prints it: a picture of 300 dots to the inch.
+pub struct Sheet {
+    /// `BP25`, or `AS21ptAS22` for one of joined parts.
+    pub code: str
+    pub path: str
+    pub width: u32
+    pub height: u32
+    /// NZTM of the outer corner of the first pixel, by the file, and metres on the ground to a pixel.
+    pub corner: topo.Ground
+    pub pixel: f64
+    /// Such as "Edition 1.05 Published 2024".
+    pub edition: str
+    priv tiff: Tiff
+}
+
+pub fn Sheet.open(path: str) -> Sheet needs { std.sys.Fs } fails { carto.SourceError } {
+    let tiff = tiff_open(path, 3)?
+    let end = tiff.note.find("|") ?? tiff.note.len()
+    Sheet {
+        code: sheet_code(std.path.file_name(path) ?? path.clone()) ?? ""
+        path: path.clone()
+        width: tiff.width
+        height: tiff.height
+        corner: tiff.origin
+        pixel: tiff.pixel
+        edition: tiff.note[..end].trim()
+        tiff
+    }
+}
+
+/// The year the edition was published, 0 where it does not say.
+pub fn Sheet.year(s: Sheet) -> u32 {
+    let word = "Published "
+    let .Some(at) = (try s.edition.find(word)).ok() else { return 0 }
+    let from = at + word.len()
+    if from + 4 > s.edition.len() { return 0 }
+    std.num.parse_u32(s.edition[from..from + 4]) ?? 0
+}
+
+/// Red, green and blue of each pixel of a window, row by row.
+pub fn Sheet.rgb(
+    s: Sheet, x: u32, y: u32, width: u32, height: u32
+) -> Vec<u8> needs { std.sys.Fs } fails { carto.SourceError } {
+    let out: Vec<u8> = []
+    tiff_window(s.path, s.tiff, TiffWindow { x, y, width, height }, mut TiffScratch.new(), mut out)?
+    out
+}
+
+/// The newest file in `folder` of the sheet called `code`. A sheet of joined parts is also found under its first
+/// part's name, where that has no sheet of its own.
+pub fn Sheet.find(folder: str, code: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names = file_names(folder, { n => sheet_code(n).is_some() })?
+    for prefix in ["${code}_GeoTif", "${code}pt"] {
+        let hits = names.filter { n => n.starts_with(prefix) }
+        if hits.try_pop() is .Some(name) { return .Some("$folder/$name") }
+    }
+    .None
+}
+
+/// The codes of the sheets in `folder`, in order.
+pub fn Sheet.codes(folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let codes: Vec<str> = []
+    for name in file_names(folder, { n => n.ends_with(".tif") })? {
+        if sheet_code(name) is .Some(code) && !codes.contains(code) { codes.push(code) }
+    }
+    codes.sort()
+    codes
+}
+
+/// The code at the start of a sheet's file name, as in `BP25_GeoTifv1-05.tif`.
+priv fn sheet_code(name: str) -> Option<str> {
+    if !name.ends_with(".tif") { return .None }
+    let .Some(end) = (try name.find("_GeoTif")).ok() else { return .None }
+    .Some(name[..end].clone())
+}
+
+/// A sheet's code, without the strokes and commas between its parts, and the ground it covers.
+pub struct SheetPlace { pub code: str, pub area: topo.Box }
+
+/// The sheets that LINZ's own index has, in the order of its table.
+pub fn Library.sheets(
+    l: Library, database: str, table: str
+) -> Vec<SheetPlace> needs { Libm } fails { carto.SourceError } {
+    let index = carto.Table.new()
+    l.read(database, table, .None, mut Reader.new(), mut index)?
+    let .Some(column) = index.columns.find_index { c => c == "sheet_code" } else {
+        fail carto.SourceError { why: "$database.$table: no column `sheet_code`" }
+    }
+    let out: Vec<SheetPlace> = []
+    for i in 0..index.rows.len() {
+        let .Text(code) = index.row_values(i)[column] else { continue }
+        let area = BOX_NONE
+        for p in row_points(index, index.rows[i]) { area = box_with(area, p) }
+        out.push(SheetPlace { code: code.replace("/", "").replace(",", ""), area })
+    }
+    out
+}
+
+/// Every point of a row's shape: its parts lie side by side.
+priv fn row_points(t: carto.Table, row: carto.Row) -> [topo.Ground] {
+    let span = row.span
+    if row.kind == .Polygons && !span.is_empty() {
+        span = topo.Span { start: t.shapes.polygons[span.start].start, end: t.shapes.polygons[span.end - 1].end }
+    }
+    if row.kind != .Points && !span.is_empty() {
+        span = topo.Span { start: t.shapes.runs[span.start].start, end: t.shapes.runs[span.end - 1].end }
+    }
+    t.shapes.points[span.start.to_u64()..span.end.to_u64()]
+}

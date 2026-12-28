@@ -1,0 +1,123 @@
+// Kernel: mask_holds and mask_crossings test four sides of a shape at a time.
+// Reference: carto/geometry/masks_tests.blood#PlainMask
+// Test: carto/geometry/masks_tests.blood#a mask holds and crosses what its sides taken one by one do
+namespace carto
+
+/// Shapes that lines are cut by, in the order they are applied. Each is a polygon, in or out by the even-odd rule.
+/// Emptied and refilled, it keeps its storage.
+priv struct Masks {
+    groups: Vec<MaskGroup>
+    shapes: Vec<Mask>
+    /// The polygons of the shapes that are not a table's own: those laid round lines and points.
+    made: Shapes
+    /// What the shapes that met a line have been sorted into: rows of sides.
+    rows: Vec<topo.Span>
+    sides: Vec<SideLanes>
+}
+
+/// The shapes that one row of a table gave, and the box round them.
+@derive(Copy)
+priv struct MaskGroup { box: topo.Box, shapes: topo.Span }
+
+@derive(Copy)
+priv struct Mask {
+    box: topo.Box
+    /// Its polygon, in `Masks.made` or in the table.
+    polygon: u32
+    made: bool
+    /// The corners of its rings, counted as they are stored.
+    corners: u32
+    sorted: MaskSorted
+    /// Its first row in `Masks.rows`, which stands for row `from` of the shape.
+    rows: u32
+    from: u32
+}
+
+/// How much of a shape's sides `Masks.rows` holds.
+@derive(Copy, Eq)
+priv enum MaskSorted { No, Within, Whole }
+
+/// Four sides, from `a` to `b`. Lanes to spare are not numbers, which no test accepts.
+priv struct SideLanes { ax: [f64; 4], ay: [f64; 4], bx: [f64; 4], by: [f64; 4] }
+
+priv fn no_sides() -> SideLanes { SideLanes { ax: [std.f64.NAN; 4], ay: [std.f64.NAN; 4], bx: [std.f64.NAN; 4], by: [std.f64.NAN; 4] } }
+
+/// Corners to a row and the most rows, for a shape of many sides: a test then looks at few of them.
+priv const MASK_ROW: u32 = 8
+priv const MASK_ROWS: u32 = 2048
+/// Metres round the lines' area that shapes are sorted for as well. Rounding is far smaller.
+priv const MASK_SPARE: f64 = 1.0
+
+priv fn masks_new() -> Masks { Masks { groups: [], shapes: [], made: Shapes.new(), rows: [], sides: [] } }
+
+priv fn masks_clear(mut m: Masks) {
+    m.groups.clear()
+    m.shapes.clear()
+    m.made.clear()
+    m.rows.clear()
+    m.sides.clear()
+}
+
+/// Add polygon `polygon` of a table, or of `made`. `box` is the box round it.
+priv fn masks_add(mut m: Masks, shapes: Shapes, polygon: u32, box: topo.Box) { m.shapes.push(mask_of(shapes, polygon, box, false)) }
+
+priv fn masks_add_made(mut m: Masks, polygon: u32, box: topo.Box) { m.shapes.push(mask_of(m.made, polygon, box, true)) }
+
+priv fn mask_of(shapes: Shapes, polygon: u32, box: topo.Box, made: bool) -> Mask {
+    let corners: u32 = 0
+    for ring in shapes.runs.view_of()[shapes.polygons[polygon].start.to_u64()..shapes.polygons[polygon].end.to_u64()] { corners += ring.len() }
+    Mask { box, polygon, made, corners, sorted: .No, rows: 0, from: 0 }
+}
+
+/// Group the shapes added since there were `from`.
+priv fn masks_group(mut m: Masks, from: u64) {
+    if m.shapes.len() == from { return }
+    let box = BOX_NONE
+    for shape in m.shapes[from..] { box = box_union(box, shape.box) }
+    m.groups.push(MaskGroup { box, shapes: span_of(from, m.shapes.len()) })
+}
+
+@inline priv fn mask_rows(mask: Mask) -> u32 { std.num.clamp(mask.corners / MASK_ROW, 1, MASK_ROWS) }
+
+/// The row of a shape that holds height `y`, the nearest one if it lies outside.
+@inline(always) priv fn mask_row(mask: Mask, y: f64) -> u64 {
+    let rows = mask_rows(mask).to_u64()
+    let t = (y - mask.box.min_y) / mask.box.height().max(1e-9)
+    std.num.min((t * rows.to_f64()).to_u64(), rows - 1)
+}
+
+/// Whether point `p` is in the shape. It must have been sorted, for an area that `p` is in.
+priv fn mask_holds(m: Masks, mask: Mask, p: topo.Ground) -> bool {
+    if p.y < mask.box.min_y || p.y > mask.box.max_y { return false }
+    let row = m.rows[mask.rows.to_u64() + (mask_row(mask, p.y) - mask.from.to_u64())]
+    let (x, y) = (std.simd.f64x4.splat(p.x), std.simd.f64x4.splat(p.y))
+    let odd: u32 = 0
+    for side in m.sides[row.start..row.end] {
+        let (ay, by) = (std.simd.f64x4.from_array(side.ay), std.simd.f64x4.from_array(side.by))
+        let spans = (ay > y) ^ (by > y)
+        if !std.simd.boolx4.any(spans) { continue }
+        let (ax, bx) = (std.simd.f64x4.from_array(side.ax), std.simd.f64x4.from_array(side.bx))
+        odd ^= std.simd.boolx4.bitmask(spans & (x < (bx - ax) * (y - ay) / (by - ay) + ax))
+    }
+    odd.popcount() & 1 == 1
+}
+
+/// Add to `cuts` how far from `a` to `b`, between 0 and 1, the segment crosses the shape's sides: in no order, and
+/// some more than once.
+priv fn mask_crossings(m: Masks, mask: Mask, a: topo.Ground, b: topo.Ground, mut cuts: Vec<f64>) {
+    let low = mask.rows.to_u64() + (mask_row(mask, a.y.min(b.y)) - mask.from.to_u64())
+    let high = mask.rows.to_u64() + (mask_row(mask, a.y.max(b.y)) - mask.from.to_u64())
+    let (ax, ay) = (std.simd.f64x4.splat(a.x), std.simd.f64x4.splat(a.y))
+    let (dx, dy) = (std.simd.f64x4.splat(b.x - a.x), std.simd.f64x4.splat(b.y - a.y))
+    let (zero, one, least) = (std.simd.f64x4.splat(0.0), std.simd.f64x4.splat(1.0), std.simd.f64x4.splat(1e-12))
+    for side in m.sides[m.rows[low].start..m.rows[high].end] {
+        let (cx, cy) = (std.simd.f64x4.from_array(side.ax), std.simd.f64x4.from_array(side.ay))
+        let (ex, ey) = (std.simd.f64x4.from_array(side.bx) - cx, std.simd.f64x4.from_array(side.by) - cy)
+        let den = dx * ey - dy * ex
+        let t = ((cx - ax) * ey - (cy - ay) * ex) / den
+        let u = ((cx - ax) * dy - (cy - ay) * dx) / den
+        let hits = std.simd.boolx4.bitmask((std.simd.f64x4.abs(den) >= least) & (t > zero) & (t < one) & (u >= zero) & (u <= one))
+        if hits == 0 { continue }
+        for lane in 0u64..4 { if hits >> lane.to_u32() & 1 == 1 { cuts.push(t.lane(lane)) } }
+    }
+}

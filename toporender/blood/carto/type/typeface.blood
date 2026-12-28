@@ -1,0 +1,119 @@
+namespace carto
+
+/// Why a font could not be used.
+@derive(Copy, Eq, Show)
+pub enum FontError {
+    NotAFont
+    /// A table the reader needs is not there.
+    Missing
+    /// The file ends early, or something in it points outside.
+    Damaged
+    /// Something the maps' own fonts do not have, such as TrueType outlines.
+    Unsupported
+}
+
+/// An OpenType font with CFF outlines. It owns its file and reads from it as asked.
+pub struct Typeface {
+    pub units_per_em: u32
+    /// Height of the capitals, font units, where the font says.
+    pub cap_height: Option<i32>
+    pub glyph_count: u32
+    priv file: Vec<u8>
+    /// The Unicode character maps, in the order they are asked.
+    priv maps: Vec<CharMap>
+    priv advances: topo.Span
+    /// Glyphs from the last of these on share its advance.
+    priv advance_count: u32
+    priv outlines: CffOutlines
+}
+
+pub fn Typeface.of(move file: Vec<u8>) -> Typeface fails { FontError } {
+    match font_u32(file, 0) ?? 0 {
+        FONT_CFF => ()
+        FONT_TRUETYPE | FONT_APPLE | FONT_COLLECTION => fail .Unsupported
+        _ => fail .NotAFont
+    }
+    let head = font_table(file, "head")?
+    let maxp = font_table(file, "maxp")?
+    let hhea = font_table(file, "hhea")?
+    Typeface {
+        units_per_em: font_u16(file, head.start + 18)?
+        cap_height: font_cap_height(file)?
+        glyph_count: font_u16(file, maxp.start + 4)?
+        maps: char_maps(file, font_table(file, "cmap")?)?
+        advances: font_table(file, "hmtx")?
+        advance_count: font_u16(file, hhea.start + 34)?
+        outlines: cff_outlines(file, font_table(file, "CFF ")?)?
+        file
+    }
+}
+
+/// The glyph for a character, if the font has one.
+pub fn Typeface.glyph(t: Typeface, c: u32) -> Option<u32> {
+    for map in t.maps {
+        if char_map_glyph(map, t.file, c) is .Some(glyph) { return .Some(glyph) }
+    }
+    .None
+}
+
+/// How far the pen moves after a glyph, font units: 0 for one the font has not got.
+pub fn Typeface.advance(t: Typeface, glyph: u32) -> u32 {
+    if glyph >= t.glyph_count || t.advance_count == 0 { return 0 }
+    // Each full record is an advance and a side bearing.
+    let last = t.advance_count - 1
+    font_u16(t.file, t.advances.start + (if glyph < last { glyph } else { last }) * 4) ?? 0
+}
+
+/// A glyph's outline in font units with y up, each number an `f32` widened. Empty for one without ink, such as a space.
+pub fn Typeface.outline(t: Typeface, glyph: u32) -> Path fails { FontError } {
+    let out = Path.new()
+    let code = cff_get(t.outlines.charstrings, t.file, glyph)?
+    glyph_draw(t.outlines, t.file, code, mut out)?
+    out
+}
+
+// The first four bytes of a file: "OTTO", version 1, "true" and "ttcf".
+priv const FONT_CFF: u32 = 0x4f54_544f
+priv const FONT_TRUETYPE: u32 = 0x0001_0000
+priv const FONT_APPLE: u32 = 0x7472_7565
+priv const FONT_COLLECTION: u32 = 0x7474_6366
+
+priv fn font_cap_height(file: [u8]) -> Option<i32> fails { FontError } {
+    let os2 = font_table(file, "OS/2") catch { FontError.Missing => return .None, _ => ? }
+    // Version 2 of the table was the first to give it.
+    if font_u16(file, os2.start)? < 2 { return .None }
+    .Some(font_u16(file, os2.start + 88)?.to_i16().to_i32())
+}
+
+/// Where the table with a four-letter tag lies in the file.
+priv fn font_table(file: [u8], tag: str) -> topo.Span fails { FontError } {
+    let count = font_u16(file, 4)?
+    for i in 0..count {
+        let record = 12 + 16 * i
+        if font_u32(file, record)? == std.bytes.load_u32_be(tag, 0) {
+            return font_span(file, font_u32(file, record + 8)?, font_u32(file, record + 12)?)?
+        }
+    }
+    fail .Missing
+}
+
+/// The `len` bytes from `start`, which must lie in the file.
+priv fn font_span(file: [u8], start: u32, len: u32) -> topo.Span fails { FontError } {
+    if start.to_u64() + len.to_u64() > file.len() { fail .Damaged }
+    topo.Span { start, end: start + len }
+}
+
+@inline priv fn font_u8(file: [u8], at: u32) -> u32 fails { FontError } {
+    if at.to_u64() >= file.len() { fail .Damaged }
+    file[at.to_u64()].to_u32()
+}
+
+@inline priv fn font_u16(file: [u8], at: u32) -> u32 fails { FontError } {
+    if at.to_u64() + 2 > file.len() { fail .Damaged }
+    std.bytes.load_u16_be(file, at.to_u64()).to_u32()
+}
+
+@inline priv fn font_u32(file: [u8], at: u32) -> u32 fails { FontError } {
+    if at.to_u64() + 4 > file.len() { fail .Damaged }
+    std.bytes.load_u32_be(file, at.to_u64())
+}
