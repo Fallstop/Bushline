@@ -20,7 +20,7 @@ pub fn Reducer.next_level(mut r: Reducer, below: [TileScene], origin: topo.Groun
     let order: Vec<u32> = []
     for i in 0..below.len() { order.push(i.to_u32()) }
     order.sort_by_key(|i| { let k = below[i].key; (k.x >> 1, k.y >> 1, k.x, k.y) })
-    let made: Vec<TileScene> = []
+    let (made, scene) = (Vec<TileScene>.new(), Scene.new())
     let at: u64 = 0
     while at < order.len() {
         let first = below[order[at]].key
@@ -33,9 +33,9 @@ pub fn Reducer.next_level(mut r: Reducer, below: [TileScene], origin: topo.Groun
         }
         let pixel = topo.TileGrid.of(origin, tile_size, first.level).size / LEVEL_PIXELS
         let tile = tile_ground(topo.TileGrid.of(origin, tile_size, key.level), key.x, key.y)
-        let scene = Scene.new()
         r.reduce(children, sizes, Reduction { tile, pixel, reach: LEVEL_REACH * pixel }, mut scene)
-        made.push(TileScene { key, scene: move scene })
+        // A copy takes no more room than it needs, and what the scene grew to serves the next tile.
+        made.push(TileScene { key, scene: scene.clone() })
     }
     made
 }

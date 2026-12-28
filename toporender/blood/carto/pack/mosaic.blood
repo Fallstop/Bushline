@@ -1,3 +1,6 @@
+// Kernel: mosaic_row takes the means of sixteen samples at once where all under them are known.
+// Reference: carto/pack/mosaic_tests.blood#mosaic_plain
+// Test: carto/pack/mosaic_tests.blood#tints join as if every sample were looked up
 namespace carto
 
 /// Widest and tallest a tint made of others may be, samples.
@@ -13,12 +16,16 @@ priv struct Mosaic {
     /// Two half rows of samples end to end, and 1 for each that some tint has.
     priv samples: std.bytes.Bytes
     priv known: std.bytes.Bytes
+    /// A half row of nothing but 1, to copy from.
+    priv ones: std.bytes.Bytes
 }
 
 /// The half steps `from..to` of the new tint have samples in the old one; `at` holds which.
 priv struct MosaicAxis { priv from: u64, priv to: u64, priv at: Vec<u32>, priv in_order: bool }
 
-priv fn mosaic_new() -> Mosaic { Mosaic { columns: [], rows: [], samples: std.bytes.Bytes.new(), known: std.bytes.Bytes.new() } }
+priv fn mosaic_new() -> Mosaic { 
+    Mosaic { columns: [], rows: [], samples: std.bytes.Bytes.new(), known: std.bytes.Bytes.new(), ones: std.bytes.Bytes.new() }
+ }
 
 /// The tints of `scenes` as one at half the resolution of the first: each sample is the mean of the four under it, from
 /// whichever tint has them, the first if there are several. None if there are no tints, or too much ground for one.
@@ -37,10 +44,11 @@ priv fn mosaic_of(mut m: Mosaic, scenes: [view Scene]) -> Option<Tint> {
     if across < 1.0 || down < 1.0 || across > MOSAIC_MOST || down > MOSAIC_MOST { return .None }
     let (width, height) = (across.to_u64(), down.to_u64())
     mosaic_axes(mut m, scenes, area, old, width, height)
-    let data: Vec<u8> = Vec.with_capacity(width * height)
+    m.ones.resize(2 * width, 1)
+    let data: Vec<u8> = Vec.filled(width * height, MOSAIC_NONE)
     for row in 0..height {
         mosaic_half_rows(mut m, scenes, row, 2 * width)
-        mosaic_row(m, 2 * width, mut data)
+        mosaic_row(m, 2 * width, mut data[row * width..(row + 1) * width])
     }
     let corner = topo.Ground { x: area.min_x, y: area.max_y }
     .Some(Tint { samples: Samples { corner, pixel, width: width.to_u32(), height: height.to_u32(), data: move data }, plate })
@@ -105,39 +113,58 @@ priv fn mosaic_half_rows(mut m: Mosaic, scenes: [view Scene], row: u64, across: 
                 let at = 2 * row + half
                 if at < m.rows[k].from || at >= m.rows[k].to { continue }
                 let from = m.rows[k].at[at].to_u64() * t.width.to_u64()
-                mosaic_lay(m.columns[k], t.data.view_of()[from..from + t.width.to_u64()], half * across, mut m.samples, mut m.known)
+                mosaic_lay(mut m, k, t.data.view_of()[from..from + t.width.to_u64()], half * across)
             }
         }
     }
 }
 
-/// Lay a row of a tint over the half row that starts at `to`.
-priv fn mosaic_lay(columns: MosaicAxis, row: [u8], to: u64, mut samples: std.bytes.Bytes, mut known: std.bytes.Bytes) {
-    if columns.from >= columns.to { return }
-    if columns.in_order {
-        let n = columns.to - columns.from
-        samples.copy_from_slice(to + columns.from, row, columns.at[columns.from].to_u64(), n)
-        for i in columns.from..columns.to { known.set(to + i, 1) }
+/// Lay a row of tint `k` over the half row that starts at `to`.
+priv fn mosaic_lay(mut m: Mosaic, k: u64, row: [u8], to: u64) {
+    let (from, end) = (m.columns[k].from, m.columns[k].to)
+    if from >= end { return }
+    m.known.copy_from_slice(to + from, m.ones, 0, end - from)
+    if m.columns[k].in_order {
+        m.samples.copy_from_slice(to + from, row, m.columns[k].at[from].to_u64(), end - from)
         return
     }
-    for i in columns.from..columns.to {
-        samples.set(to + i, row[columns.at[i]])
-        known.set(to + i, 1)
+    for i in from..end { m.samples.set(to + i, row[m.columns[k].at[i]]) }
+}
+
+/// Fill in a row of means.
+priv fn mosaic_row(m: Mosaic, across: u64, mut out: [u8]) {
+    let (top, low) = (m.samples.view_of()[..across], m.samples.view_of()[across..2 * across])
+    let (up, down) = (m.known.view_of()[..across], m.known.view_of()[across..2 * across])
+    let i: u64 = 0
+    while i < out.len() {
+        if i + 16 <= out.len() && (mosaic_pairs(up, 2 * i) + mosaic_pairs(down, 2 * i) == std.simd.u16x16.splat(4)).bitmask() == 0xffff {
+            let means = (mosaic_pairs(top, 2 * i) + mosaic_pairs(low, 2 * i) + 2) >> 2
+            mosaic_narrow(means).store(mut out, i)
+            i += 16
+            continue
+        }
+        let end = std.num.min(i + 16, out.len())
+        while i < end {
+            let (a, b) = (2 * i, 2 * i + 1)
+            let known = up[a].to_u32() + up[b].to_u32() + down[a].to_u32() + down[b].to_u32()
+            let sum = top[a].to_u32() + top[b].to_u32() + low[a].to_u32() + low[b].to_u32()
+            if known > 0 { out[i] = ((sum + known / 2) / known).to_u8() }
+            i += 1
+        }
     }
 }
 
-/// Append the row of means.
-priv fn mosaic_row(m: Mosaic, across: u64, mut out: Vec<u8>) {
-    let (top, low) = (m.samples.view_of()[..across], m.samples.view_of()[across..2 * across])
-    let (up, down) = (m.known.view_of()[..across], m.known.view_of()[across..2 * across])
-    for i in 0..across / 2 {
-        let (a, b) = (2 * i, 2 * i + 1)
-        let known = up[a].to_u32() + up[b].to_u32() + down[a].to_u32() + down[b].to_u32()
-        let sum = top[a].to_u32() + top[b].to_u32() + low[a].to_u32() + low[b].to_u32()
-        out.push(match known {
-            0 => MOSAIC_NONE
-            4 => ((sum + 2) / 4).to_u8()
-            _ => ((sum + known / 2) / known).to_u8()
-        })
-    }
+/// The sums of sixteen pairs of bytes that lie side by side.
+@inline(always) priv fn mosaic_pairs(bytes: [u8], at: u64) -> simd<u16, 16> {
+    let v = std.simd.u16x16.load(bytes, at);
+    (v & 255) + (v >> 8)
+}
+
+/// The low bytes.
+@inline(always) priv fn mosaic_narrow(v: simd<u16, 16>) -> simd<u8, 16> {
+    let bytes: [u8; 32] = [0; 32]
+    v.store(mut bytes, 0)
+    let low = std.simd.u8x16.load(bytes, 0).swizzle(std.simd.u8x16.from_array([0, 2, 4, 6, 8, 10, 12, 14, 16, 16, 16, 16, 16, 16, 16, 16]))
+    let high = std.simd.u8x16.load(bytes, 16).swizzle(std.simd.u8x16.from_array([16, 16, 16, 16, 16, 16, 16, 16, 0, 2, 4, 6, 8, 10, 12, 14]))
+    low | high
 }

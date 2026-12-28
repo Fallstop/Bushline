@@ -36,11 +36,16 @@ pub fn clip_line(line: [topo.Ground], cut: LineCut, mut points: Vec<topo.Ground>
     let measured: u64 = 0
     let (begun, seen_all, first_from) = (false, true, 0u64)
     let start: u64 = 0
-    let from = line_side(reach, line[0])
-    for i in 0..segments {
-        let to = if i + 1 < n { line[i + 1] } else { line[0] }
-        let side = line_side(reach, to)
-        if from & side == 0 {
+    let i: u64 = 0
+    while i < segments {
+        // Of the segments between points of one zone, those within the box are all seen, and the others are all missed.
+        let zone = ring_zone(reach, line[i])
+        let last = ring_stretch(line, i + 1, reach, zone) - 1
+        let seen = if last == i {
+            last += 1
+            line_side(reach, line[i]) & line_side(reach, if last < n { line[last] } else { line[0] }) == 0
+        } else { zone == RING_WITHIN }
+        if seen {
             if !begun {
                 begun = true
                 start = points.len()
@@ -51,13 +56,13 @@ pub fn clip_line(line: [topo.Ground], cut: LineCut, mut points: Vec<topo.Ground>
                     measured = i
                 }
             }
-            points.push(to)
+            if last < n { clip_copy(line[i + 1..last + 1], mut points) } else { points.push(line[0]) }
         } else {
             seen_all = false
             if begun { runs.push(LineRun { points: span_of(start, points.len()), start: along, whole_ring: false }) }
             begun = false
         }
-        from = side
+        i = last
     }
     if seen_all {
         points.truncate(points_before)
@@ -85,8 +90,7 @@ priv fn line_join_ends(line: [topo.Ground], first_from: u64, runs_before: u64, m
 
 priv fn line_whole(line: [topo.Ground], closed: bool, mut points: Vec<topo.Ground>, mut runs: Vec<LineRun>) {
     let start = points.len()
-    points.reserve(line.len())
-    points.items.copy_from_slice(start, line, 0, line.len())
+    clip_copy(line, mut points)
     runs.push(LineRun { points: span_of(start, points.len()), start: 0.0, whole_ring: closed })
 }
 

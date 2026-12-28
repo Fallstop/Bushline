@@ -28,6 +28,11 @@ priv struct RingSides {
 /// `ring` may repeat its first point at the end or not.
 pub fn clip_ring(ring: [topo.Ground], b: topo.Box, mut out: Vec<topo.Ground>) {
     if ring.is_empty() { return }
+    let zone = ring_zone(b, ring[0])
+    if ring_stretch(ring, 1, b, zone) == ring.len() {
+        if zone == RING_WITHIN { clip_copy(ring, mut out) }
+        return
+    }
     let nowhere = [topo.Ground { x: 0.0, y: 0.0 }; 4]
     let sides = RingSides { edges: b, began: [false; 4], first: nowhere, last: nowhere }
     let at: u64 = 0
@@ -37,9 +42,7 @@ pub fn clip_ring(ring: [topo.Ground], b: topo.Box, mut out: Vec<topo.Ground>) {
         ring_feed(mut sides, 0, ring[at], mut out)
         if end > at + 1 {
             if zone == RING_WITHIN {
-                let from = out.len()
-                out.reserve(end - at - 1)
-                out.items.copy_from_slice(from, ring, at + 1, end - at - 1)
+                clip_copy(ring[at + 1..end], mut out)
                 sides.last = [ring[end - 1]; 4]
             } else {
                 ring_feed(mut sides, 0, ring[end - 1], mut out)
@@ -54,6 +57,13 @@ pub fn clip_ring(ring: [topo.Ground], b: topo.Box, mut out: Vec<topo.Ground>) {
             ring_feed(mut sides, side + 1, p, mut out)
         }
     }
+}
+
+/// Append `points` to `out`.
+@inline priv fn clip_copy(points: [topo.Ground], mut out: Vec<topo.Ground>) {
+    let from = out.len()
+    out.reserve(points.len())
+    out.items.copy_from_slice(from, points, 0, points.len())
 }
 
 @inline priv fn ring_zone(b: topo.Box, p: topo.Ground) -> u64 {

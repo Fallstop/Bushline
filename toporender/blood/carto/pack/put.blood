@@ -1,4 +1,4 @@
-// Kernel: put_points writes most points as two bytes at once and the rest without a loop over their bytes.
+// Kernel: put_points_wide finds the steps of two points at once, and writes varints without a loop or a branch for each byte.
 // Reference: carto/pack/put_tests.blood#put_points_plain
 // Test: carto/pack/put_tests.blood#points are written as the plain loop writes them
 namespace carto
@@ -11,7 +11,11 @@ namespace carto
 priv struct Steps { priv origin: topo.Ground, priv x: i64, priv y: i64 }
 
 /// Bytes gathered on the stack before they join the rest.
-priv const PUT_CHUNK: u64 = 1024
+priv const PUT_CHUNK: u64 = 1000
+/// Steps nearer than this are exact as `f64`, with bits to spare.
+priv const PUT_FAR: i64 = 1 << 40
+/// 2^52 + 2^51: adding it to a smaller number rounds that to a whole one, which the low bits then hold.
+priv const PUT_WHOLE: f64 = 6_755_399_441_055_744.0
 
 @inline priv fn put_uint(mut out: std.bytes.Bytes, v: u64) {
     let left = v
@@ -64,28 +68,62 @@ priv fn put_point(mut out: std.bytes.Bytes, p: topo.Ground, mut s: Steps) {
 }
 
 priv fn put_points(mut out: std.bytes.Bytes, points: [topo.Ground], mut s: Steps) {
+    for p in points[put_points_wide(mut out, points, mut s)..] { put_point(mut out, p, mut s) }
+}
+
+/// Write points two at a time, and answer how many were written: all but an odd last one, unless some lie so far off that
+/// their steps would not be exact in what `f64` has to spare.
+priv fn put_points_wide(mut out: std.bytes.Bytes, points: [topo.Ground], mut s: Steps) -> u64 {
+    if s.x.abs() >= PUT_FAR || s.y.abs() >= PUT_FAR { return 0 }
     let chunk: [u8; 1056] = [0; 1056]
-    let (n, last_x, last_y) = (0u64, s.x, s.y)
-    for p in points {
-        let (x, y) = (put_step(p.x, s.origin.x), put_step(p.y, s.origin.y))
-        let (dx, dy) = (put_zigzag(x - last_x), put_zigzag(y - last_y))
-        last_x = x
-        last_y = y
-        if dx | dy < 128 {
-            std.bytes.store_u16_le_slice(mut chunk, n, (dx | dy << 8).to_u16())
-            n += 2
-        } else {
-            n += put_long(mut chunk, n, dx)
-            n += put_long(mut chunk, n, dy)
-        }
+    let (at, n, last_x, last_y) = (0u64, 0u64, s.x.to_f64(), s.y.to_f64())
+    let origin = std.simd.f64x4.from_array([s.origin.x, s.origin.y, s.origin.x, s.origin.y])
+    let (step, far, whole) = (std.simd.f64x4.splat(topo.STEP), std.simd.f64x4.splat(PUT_FAR.to_f64()), std.simd.f64x4.splat(PUT_WHOLE))
+    let (half, one, zero) = (std.simd.f64x4.splat(0.5), std.simd.f64x4.splat(1.0), std.simd.f64x4.splat(0.0))
+    while at + 2 <= points.len() {
+        let (p, q) = (points[at], points[at + 1])
+        let place = (std.simd.f64x4.from_array([p.x, p.y, q.x, q.y]) - origin) / step
+        if (place.abs() < far).bitmask() != 15 { break }
+        // To the nearest step, to the even one of two, and from there away from zero.
+        let even = place + whole - whole
+        let off = place - even
+        let up = std.simd.f64x4.select(off == half, one, zero)
+        let down = std.simd.f64x4.select(off == half.neg(), one, zero)
+        let steps = std.simd.f64x4.select(place > zero, even + up, even - down)
+        let moved = steps - std.simd.f64x4.from_array([last_x, last_y, steps.lane(0), steps.lane(1)])
+        last_x = steps.lane(2)
+        last_y = steps.lane(3)
+        let twice = moved + moved
+        let zigzag = std.simd.f64x4.select(moved < zero, twice.neg() - one, twice) + whole
+        n += put_pair(mut chunk, n, put_whole(zigzag.lane(0)), put_whole(zigzag.lane(1)))
+        n += put_pair(mut chunk, n, put_whole(zigzag.lane(2)), put_whole(zigzag.lane(3)))
+        at += 2
         if n >= PUT_CHUNK {
             out.push_bytes(chunk[..n])
             n = 0
         }
     }
     out.push_bytes(chunk[..n])
-    s.x = last_x
-    s.y = last_y
+    s.x = last_x.to_i64()
+    s.y = last_y.to_i64()
+    at
+}
+
+/// The whole number that was added to `PUT_WHOLE`.
+@inline(always) priv fn put_whole(v: f64) -> u64 { v.to_bits() - PUT_WHOLE.to_bits() }
+
+/// Write two varints at `at`, and answer their length.
+@inline(always) priv fn put_pair(mut to: [u8], at: u64, a: u64, b: u64) -> u64 {
+    if (a | b) >> 14 != 0 {
+        let n = put_long(mut to, at, a)
+        return n + put_long(mut to, at + n, b)
+    }
+    // One byte or two each, whichever without a branch: half the points have a long side.
+    let (more, most) = ((a + 0x3f80) >> 14, (b + 0x3f80) >> 14)
+    let first = (a & 127) | more << 7 | a >> 7 << 8
+    let second = (b & 127) | most << 7 | b >> 7 << 8
+    std.bytes.store_u32_le_slice(mut to, at, (first | second << (8 + 8 * more)).to_u32())
+    2 + more + most
 }
 
 /// Write a varint at `at`, and answer its length.
