@@ -12,8 +12,10 @@ export interface Engine {
 type RangeRead = (offset: number, length: number) => Promise<Uint8Array | PackBlock>;
 const kinds: RunKind[] = ['track', 'route', 'cycle', 'vehicle', 'road', 'road', 'road', 'road', 'road', 'ferry', 'straight'];
 const utf8 = new TextDecoder();
+/** Tiles fetched together. A search asks for up to about this many: what it needs and what it may need next. */
+const TOGETHER = 16;
 
-/** The same little-endian wire format as NetWire on Android (topo-net/src/session.rs). */
+/** The little-endian answers that toporender/blood/net/session.blood describes. */
 class Bytes {
   view: DataView;
   p = 0;
@@ -47,9 +49,9 @@ async function drive(engine: Engine, read: RangeRead, next: () => Uint8Array | u
     if (tag !== 0) throw new Error('Unexpected network response');
     const count = view.word();
     if (!count || count > 8192 || bytes.length !== 5 + count * 16) throw new Error('Invalid tile list');
-    for (let i = 0; i < count; i += 4) {
+    for (let i = 0; i < count; i += TOGETHER) {
       const blocks = [];
-      for (let j = i; j < Math.min(count, i + 4); j++) {
+      for (let j = i; j < Math.min(count, i + TOGETHER); j++) {
         const id = view.word(), offset = view.word(), high = view.word(), size = view.word();
         if (high || !size || size > 16 << 20) throw new Error('Invalid network offset');
         blocks.push(read(offset, size).then((block) => ({ id, block })));
@@ -72,10 +74,13 @@ export async function snap(engine: Engine, read: RangeRead, point: Waypoint) {
   return found ? at : point.at;
 }
 
-export async function follow(engine: Engine, read: RangeRead, a: LngLat, b: LngLat): Promise<Leg> {
+/** `wanted` says whether the way still is. A session has one search, so one that is not must not go on in the next one's place. */
+export async function follow(engine: Engine, read: RangeRead, a: LngLat, b: LngLat, wanted = () => true): Promise<Leg> {
   if (same(a, b) || !onMainland(a) || !onMainland(b)) return direct(a, b);
+  function check() { if (!wanted()) throw new Error('No longer wanted'); }
+  check();
   engine.begin(...a, ...b);
-  const r = await drive(engine, read, () => engine.step(), 1);
+  const r = await drive(engine, read, () => { check(); return engine.step(); }, 1);
   const followed = r.byte() === 1;
   r.value(); // metres, including off-network links
   const count = r.word();

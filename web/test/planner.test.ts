@@ -65,6 +65,18 @@ test('bad wire lengths fail without accepting a partial route', async () => {
   await assert.rejects(snap(engine, read, { at: a }), RangeError);
 });
 
+test('a leg that is no longer wanted leaves the search to the next one', async () => {
+  // One tile more each time, numbered 7, at byte 64 of the file, 9 bytes long.
+  const more = new Uint8Array([0, 1,0,0,0, 7,0,0,0, 64,0,0,0, 0,0,0,0, 9,0,0,0]);
+  let steps = 0, begun = 0, wanted = true;
+  const engine = { begin() { begun++; }, insert() {}, step() { steps++; return more; }, snap: () => more };
+  const read = async () => { if (steps === 3) wanted = false; return new Uint8Array(9); };
+  await assert.rejects(follow(engine, read, a, b, () => wanted), /No longer wanted/);
+  assert.equal(steps, 3);
+  await assert.rejects(follow(engine, read, a, b, () => wanted), /No longer wanted/);
+  assert.equal(begun, 1);
+});
+
 import { docTrip, retained } from '../src/planner/docTrip.ts';
 test('a DOC loop keeps two distinct directions, flags and intermediate vertices when reversed', () => {
   const line: LngLat[] = [a,b,[176.0500,-38.6382],a];

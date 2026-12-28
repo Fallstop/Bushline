@@ -1,24 +1,35 @@
 /// <reference lib="webworker" />
 import init, { WalkSession } from '../topo/pkg/topo_net_web.js';
-import { keepOnlyPacks, packRange } from '../map/packCache';
+import { keepOnlyPacks, packRange, type PackBlock } from '../map/packCache';
 import { keptNetwork, networkPointer } from '../offline/networkFile';
 import { follow, snap } from './network';
-import { direct, same, type Waypoint } from './model';
+import { direct, same, type Leg, type Waypoint } from './model';
 import type { LngLat } from '../lib/geo';
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
-let instance: Promise<Awaited<ReturnType<typeof open>>> | null = null;
-const wasm = init();
+let instance: ReturnType<typeof open> | null = null;
+const network = () => instance ??= open().catch((e) => { instance = null; throw e; });
+// A plan has begun, so its first leg is coming.
+network().catch(() => {});
 
 async function open() {
+  const wasm = init();
+  wasm.catch(() => {});
   const local = await keptNetwork().catch(() => undefined);
   const { url, bytes } = local ?? await networkPointer(AbortSignal.timeout(8000));
+  /** Ranges on their way, by where they start: both ends of a leg often lie in one tile. */
+  const coming = new Map<number, Promise<PackBlock>>();
   async function read(offset: number, count: number) {
     if (count <= 0 || offset < 0 || offset + count > bytes) throw new Error('Network range outside file');
     if (local) return new Uint8Array(await local.file.slice(offset,offset+count).arrayBuffer());
-    return packRange(url, offset, offset + count, AbortSignal.timeout(8000));
+    let block = coming.get(offset);
+    if (!block) {
+      block = packRange(url, offset, offset + count, AbortSignal.timeout(8000)).finally(() => coming.delete(offset));
+      coming.set(offset, block);
+    }
+    return block;
   }
-  const [prefix] = await Promise.all([read(0, Math.min(bytes, 65536)), wasm]);
+  const [prefix] = await Promise.all([read(0, Math.min(bytes, 16384)), wasm]);
   function header(b: Uint8Array) {
     const n = new DataView(b.buffer,b.byteOffset).getUint32(8,true);
     if (n < 12 || n > bytes || n > 4 << 20) throw Error('Invalid network header');
@@ -44,16 +55,22 @@ async function open() {
   return { engine, read, place };
 }
 
-async function route(a: Waypoint, b: Waypoint) {
-  const { engine, read, place } = await (instance ??= open().catch((e) => { instance = null; throw e; }));
-  const from = await place(a);
-  const to = await place(b);
+async function route(a: Waypoint, b: Waypoint, wanted: () => boolean) {
+  const { engine, read, place } = await network();
+  const [from, to] = await Promise.all([place(a), place(b)]);
   // Two off-road points can snap to the very same junction. Keep the measured separation in that case.
-  return same(from, to) ? direct(a.at, b.at) : follow(engine, read, from, to);
+  return same(from, to) ? direct(a.at, b.at) : follow(engine, read, from, to, wanted);
 }
 
-ctx.onmessage = async ({ data: { a, b } }: MessageEvent<{ a: Waypoint; b: Waypoint }>) => {
-  // The owner sends one pair at a time, so a burst of taps never interleaves two native searches.
-  try { ctx.postMessage(await route(a, b)); }
-  catch { ctx.postMessage(direct(a.at, b.at, true)); }
+/** The first point of a plan, whose surroundings the first leg will need, or a leg. Either ends the leg before it. */
+export type Ask = { a?: Waypoint; b?: Waypoint; pair?: string };
+export type Answer = { pair?: string; leg: Leg };
+
+let latest = 0;
+ctx.onmessage = async ({ data: { a, b, pair } }: MessageEvent<Ask>) => {
+  const turn = ++latest;
+  if (!a) return;
+  if (!b) return void network().then(({ place }) => place(a)).catch(() => {});
+  const leg = await route(a, b, () => turn === latest).catch(() => direct(a.at, b.at, true));
+  if (turn === latest) ctx.postMessage({ pair, leg } satisfies Answer);
 };
