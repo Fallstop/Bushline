@@ -48,9 +48,11 @@ pub fn main() -> u8 needs {
         let store = p.data_dir ?? std.path.join(home, ".local/share/bushline/tiles")
         match p.command {
             .Serve { listen, workers } => provide { std.os.Libc, std.sys.ProcSys, Kernel } { run_server(store, listen, workers)? },
-            .Assemble { release, published, config, dataset, retain } => assemble(store, Assembly {
-                release: release.clone(), published: published.clone(), configs: config.clone(), datasets: dataset.clone(), retained: retain.clone(),
-            })?,
+            .Assemble { release, published, config, dataset, retain } => provide { std.tasks.PoolTasks } {
+                assemble(store, Assembly {
+                    release: release.clone(), published: published.clone(), configs: config.clone(), datasets: dataset.clone(), retained: retain.clone(),
+                })?
+            },
             .Gc { delete } => {
                 let swept = gc(store, delete)?
                 let done = if delete { "removed" } else { "removable" }

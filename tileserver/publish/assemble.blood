@@ -14,7 +14,7 @@ pub struct Assembly {
 
 /// Make a release in `store` from tile archives and data files, and make it the current one. Until the last step nothing
 /// of it can be seen by clients; when it fails, `gc` removes what is left.
-pub fn assemble(store: str, order: Assembly) needs { std.sys.Fs } fails { StoreError, std.sys.IoError } {
+pub fn assemble(store: str, order: Assembly) needs { std.sys.Fs, std.tasks.Tasks } fails { StoreError, std.sys.IoError } {
     let layers: Vec<LayerConfig> = []
     for path in order.configs { layers.push(read_config("config", path)?) }
     let datasets: Vec<DatasetConfig> = []
@@ -28,7 +28,7 @@ pub fn assemble(store: str, order: Assembly) needs { std.sys.Fs } fails { StoreE
 }
 
 priv fn assemble_alone(store: str, order: Assembly, layers: Vec<LayerConfig>, datasets: Vec<DatasetConfig>)
-    needs { std.sys.Fs } fails { StoreError, std.sys.IoError } {
+    needs { std.sys.Fs, std.tasks.Tasks } fails { StoreError, std.sys.IoError } {
     let releases = "$store/releases"
     let place = "$releases/${order.release}"
     ensure(!std.sys.Fs.exists(place)?, "release already exists (immutable)")?

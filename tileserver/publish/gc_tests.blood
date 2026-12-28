@@ -1,7 +1,7 @@
 namespace tiles
 
 test "gc finds and removes what no release needs, once the last change has settled" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let dir = std.os.temp_dir("/tmp", "tiles")?
         defer { std.sys.Fs.remove_tree(dir) ?? () }
         let _ = fixture_layers(dir)?
@@ -40,7 +40,7 @@ test "gc finds and removes what no release needs, once the last change has settl
 }
 
 test "one program at a time writes to a store" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let dir = std.os.temp_dir("/tmp", "tiles")?
         defer { std.sys.Fs.remove_tree(dir) ?? () }
         let path = "$dir/.writer.lock"
