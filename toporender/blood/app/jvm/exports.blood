@@ -65,56 +65,63 @@ pub fn jvm_pick(_env: u64, _class: u64, at: i32) -> i32 {
     four[at.to_u64()]
 }
 
-/// What the threads are to do with the Java object `sink`.
-@derive(Copy)
-priv struct Errand { vm: app.Vm, sink: u64, block: u64, done: u64, number: i32, count: i32 }
+/// What a thread is to do with a `TopoSink`, by its handle. The last thread to end lets go of that.
+priv linear struct Errand { sink: Shared<u64>, number: i32, count: i32 }
 
 priv shareable extern service Entry { @c_symbol("jvm_thread") fn thread() -> std.ffi.CFn<u64> }
 
-/// Start `threads` threads that each ask `sink.block` for `count` arrays and tell `sink.done` their sums: -1 for null, -2 for
-/// an exception. Nobody waits for them here. `sink` is never let go of. How many started.
+/// Start `threads` threads that each ask `sink` for `count` blocks of 1000 bytes. What came is given back to its `reject`: the
+/// bytes, or the status alone if it is not the 1 for bytes. Then its `detail` and `repaint` are called. Nobody waits for the
+/// threads. How many started, or -1 for an object that is no sink.
 @export("Java_JniTest_send")
 pub fn jvm_send(env: u64, _class: u64, sink: u64, threads: i32, count: i32) -> i32 {
     provide { std.Unsafe } { provide { app.Jni, app.Pthread, Entry } {
-        let e = app.Env { raw: env }
-        let .Some(block) = e.method(sink, c"block", c"(IJ)[B") else { return -1 }
-        let .Some(done) = e.method(sink, c"done", c"(IJ)V") else { return -1 }
-        if e.method(sink, c"nothing", c"()V") is .Some(_) { return -2 }
-        let kept = e.keep(sink)
+        let handle = app.sink_open(app.Env { raw: env }, sink)
+        if handle == 0 { return -1 }
+        let held = Shared.new(handle)
         let started: i32 = 0
         for number in 0..threads {
-            let errand = std.hot.box_new_shared(Errand { vm: e.vm(), sink: kept, block, done, number, count })
-            if (try app.thread_start(Entry.thread().raw(), errand)).is_ok() { started += 1 }
+            if errand_start(Errand { sink: held.share(), number, count }) { started += 1 }
         }
+        errand_end(move held)
         started
     } }
+}
+
+priv fn errand_start(move own: Errand) -> bool needs { std.Unsafe, app.Jni, app.Pthread, Entry } {
+    match std.hot.try_box_new_shared(move own) {
+        .Ok(errand) => (try app.thread_start(Entry.thread().raw(), errand)).is_ok()
+        .Err(back) => {
+            let Errand { sink, .. } = move back
+            errand_end(move sink)
+            false
+        }
+    }
 }
 
 @c_fn("jvm_thread")
 pub fn jvm_thread(errand: u64) -> u64 {
     let .Some(own) = std.hot.try_box_into_inner<Errand>(errand) else { return 0 }
+    let Errand { sink, number, count } = move own
     provide { std.Unsafe } { provide { app.Jni, app.Pthread } {
-        app.thread_rename("test-${own.number}")
+        app.thread_rename("test-$number")
         app.thread_lower()
-        errand_run(own)
-        own.vm.leave()
+        let handle = sink.with { h => h }
+        for i in 0..count {
+            let tile = app.Tile { source: number, level: i, x: -number, y: std.i32.MIN + i, offset: 5_000_000_000 + i.to_u64(), len: 1000, reserved: 0 }
+            let block: Vec<u8> = Vec.filled(1000, 0)
+            let status = app.sink_block(handle, tile, mut block)
+            if status != 1 { block = [status.to_u8()] }
+            app.sink_reject(handle, tile, block)
+            app.sink_detail(handle, i.to_u32())
+            app.sink_repaint(handle)
+        }
+        app.sink_leave(handle)
+        errand_end(move sink)
     } }
     0
 }
 
-priv fn errand_run(own: Errand) needs { std.Unsafe, app.Jni, app.Pthread } {
-    for i in 0..own.count {
-        let .Some(e) = own.vm.join() else { return }
-        let number = own.number * own.count + i
-        let array = e.call_object(own.sink, own.block, [app.jni_int(number), number.to_i64().to_u64()])
-        let sum: i64 = if e.threw() { -2 } else {
-            match e.bytes(array) {
-                .Some(bytes) => bytes.fold(0, { sum, b => sum + b.to_i64() })
-                .None => -1
-            }
-        }
-        e.forget(array)
-        e.call(own.sink, own.done, [app.jni_int(number), sum.to_u64()])
-        let _ = e.threw()
-    }
+priv fn errand_end(move sink: Shared<u64>) needs { std.Unsafe, app.Jni, app.Pthread } {
+    Shared.release_with(move sink) { move handle => app.sink_release(handle) }
 }
