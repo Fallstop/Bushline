@@ -19,14 +19,14 @@ test "gc finds and removes what no release needs, once the last change has settl
         assert gc(dir, true)? == Swept { files: 0, bytes: 0 }
 
         let ones = "1".repeat(64)
-        save("$dir/objects/$ones.pmtiles", "stray")?
-        save("$dir/dataset-objects/$ones.geojson.gz", "12")?
-        save("$dir/media-objects/$ones.avif", "123")?
+        std.sys.Fs.write_atomic("$dir/objects/$ones.pmtiles", "stray")?
+        std.sys.Fs.write_atomic("$dir/dataset-objects/$ones.geojson.gz", "12")?
+        std.sys.Fs.write_atomic("$dir/media-objects/$ones.avif", "123")?
         // The hash of an object in use, but not in its folder.
-        save("$dir/objects/$a.avif", "1234")?
+        std.sys.Fs.write_atomic("$dir/objects/$a.avif", "1234")?
         std.sys.Fs.make_dir_all("$dir/releases/zero/layers/x")?
-        save("$dir/releases/zero/layers/x/cells.json", "{}")?
-        save("$dir/releases/zero/release.json", "{ }")?
+        std.sys.Fs.write_atomic("$dir/releases/zero/layers/x/cells.json", "{}")?
+        std.sys.Fs.write_atomic("$dir/releases/zero/release.json", "{ }")?
         std.sys.Fs.make_dir_all("$dir/objects/folder")?
         for delete in [false, true] { assert gc(dir, delete)? == Swept { files: 6, bytes: 19 } }
         assert gc(dir, true)? == Swept { files: 0, bytes: 0 }

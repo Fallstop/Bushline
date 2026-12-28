@@ -49,7 +49,7 @@ test "configs with a mistake in them" {
             (input, "\"description\":\"\"", "set exactly one of input and cells"),
             ("https://", "http://", "each source needs id, title"),
         ] {
-            save("$dir/x.json", swap(good, from, to))?
+            std.sys.Fs.write_atomic("$dir/x.json", swap(good, from, to))?
             assert fixture_says("$dir/store", fixture_order("one", ["$dir/x.json"])).starts_with(why)
         }
     }

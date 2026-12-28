@@ -5,9 +5,9 @@ priv const HUTS: str = "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":
 
 /// Write a dataset with these tracks and two huts into `dir`, with `media` in its config, and answer the config's path.
 priv fn dataset_files(dir: str, tracks: str, media: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
-    save("$dir/tracks.geojson", tracks)?
-    save("$dir/huts.geojson", HUTS)?
-    save("$dir/doc.json", "{\"id\":\"doc\",\"name\":\"D\",\"snapshotDate\":\"2026-11-03\",\"attribution\":\"Nobody\",\"sources\":[$FIXTURE_SOURCE],\"files\":[{\"id\":\"tracks\",\"path\":\"$dir/tracks.geojson\"},{\"id\":\"huts\",\"path\":\"$dir/huts.geojson\"}]$media}")?
+    std.sys.Fs.write_atomic("$dir/tracks.geojson", tracks)?
+    std.sys.Fs.write_atomic("$dir/huts.geojson", HUTS)?
+    std.sys.Fs.write_atomic("$dir/doc.json", "{\"id\":\"doc\",\"name\":\"D\",\"snapshotDate\":\"2026-11-03\",\"attribution\":\"Nobody\",\"sources\":[$FIXTURE_SOURCE],\"files\":[{\"id\":\"tracks\",\"path\":\"$dir/tracks.geojson\"},{\"id\":\"huts\",\"path\":\"$dir/huts.geojson\"}]$media}")?
     "$dir/doc.json"
 }
 
@@ -44,7 +44,7 @@ test "a dataset is published packed, with what clients check it by" {
         assert record.datasets[0].sha256 == Tag.of(bytes) && record.datasets[0].bytes == bytes.len()
         assert before.datasets[0].sha256 == record.datasets[0].sha256 && before.datasets[0].url != record.datasets[0].url
         // A damaged object is made anew.
-        save((Named { kind: .Dataset, tag: doc.files[0].sha256 }).path(dir), "damaged")?
+        std.sys.Fs.write_atomic((Named { kind: .Dataset, tag: doc.files[0].sha256 }).path(dir), "damaged")?
         assemble(dir, dataset_order("four", dir, ["$dir/doc.json"]))?
         assert std.sys.Fs.read((Named { kind: .Dataset, tag: doc.files[0].sha256 }).path(dir))? == packed
     }
@@ -70,10 +70,10 @@ test "datasets with a mistake in them stop the release" {
             ("\"huts\"", "\"tracks\"", "dataset file IDs must be valid and unique"), ("\"name\"", "\"extra\":1,\"name\"", "config $dir/doc.json: `extra` at byte"),
             ("\"files\":[", "\"files\":[],\"files\":[", "config $dir/doc.json: `files` at byte"),
         ] {
-            save(config, swap(good, from, to))?
+            std.sys.Fs.write_atomic(config, swap(good, from, to))?
             assert fixture_says(dir, dataset_order("one", dir, [config.clone()])).starts_with(why)
         }
-        save(config, good)?
+        std.sys.Fs.write_atomic(config, good)?
         assert fixture_says(dir, dataset_order("one", dir, [config.clone(), config])) == "duplicate dataset ID doc"
         assert !std.sys.Fs.exists("$dir/current.json")?
     }
@@ -85,7 +85,7 @@ priv fn photo(text: str) -> str { "\u{0}\u{0}\u{0}\u{1c}ftypavif\u{0}\u{0}\u{0}\
 /// Write a photo into a folder under the hash of its bytes, and answer that.
 priv fn photo_file(dir: str, bytes: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let hash = Tag.of(bytes).hash()
-    save("$dir/$hash.avif", bytes)?
+    std.sys.Fs.write_atomic("$dir/$hash.avif", bytes)?
     hash
 }
 
@@ -127,7 +127,7 @@ test "photos have to be the ones the dataset links to" {
             ("${Tag.of("a picture of some other kind").hash()}.avif", "a picture of some other kind", "media object ${Tag.of("a picture of some other kind").hash()}.avif is not the AVIF its name hashes to"),
             ("notes.txt", "x", "unexpected media file notes.txt"),
         ] {
-            save("$dir/photos/$name", bytes)?
+            std.sys.Fs.write_atomic("$dir/photos/$name", bytes)?
             assert fixture_says(dir, dataset_order("one", dir, [dataset_files(dir, with_links(a), media)?])) == why
             std.sys.Fs.remove("$dir/photos/$name")?
         }
