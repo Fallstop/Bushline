@@ -10,7 +10,6 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeout
 import nz.bushline.app.offline.AreaRecord
 import nz.bushline.app.offline.AreaTopo
 import nz.bushline.app.offline.TOPO_LAYER
@@ -266,7 +265,8 @@ class DrawnTilesTest {
         val tiles = tiles(packs)
         val said = mutableListOf<String>()
         backgroundScope.launch { tiles.kept.collect { if (it != said.lastOrNull()) said += it } }
-        suspend fun until(count: Int) = withTimeout(60_000) { while (said.size < count) kotlinx.coroutines.delay(1) }
+        // The disk is read in real time, and a limit here would be in the test's own, which flies.
+        suspend fun until(count: Int) { while (said.size < count) kotlinx.coroutines.delay(1) }
         until(1)
         packs.start()
         packs.packs.first { it.isNotEmpty() }
