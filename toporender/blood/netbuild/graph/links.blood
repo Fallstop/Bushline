@@ -55,11 +55,8 @@ priv fn link_dead_ends(mut p: Pieces) -> u64 {
     for link in links {
         // The two ends of one short edge are already joined, by that edge.
         if only[link.0.to_u64()] == only[link.1.to_u64()] { continue }
-        let first = p.points.len().to_u32()
-        p.points.push(p.at[link.0.to_u64()])
-        p.points.push(p.at[link.1.to_u64()])
         let attr = net.Attr { class: .Off, flags: 0, name: net.NO_NAME }
-        p.pieces.push(Piece { a: link.0, b: link.1, line: NO_LINE, from: 0.0, to: 0.0, first, last: first + 2, attr })
+        p.pieces.push(Piece { a: link.0, b: link.1, line: NO_LINE, from: 0.0, to: 0.0, first: 0, last: 0, attr })
         made += 1
     }
     made

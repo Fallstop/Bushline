@@ -35,8 +35,7 @@ priv struct Laid {
 
 /// Compares every track with the lines, adds the stretches that run alone as new lines, and answers where the rest
 /// lie on existing ones.
-priv fn lay_tracks(mut input: Input, tracks: [Track], mut stats: Stats) -> Vec<Match> {
-    let index = segments_of(input.lines)
+priv fn lay_tracks(mut input: Input, index: Segments, tracks: [Track], mut stats: Stats) -> Vec<Match> {
     let laid = Laid { matches: [], alone: Lines.new(), alone_tracks: [], matched: 0.0 }
     for i in 0..tracks.len() {
         laid.matched = 0.0
@@ -99,9 +98,9 @@ priv fn lay_part(l: Lines, index: Segments, part: [net.Ground], track: u32, mut 
 
 /// The place on a line that a place on a track matches.
 priv fn same_way(l: Lines, index: Segments, p: OnLine) -> Option<OnLinz> {
-    let hit = segments_nearest(index, l, p.at, NEAR) { s =>
-        let a = l.points[s.at.to_u64()]
-        let b = l.points[s.at.to_u64() + 1]
+    let hit = segments_nearest(index, l, p.at, NEAR) { at =>
+        let a = l.points[at]
+        let b = l.points[at + 1]
         let d = distance(a, b)
         d > 0.0 && agree(p.way, b.x - a.x, b.y - a.y, d) >= SAME_WAY
     }

@@ -26,9 +26,6 @@ priv fn length_of(line: [net.Ground]) -> f64 {
     sum
 }
 
-/// Metres from a line's start to a place on the stretch from its point `at` to the next.
-priv fn along_to(line: [net.Ground], at: u64, part: f64) -> f64 { length_of(line[..at + 1]) + distance(line[at], line[at + 1]) * part }
-
 /// The part of a line between two distances along it, `from` before `to`, goes to the end of `out`. Answers how many
 /// points that is.
 priv fn cut_line(line: [net.Ground], from: f64, to: f64, mut out: Vec<net.Ground>) -> u64 {

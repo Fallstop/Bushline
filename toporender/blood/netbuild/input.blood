@@ -11,9 +11,14 @@ pub struct Line {
 }
 
 /// Lines and their points, in NZTM metres.
-pub struct Lines { pub points: Vec<net.Ground>, pub lines: Vec<Line> }
+pub struct Lines {
+    pub points: Vec<net.Ground>
+    pub lines: Vec<Line>
+    /// For each point the metres to it along its line.
+    priv along: Vec<f64>
+}
 
-pub fn Lines.new() -> Lines { Lines { points: [], lines: [] } }
+pub fn Lines.new() -> Lines { Lines { points: [], lines: [], along: [] } }
 
 pub fn Lines.add(mut l: Lines, points: [net.Ground], attr: net.Attr, tol: f64) {
     let from = l.points.len()
@@ -26,6 +31,12 @@ priv fn end_line(mut l: Lines, from: u64, attr: net.Attr, tol: f64) {
     if l.points.len() < from + 2 {
         l.points.truncate(from)
         return
+    }
+    let metres: f64 = 0.0
+    l.along.push(metres)
+    for i in from + 1..l.points.len() {
+        metres += distance(l.points[i - 1], l.points[i])
+        l.along.push(metres)
     }
     l.lines.push(Line { from: from.to_u32(), to: l.points.len().to_u32(), attr, tol })
 }

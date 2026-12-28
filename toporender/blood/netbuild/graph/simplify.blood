@@ -1,0 +1,80 @@
+// Kernel: farthest measures four points at a time.
+// Reference: netbuild/graph/simplify_tests.blood#ref_farthest
+// Test: netbuild/graph/simplify_tests.blood#the farthest point is the one found by looking at each
+namespace netbuild
+
+/// Scratch of `simplify`.
+priv struct Shaper { priv keep: Vec<bool>, priv stack: Vec<(u64, u64)> }
+
+/// Writes over `out` the points between a line's ends that it needs to stay within `tol`, after Douglas and Peucker.
+priv fn simplify(mut s: Shaper, line: [net.Ground], tol: f64, mut out: Vec<net.Ground>) {
+    out.clear()
+    if line.len() < 3 { return }
+    s.keep.clear()
+    for _ in line { s.keep.push(false) }
+    s.stack.push((0, line.len() - 1))
+    while !s.stack.is_empty() {
+        let (a, b) = s.stack[s.stack.len() - 1]
+        s.stack.truncate(s.stack.len() - 1)
+        let worst = farthest(line, a, b, tol)
+        if worst > 0 {
+            s.keep[worst] = true
+            if worst > a + 1 { s.stack.push((a, worst)) }
+            if worst + 1 < b { s.stack.push((worst, b)) }
+        }
+    }
+    for i in 1..line.len() - 1 { if s.keep[i] { out.push(line[i]) } }
+}
+
+/// The point between points `a` and `b` that is farthest from the stretch between these two, the first of equals; 0 if
+/// none is farther than `tol`.
+priv fn farthest(line: [net.Ground], a: u64, b: u64, tol: f64) -> u64 {
+    let from = line[a]
+    let (dx, dy) = (line[b].x - from.x, line[b].y - from.y)
+    // Where the two are one point, what is divided by it is nothing.
+    let square = if line[b] == from { 1.0 } else { dx * dx + dy * dy }
+    let i = a + 1
+    let worst: u64 = 0
+    let far = tol
+    if b - i >= 8 {
+        let (ax, ay) = (std.simd.f64x4.splat(from.x), std.simd.f64x4.splat(from.y))
+        let (dx4, dy4, square4) = (std.simd.f64x4.splat(dx), std.simd.f64x4.splat(dy), std.simd.f64x4.splat(square))
+        let (zero, one) = (std.simd.f64x4.splat(0.0), std.simd.f64x4.splat(1.0))
+        // Each lane keeps its own farthest and the step it was found in.
+        let (far4, found, step) = (std.simd.f64x4.splat(tol), zero, one)
+        while i + 4 <= b {
+            let p = line[i..i + 4]
+            let px = std.simd.f64x4.from_array([p[0].x, p[1].x, p[2].x, p[3].x])
+            let py = std.simd.f64x4.from_array([p[0].y, p[1].y, p[2].y, p[3].y])
+            let part = ((px - ax) * dx4 + (py - ay) * dy4) / square4
+            part = std.simd.f64x4.select(part < zero, zero, std.simd.f64x4.select(part > one, one, part))
+            let x = ax + dx4 * part - px
+            let y = ay + dy4 * part - py
+            let away = std.simd.f64x4.sqrt(x * x + y * y)
+            let more = away > far4
+            far4 = std.simd.f64x4.select(more, away, far4)
+            found = std.simd.f64x4.select(more, step, found)
+            step = step + one
+            i += 4
+        }
+        for lane in 0..4 {
+            let steps = found.lane(lane).to_u64()
+            if steps == 0 { continue }
+            let at = a + 1 + (steps - 1) * 4 + lane
+            let away = far4.lane(lane)
+            if away > far || (away == far && at < worst) {
+                worst = at
+                far = away
+            }
+        }
+    }
+    while i < b {
+        let away = near_on(line[i], from, line[b]).square.sqrt()
+        if away > far {
+            worst = i
+            far = away
+        }
+        i += 1
+    }
+    worst
+}

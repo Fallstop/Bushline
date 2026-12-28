@@ -1,106 +1,241 @@
 namespace netbuild
 
-/// The side of a cell in metres.
+/// The side of a cell in metres, and of a block in cells.
 priv const CELL: f64 = 64.0
+priv const BLOCK: i32 = 64
 
 /// A stretch between two points of a line: the line, and the first of the two among `Lines.points`.
 @derive(Copy)
 priv struct Segment { priv line: u32, priv at: u32 }
 
-@derive(Copy)
-priv struct InColumn { priv row: i32, priv segment: Segment }
+// An index holds runs: the stretches of a line from the one that enters a cell to the one that leaves it. A run is one
+// number, its cell in a block, its line and its first stretch, so that a block's runs sort by cell, then by line and
+// then along it. The cell means nothing once the index is made.
+priv const POINT_BITS: u64 = 30
+priv const LINE_BITS: u64 = 22
 
-/// Every stretch of every line in a flat grid, for "what is near here". A stretch is in each cell its box touches.
+@inline(always) priv fn run_line(run: u64) -> u32 { (run >> POINT_BITS & (1 << LINE_BITS) - 1).to_u32() }
+
+/// A column of blocks: its lowest row, and where `Segments.blocks` has its rows from there on.
+@derive(Copy)
+priv struct Column { priv low: i32, priv at: u32, priv rows: u32 }
+
+/// A row of a block: a bit for each cell that holds anything, and how many such cells come before.
+@derive(Copy)
+priv struct CellRow { priv bits: u64, priv before: u32 }
+
+/// The stretches of some lines in a flat grid, for "what is near here". A stretch is in each cell its box touches.
 priv struct Segments {
-    /// The first column of cells, and where each column's cells start among `rows`; one more to end the last.
     priv first: i32
-    priv columns: Vec<u32>
-    /// The row of each cell that holds anything, and where its stretches start; one more to end the last.
-    priv rows: Vec<i32>
+    priv columns: Vec<Column>
+    /// The number of each block, or `EMPTY`.
+    priv blocks: Vec<u32>
+    /// `BLOCK` for each numbered block.
+    priv rows: Vec<CellRow>
+    /// Where each cell that holds anything starts among `runs`; one more to end the last.
     priv starts: Vec<u32>
-    /// In a cell by line and then along it.
-    priv segments: Vec<Segment>
+    priv runs: Vec<u64>
 }
+
+priv const EMPTY: u32 = std.u32.MAX
 
 /// Cells from one to another, both included.
 @derive(Copy)
 priv struct Cells { priv x0: i32, priv x1: i32, priv y0: i32, priv y1: i32 }
 
-@inline priv fn cell_of(v: f64) -> i32 { (v / CELL).floor().to_i32() }
-
-@inline priv fn cells_between(a: net.Ground, b: net.Ground) -> Cells {
-    Cells { x0: cell_of(a.x.min(b.x)), x1: cell_of(a.x.max(b.x)), y0: cell_of(a.y.min(b.y)), y1: cell_of(a.y.max(b.y)) }
-}
+@inline(always) priv fn cell_of(v: f64) -> i32 { (v / CELL).floor().to_i32() }
 
 /// The cells within `r` of a point.
 priv fn cells_near(p: net.Ground, r: f64) -> Cells {
     Cells { x0: cell_of(p.x - r), x1: cell_of(p.x + r), y0: cell_of(p.y - r), y1: cell_of(p.y + r) }
 }
 
-priv fn segments_of(l: Lines) -> Segments {
+/// Whether a point lies in a cell.
+@inline(always) priv fn in_cell(p: net.Ground, x: f64, y: f64) -> bool { p.x >= x * CELL && p.x < (x + 1.0) * CELL && p.y >= y * CELL && p.y < (y + 1.0) * CELL }
+
+/// Calls `visit` with the cell and the first stretch of each of a line's runs.
+@inline(always) priv fn each_run(l: Lines, line: Line, visit: (i32, i32, u32) -> ()) {
+    let (x, y): (i32, i32) = (0, 0)
+    for i in line.from..line.to {
+        let p = l.points[i.to_u64()]
+        let begins = i == line.from
+        if !begins && in_cell(p, x.to_f64(), y.to_f64()) { continue }
+        let (to_x, to_y) = (cell_of(p.x), cell_of(p.y))
+        if begins {
+            x = to_x
+            y = to_y
+        }
+        for cx in std.num.min(x, to_x)..=std.num.max(x, to_x) {
+            for cy in std.num.min(y, to_y)..=std.num.max(y, to_y) {
+                // The run of the cell it comes from goes on through this stretch.
+                if begins || cx != x || cy != y { visit(cx, cy, if begins { i } else { i - 1 }) }
+            }
+        }
+        x = to_x
+        y = to_y
+    }
+}
+
+/// Calls `visit` with the first point of each stretch of a run of cell (`x`, `y`).
+@inline(always) priv fn each_stretch(l: Lines, run: u64, x: i32, y: i32, visit: (u64) -> ()) {
+    let at = run & (1 << POINT_BITS) - 1
+    let more = true
+    while more {
+        visit(at)
+        at += 1
+        more = in_cell(l.points[at], x.to_f64(), y.to_f64()) && at + 1 < l.lines[run_line(run).to_u64()].to.to_u64()
+    }
+}
+
+/// The stretches of the lines from number `from` on.
+priv fn segments_of(l: Lines, from: u32) -> Segments {
+    assert l.points.len() < 1 << POINT_BITS && l.lines.len() < 1 << LINE_BITS
+    let out = Segments { first: 0, columns: [], blocks: [], rows: [], starts: [], runs: [] }
+    let lines = l.lines[from.to_u64()..]
+    if !lines.is_empty() {
+        lay_columns(l, lines, mut out)
+        // Sorted into blocks by counting, then each block into cells.
+        let ends = Vec.filled<u32>(out.blocks.len(), 0)
+        for line in lines { each_run(l, line) { x, y, _ => ends[block_place(out, x, y)] += 1 } }
+        for i in 1..ends.len() { ends[i] += ends[i - 1] }
+        let free: Vec<u32> = [0]
+        for end in ends[..ends.len() - 1] { free.push(end) }
+        let runs = Vec.filled<u64>(ends[ends.len() - 1].to_u64(), 0)
+        for i in 0..lines.len() {
+            let line = (from.to_u64() + i) << POINT_BITS
+            each_run(l, lines[i]) { x, y, at =>
+                let block = block_place(out, x, y)
+                let cell = ((y & BLOCK - 1) * BLOCK | x & BLOCK - 1).to_u64()
+                runs[free[block].to_u64()] = cell << (POINT_BITS + LINE_BITS) | line | at.to_u64()
+                free[block] += 1
+            }
+        }
+        out.runs = move runs
+        number_blocks(mut out, ends)
+    }
+    out.starts.push(out.runs.len().to_u32())
+    out
+}
+
+/// Finds which blocks there are to be.
+priv fn lay_columns(l: Lines, lines: [Line], mut out: Segments) {
+    let boxes: Vec<Cells> = []
     let first = std.i32.MAX
     let last = std.i32.MIN
-    for p in l.points {
-        first = std.num.min(first, cell_of(p.x))
-        last = std.num.max(last, cell_of(p.x))
+    for line in lines {
+        let low = l.points[line.from.to_u64()]
+        let high = low
+        for p in l.points[line.from.to_u64() + 1..line.to.to_u64()] {
+            low = net.Ground { x: if p.x < low.x { p.x } else { low.x }, y: if p.y < low.y { p.y } else { low.y } }
+            high = net.Ground { x: if p.x > high.x { p.x } else { high.x }, y: if p.y > high.y { p.y } else { high.y } }
+        }
+        let box = Cells { x0: cell_of(low.x) >> 6, x1: cell_of(high.x) >> 6, y0: cell_of(low.y) >> 6, y1: cell_of(high.y) >> 6 }
+        boxes.push(box)
+        first = std.num.min(first, box.x0)
+        last = std.num.max(last, box.x1)
     }
-    if l.points.is_empty() { return Segments { first: 0, columns: [0], rows: [], starts: [0], segments: [] } }
-    // Sorted into columns by counting, then each column by row.
-    let columns = Vec.filled<u32>((last - first).to_u64() + 2, 0)
-    for line in l.lines {
-        for at in line.from..line.to - 1 {
-            let c = cells_between(l.points[at.to_u64()], l.points[at.to_u64() + 1])
-            for x in c.x0..=c.x1 { columns[(x - first).to_u64() + 1] += (c.y1 - c.y0 + 1).to_u32() }
+    out.first = first
+    let n = (last - first).to_u64() + 1
+    let low = Vec.filled<i32>(n, std.i32.MAX)
+    let high = Vec.filled<i32>(n, std.i32.MIN)
+    for b in boxes {
+        for x in (b.x0 - first).to_u64()..=(b.x1 - first).to_u64() {
+            low[x] = std.num.min(low[x], b.y0)
+            high[x] = std.num.max(high[x], b.y1)
         }
     }
-    for i in 1..columns.len() { columns[i] += columns[i - 1] }
-    let free = columns.clone()
-    let found = Vec.filled<InColumn>(columns[columns.len() - 1].to_u64(), InColumn { row: 0, segment: Segment { line: 0, at: 0 } })
-    for i in 0..l.lines.len() {
-        for at in l.lines[i].from..l.lines[i].to - 1 {
-            let c = cells_between(l.points[at.to_u64()], l.points[at.to_u64() + 1])
-            for x in c.x0..=c.x1 {
-                for row in c.y0..=c.y1 {
-                    let place = free[(x - first).to_u64()]
-                    found[place.to_u64()] = InColumn { row, segment: Segment { line: i.to_u32(), at } }
-                    free[(x - first).to_u64()] = place + 1
+    let at: u32 = 0
+    for x in 0..n {
+        let rows = if high[x] < low[x] { 0 } else { (high[x] - low[x] + 1).to_u32() }
+        out.columns.push(Column { low: low[x], at, rows })
+        at += rows
+    }
+    out.blocks = Vec.filled<u32>(at.to_u64(), EMPTY)
+}
+
+/// Where `Segments.blocks` has the block of a cell that is in one.
+@inline(always) priv fn block_place(s: Segments, x: i32, y: i32) -> u64 {
+    let c = s.columns[((x >> 6) - s.first).to_u64()]
+    c.at.to_u64() + ((y >> 6) - c.low).to_u64()
+}
+
+/// Numbers the blocks that hold anything, and sorts the runs of each, which end at `ends`, by cell.
+priv fn number_blocks(mut out: Segments, ends: [u32]) {
+    let count = Vec.filled<u32>((BLOCK * BLOCK).to_u64(), 0)
+    let scratch: Vec<u64> = []
+    let from: u64 = 0
+    for block in 0..ends.len() {
+        let to = ends[block].to_u64()
+        if to == from { continue }
+        out.blocks[block] = (out.rows.len() / BLOCK.to_u64()).to_u32()
+        let bits: [u64; 64] = [0; 64]
+        scratch.clear()
+        for s in out.runs[from..to] {
+            let cell = s >> (POINT_BITS + LINE_BITS)
+            count[cell] += 1
+            bits[cell >> 6] |= 1 << (cell & 63)
+            scratch.push(s)
+        }
+        let start = from.to_u32()
+        for y in 0..64u64 {
+            out.rows.push(CellRow { bits: bits[y], before: out.starts.len().to_u32() })
+            let left = bits[y]
+            while left != 0 {
+                let cell = y << 6 | left.trailing_zeros()
+                left &= left - 1
+                out.starts.push(start)
+                let n = count[cell]
+                count[cell] = start
+                start += n
+            }
+        }
+        for s in scratch {
+            let cell = s >> (POINT_BITS + LINE_BITS)
+            out.runs[count[cell].to_u64()] = s
+            count[cell] += 1
+        }
+        for s in scratch { count[s >> (POINT_BITS + LINE_BITS)] = 0 }
+        from = to
+    }
+}
+
+/// The runs of a cell, by line and then along it.
+@inline priv fn segments_in(s: Segments, x: i32, y: i32) -> [u64] from { s } {
+    let column = (x >> 6).to_i64() - s.first.to_i64()
+    if column < 0 || column >= s.columns.len().to_i64() { return s.runs[0..0] }
+    let c = s.columns[column.to_u64()]
+    let row = (y >> 6).to_i64() - c.low.to_i64()
+    if row < 0 || row >= c.rows.to_i64() { return s.runs[0..0] }
+    let block = s.blocks[c.at.to_u64() + row.to_u64()]
+    if block == EMPTY { return s.runs[0..0] }
+    let cells = s.rows[block.to_u64() << 6 | (y & 63).to_u64()]
+    let bit = 1u64 << (x & 63).to_u64()
+    if cells.bits & bit == 0 { return s.runs[0..0] }
+    let cell = cells.before.to_u64() + (cells.bits & bit - 1).popcount()
+    s.runs[s.starts[cell].to_u64()..s.starts[cell + 1].to_u64()]
+}
+
+/// Calls `visit` with every cell that holds anything.
+@inline priv fn segments_cells(s: Segments, visit: (i32, i32, [u64]) -> ()) {
+    for column in 0..s.columns.len() {
+        let c = s.columns[column]
+        for row in 0..c.rows {
+            let block = s.blocks[(c.at + row).to_u64()]
+            if block == EMPTY { continue }
+            for y in 0..64u64 {
+                let cells = s.rows[block.to_u64() << 6 | y]
+                let left = cells.bits
+                let cell = cells.before.to_u64()
+                while left != 0 {
+                    let x = left.trailing_zeros().to_i32()
+                    left &= left - 1
+                    let here = s.runs.view_of()[s.starts[cell].to_u64()..s.starts[cell + 1].to_u64()]
+                    visit((s.first + column.to_i32()) * BLOCK + x, (c.low + row.to_i32()) * BLOCK + y.to_i32(), here)
+                    cell += 1
                 }
             }
         }
     }
-    let out = Segments { first, columns: [], rows: [], starts: [], segments: Vec.with_capacity<Segment>(found.len()) }
-    let order: Vec<u64> = []
-    for c in 1..columns.len() {
-        let from = columns[c - 1].to_u64()
-        let to = columns[c].to_u64()
-        out.columns.push(out.rows.len().to_u32())
-        // The row above, as a number without a sign, and the place in the column, which keeps the order there was.
-        order.clear()
-        for i in from..to { order.push((found[i].row.to_i64() - std.i32.MIN.to_i64()).to_u64() << 32 | (i - from)) }
-        order.sort()
-        for i in 0..order.len() {
-            let entry = found[from + (order[i] & 0xffff_ffff)]
-            if i == 0 || entry.row != out.rows[out.rows.len() - 1] {
-                out.rows.push(entry.row)
-                out.starts.push(out.segments.len().to_u32())
-            }
-            out.segments.push(entry.segment)
-        }
-    }
-    out.columns.push(out.rows.len().to_u32())
-    out.starts.push(out.segments.len().to_u32())
-    move out
-}
-
-/// What is in a cell.
-priv fn segments_in(s: Segments, x: i32, y: i32) -> [Segment] from { s } {
-    let column = x.to_i64() - s.first.to_i64()
-    if column < 0 || column.to_u64() + 1 >= s.columns.len() { return s.segments[0..0] }
-    let from = s.columns[column.to_u64()].to_u64()
-    let to = s.columns[column.to_u64() + 1].to_u64()
-    let cell = from + s.rows[from..to].partition_point { row => row < y }
-    if cell == to || s.rows[cell] != y { return s.segments[0..0] }
-    s.segments[s.starts[cell].to_u64()..s.starts[cell + 1].to_u64()]
 }
 
 /// A place on a line: the stretch, how far along it from 0 to 1, and the metres to it.
@@ -108,17 +243,19 @@ priv fn segments_in(s: Segments, x: i32, y: i32) -> [Segment] from { s } {
 priv struct Hit { priv segment: Segment, priv part: f64, priv away: f64 }
 
 /// The nearest place on any line within `r` of `p`, on a stretch that `keep` accepts.
-priv fn segments_nearest(s: Segments, l: Lines, p: net.Ground, r: f64, keep: (Segment) -> bool) -> Option<Hit> {
+@inline priv fn segments_nearest(s: Segments, l: Lines, p: net.Ground, r: f64, keep: (u64) -> bool) -> Option<Hit> {
     let best: Option<Hit> = .None
     let least = std.f64.INFINITY
     let c = cells_near(p, r)
     for x in c.x0..=c.x1 {
         for y in c.y0..=c.y1 {
-            for segment in segments_in(s, x, y) {
-                let near = near_on(p, l.points[segment.at.to_u64()], l.points[segment.at.to_u64() + 1])
-                if near.square <= r * r && near.square < least && keep(segment) {
-                    least = near.square
-                    best = .Some(Hit { segment, part: near.part, away: near.square.sqrt() })
+            for run in segments_in(s, x, y) {
+                each_stretch(l, run, x, y) { at =>
+                    let near = near_on(p, l.points[at], l.points[at + 1])
+                    if near.square <= r * r && near.square < least && keep(at) {
+                        least = near.square
+                        best = .Some(Hit { segment: Segment { line: run_line(run), at: at.to_u32() }, part: near.part, away: near.square.sqrt() })
+                    }
                 }
             }
         }
@@ -131,5 +268,6 @@ priv fn hit_place(l: Lines, h: Hit) -> net.Ground { between(l.points[h.segment.a
 
 /// Metres from its line's start to a hit.
 priv fn hit_along(l: Lines, h: Hit) -> f64 {
-    along_to(l.line(h.segment.line), (h.segment.at - l.lines[h.segment.line.to_u64()].from).to_u64(), h.part)
+    let at = h.segment.at.to_u64()
+    l.along[at] + distance(l.points[at], l.points[at + 1]) * h.part
 }
