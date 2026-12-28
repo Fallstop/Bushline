@@ -2,7 +2,7 @@
 #include "scratch.h"
 #include <string.h>
 
-// The twin of toporender/crates/topo-watch/src/codec.rs, which explains the
+// The twin of toporender/blood/watch/coder.blood, which explains the
 // format. This one is written for speed: a screen is nine tiles or more.
 #pragma GCC optimize("O2")
 

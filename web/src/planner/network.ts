@@ -15,7 +15,7 @@ const utf8 = new TextDecoder();
 /** Tiles fetched for one answer. The whole network is about two thirds of this. */
 const MOST_TILES = 2000;
 
-/** The little-endian answers that toporender/blood/net/session.blood describes. */
+/** The same little-endian wire format as NetWire on Android (toporender/blood/net/session.blood). */
 class Bytes {
   view: DataView;
   p = 0;

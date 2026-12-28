@@ -1,0 +1,26 @@
+namespace linz
+
+/// The box of no points.
+priv const BOX_NONE: topo.Box = topo.Box {
+    min_x: std.f64.INFINITY, min_y: std.f64.INFINITY, max_x: std.f64.NEG_INFINITY, max_y: std.f64.NEG_INFINITY
+}
+
+/// The box that touches every other.
+pub const EVERYWHERE: topo.Box = topo.Box {
+    min_x: std.f64.NEG_INFINITY, min_y: std.f64.NEG_INFINITY, max_x: std.f64.INFINITY, max_y: std.f64.INFINITY
+}
+
+@inline priv fn box_with(b: topo.Box, p: topo.Ground) -> topo.Box {
+    // Not `min` and `max`: those also order the two zeros, which takes several instructions more and matters to no box.
+    topo.Box {
+        min_x: if p.x < b.min_x { p.x } else { b.min_x }
+        min_y: if p.y < b.min_y { p.y } else { b.min_y }
+        max_x: if p.x > b.max_x { p.x } else { b.max_x }
+        max_y: if p.y > b.max_y { p.y } else { b.max_y }
+    }
+}
+
+/// Whether two boxes meet, if only along an edge.
+@inline priv fn box_touches(a: topo.Box, b: topo.Box) -> bool {
+    a.max_x >= b.min_x && a.min_x <= b.max_x && a.max_y >= b.min_y && a.min_y <= b.max_y
+}

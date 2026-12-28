@@ -1,0 +1,136 @@
+namespace carto
+
+/// A mask as it is defined: every side of every ring, tried one by one.
+priv struct PlainMask { sides: Vec<(topo.Ground, topo.Ground)>, box: topo.Box }
+
+priv fn plain_mask(rings: [Vec<topo.Ground>]) -> PlainMask {
+    let (sides, box): (Vec<(topo.Ground, topo.Ground)>, topo.Box) = ([], BOX_NONE)
+    for ring in rings {
+        for i in 0..ring.len() { sides.push((ring[i], ring[(i + 1) % ring.len()])) }
+        box = box_union(box, ref_box_of(ring))
+    }
+    PlainMask { sides, box }
+}
+
+/// Whether a line east from `p` crosses an odd number of sides.
+priv fn plain_holds(m: PlainMask, p: topo.Ground) -> bool {
+    let inside = false
+    for (a, b) in m.sides {
+        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x { inside = !inside }
+    }
+    inside
+}
+
+/// How far along the segment from `a` to `b` it crosses each side, smallest first and each once.
+priv fn plain_crossings(m: PlainMask, a: topo.Ground, b: topo.Ground) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let (dx, dy) = (b.x - a.x, b.y - a.y)
+    for (c, d) in m.sides {
+        let (ex, ey) = (d.x - c.x, d.y - c.y)
+        let den = dx * ey - dy * ex
+        if den.abs() < 1e-12 { continue }
+        let t = ((c.x - a.x) * ey - (c.y - a.y) * ex) / den
+        let u = ((c.x - a.x) * dy - (c.y - a.y) * dx) / den
+        if t > 0.0 && t < 1.0 && u >= 0.0 && u <= 1.0 && !out.contains(t) { out.push(t) }
+    }
+    sort_cuts(mut out)
+    out
+}
+
+/// Rings about nought: a round one with many corners or a few, and sometimes others that lie in it or across it.
+priv fn plot_rings(mut r: std.rand.Rng, corners: u64) -> Vec<Vec<topo.Ground>> {
+    let rings: Vec<Vec<topo.Ground>> = []
+    for _ in 0..1 + r.below(3) {
+        let (n, wide, middle) = (3 + r.below(corners), r.range_f64(3.0, 30.0), plot_any(mut r, 10.0))
+        let ring: Vec<topo.Ground> = []
+        for i in 0..n {
+            let ((s, c), out) = (sin_cos(i.to_f64() / n.to_f64() * std.f64.TAU), wide * r.range_f64(0.6, 1.0))
+            let p = plot_at(middle.x + c * out, middle.y + s * out)
+            ring.push(if r.below(4) == 0 { plot_at(p.x.round(), p.y.round()) } else { p })
+        }
+        // Some rings come closed.
+        if r.below(2) == 0 { ring.push(ring[0]) }
+        rings.push(ring)
+    }
+    rings
+}
+
+test "a mask holds and crosses what its sides taken one by one do" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let (masks, sorter, table) = (masks_new(), mask_sorter_new(), Shapes.new())
+    for round in 0..60 {
+        let rings = plot_rings(mut r, if round % 2 == 0 { 8 } else { 300 })
+        let plain = plain_mask(rings)
+        table.clear()
+        masks_clear(mut masks)
+        let _ = plot_polygon(mut table, rings)
+        masks_add(mut masks, table, 0, plain.box)
+        // Sorted for an area, it must be right there; sorted for any, everywhere.
+        let area: Option<topo.Box> = if r.below(2) == 0 { .Some(plot_any_box(mut r, 40.0)) } else { .None }
+        masks_sort(mut masks, mut sorter, table, 0, area)
+        for _ in 0..60 {
+            let (a, b) = (plot_any(mut r, 40.0), plot_any(mut r, 40.0))
+            if area is .Some(box) {
+                a = plot_at(a.x.clamp(box.min_x, box.max_x), a.y.clamp(box.min_y, box.max_y))
+                b = plot_at(b.x.clamp(box.min_x, box.max_x), b.y.clamp(box.min_y, box.max_y))
+            }
+            assert mask_holds(masks, masks.shapes[0], a) == plain_holds(plain, a)
+            let cuts: Vec<f64> = []
+            mask_crossings(masks, masks.shapes[0], a, b, mut cuts)
+            sort_cuts(mut cuts)
+            cuts.dedup()
+            assert cuts == plain_crossings(plain, a, b)
+        }
+    }
+}
+
+test "a mask sorted for an area serves a hair outside it as well" {
+    // 80 corners are ten rows of 10 m, and the area's edges lie where two of them meet.
+    let (masks, sorter, table, ring): (Masks, MaskSorter, Shapes, Vec<topo.Ground>) = (masks_new(), mask_sorter_new(), Shapes.new(), [])
+    for i in 0u64..40 { ring.push(plot_at(1000.0, 1000.0 + i.to_f64() * 100.0 / 39.0)) }
+    for i in 0u64..40 { ring.push(plot_at(1100.0, 1100.0 - i.to_f64() * 100.0 / 39.0)) }
+    let _ = plot_polygon(mut table, [ring.clone()])
+    masks_add(mut masks, table, 0, box_of(ring))
+    let (south, north) = (std.f64.from_bits(1020.0f64.to_bits() - 1), std.f64.from_bits(1050.0f64.to_bits() - 1))
+    masks_sort(mut masks, mut sorter, table, 0, .Some(plot_box(900.0, 1020.0, 1200.0, north)))
+    for y in [south, 1050.0] {
+        assert mask_holds(masks, masks.shapes[0], plot_at(1050.0, y)) && !mask_holds(masks, masks.shapes[0], plot_at(1150.0, y))
+        let cuts: Vec<f64> = []
+        mask_crossings(masks, masks.shapes[0], plot_at(1050.0, y), plot_at(1150.0, y), mut cuts)
+        assert !cuts.is_empty() && cuts[0] == 0.5
+    }
+}
+
+test "a band takes in what is near a line, and a turned box what is in it" {
+    let (masks, sorter) = (masks_new(), mask_sorter_new())
+    masks_add_band(mut masks, plot([0.0, 0.0, 10.0, 0.0, 10.0, 0.0, 10.0, 10.0]), 2.0)
+    // Two boxes, for a segment of no length has none, and a disc at each corner between.
+    assert masks.shapes.len() == 4
+    masks_group(mut masks, 0)
+    assert masks.groups[0].box.min_x == 0.0 && masks.groups[0].box.max_x == 12.0
+    let near = plot([5.0, 1.9, 11.9, 5.0, 11.3, -1.3, 5.0, -1.9])
+    let far = plot([5.0, 2.1, 12.1, 5.0, 11.5, -1.5, -0.1, 0.0])
+    for k in 0..masks.shapes.len() { masks_sort(mut masks, mut sorter, Shapes.new(), k, .None) }
+    for p in near { assert masks_hold(masks, p) }
+    for p in far { assert !masks_hold(masks, p) }
+    // A long box laid east to west and turned a quarter lies north to south.
+    masks_clear(mut masks)
+    masks_add_box(mut masks, plot_at(100.0, 100.0), 10.0, 1.0, sin_cos(90.0 * DEGREE))
+    masks_sort(mut masks, mut sorter, Shapes.new(), 0, .None)
+    assert masks_hold(masks, plot_at(100.5, 109.0)) && !masks_hold(masks, plot_at(109.0, 100.5))
+    // Turned clockwise by 30 degrees, its east end is in the south.
+    masks_clear(mut masks)
+    let (s, c) = sin_cos(30.0 * DEGREE)
+    masks_add_box(mut masks, plot_at(100.0, 100.0), 10.0, 6.0, (s, c))
+    masks_sort(mut masks, mut sorter, Shapes.new(), 0, .None)
+    for (east, north) in [(9.9f64, 5.9f64), (9.9, -5.9), (-9.9, 5.9), (-9.9, -5.9), (10.1, 0.0), (-10.1, 0.0), (0.0, 6.1), (0.0, -6.1)] {
+        let p = plot_at(100.0 + east * c + north * s, 100.0 - east * s + north * c)
+        assert masks_hold(masks, p) == (east.abs() < 10.0 && north.abs() < 6.0)
+    }
+}
+
+/// Whether any shape holds `p`.
+priv fn masks_hold(m: Masks, p: topo.Ground) -> bool {
+    for shape in m.shapes { if mask_holds(m, shape, p) { return true } }
+    false
+}

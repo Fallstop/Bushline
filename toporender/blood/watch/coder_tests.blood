@@ -75,8 +75,8 @@ test "noise and stripes come back" {
     }
 }
 
-/// `codec.rs` in ../../crates/topo-watch/src has the same picture and the same numbers.
-test "a picture is coded as the Rust coder does it" {
+/// The watches out there hold a decoder and chances of their own, so these bytes must never change.
+test "a picture is coded in the bytes it always was" {
     let px: Vec<u8> = []
     for y in 0u64..TILE { for x in 0u64..TILE { px.push((((x * x + 3 * y * y) / 700 + x * y / 90) % 16).to_u8()) } }
     let coder = Coder.new()

@@ -4,29 +4,25 @@ Every road and track in the country as one routable graph, so a leg in the
 app can follow the lines the Topo map draws instead of only DOC's. Built from
 the same LINZ rows as the map, so a routed leg lies on the printed line.
 
-Most of it is written twice, with the same files and the same answers, but for
-[two things only the Blood does](#early-ends-and-asking-ahead). All but the tool
-and the readers of source data is without I/O:
+It is written in Blood. All but the program and the readers of source data is
+without I/O:
 
-| Blood | Rust | |
-|---|---|---|
-| `blood/net` | `crates/topo-net` | The file format, the tile reader and the router |
-| `blood/net/write` | `crates/topo-net` | Writing the file, cutting edges at tile boundaries |
-| `blood/net/make` | `crates/topo-netbuild` | Making a network of lines and DOC's tracks |
-| | `crates/topo-netbuild` | Reading the lines from the GeoPackage and DOC's GeoJSON |
-| `blood/net/web` | | The browser module, with its JavaScript |
-| `blood/net/tool` | `topo net-info`, `topo route` | Looking into a file, and checks |
-
-The website uses the Blood; Android and `topo`, which builds the network, use
-the Rust.
+| In `blood/` | |
+|---|---|
+| `net` | The file format, the tile reader and the router |
+| `net/write` | Writing the file, cutting edges at tile boundaries |
+| `netbuild` | Reading LINZ's lines and DOC's tracks, and making a network of them |
+| `tool/network` | `topo network`, `topo net-info` and `topo route` |
+| `net/web` | The browser module, with its JavaScript |
+| `net/tool` | Checks and timings of the reader and the router |
 
 ```sh
-cargo build --release
-# The whole country: about 10 s and 18 MB.
-./target/release/topo network --doc ../data/doc-national/out/2026-11-03/doc-tracks.geojson -o out/nz.tnk
-./target/release/topo net-info out/nz.tnk
+tools/build.sh topo   # into out/bin, see README.md
+# The whole country: a few seconds and 18 MB.
+out/bin/topo network --doc ../data/doc-national/out/2026-11-03/doc-tracks.geojson -o out/nz.tnk
+out/bin/topo net-info out/nz.tnk
 # "lat,lon" or NZTM "east,north". Sky Tower to the summit of Maungakiekie / One Tree Hill:
-./target/release/topo route --net out/nz.tnk --from=-36.8485,174.7622 --to=-36.9000,174.7830 --geojson out/way.geojson
+out/bin/topo route --net out/nz.tnk --from=-36.8485,174.7622 --to=-36.9000,174.7830 --geojson out/way.geojson
 # Build, check and publish for the apps (see "Publishing").
 tools/network.sh
 ```
@@ -109,7 +105,7 @@ Measured 2026-11-24 on the workstation (Ryzen 9 5900X), release 67 data:
 |---|---|
 | Network | 391,565 junctions and 457,946 edges before tiling (about 415,000 and 503,000 edge records in the file, with the cuts at tile boundaries); 276,000 km |
 | File | 17.60 MB in 1,267 tiles; header 5.7 kB; largest tile (Auckland) 125 kB |
-| Build | 10 s wall, 18 s CPU, from the GeoPackage |
+| Build | 4.9 s wall, 10 s CPU, from the GeoPackage (2026-12-29, five threads, other work running) |
 | Decode | every tile in 0.29 s on one thread |
 | Sky Tower to One Tree Hill | 9.18 km, 4 tiles and 356 kB read, 2,454 junctions settled, 9 ms |
 | Mangaturuturu Hut to Mangaehuehu Hut | 13.3 km (9.7 km track, 3.5 km Ohakune Mountain Road), 2 tiles and 23 kB, 0.5 ms |
@@ -162,51 +158,50 @@ is not loaded it returns `Outcome::Need(tiles)`, the host loads them with
 
 ### Early ends and asking ahead
 
-The Blood router does two things more than the Rust one:
-
 - **An end that no way leads to** is known early (`blood/net/around.blood`). A
   hut's own bit of track may join nothing, and the search would look at
-  everything within reach of the start before it gave the straight line. It now
+  everything within reach of the start before it gave the straight line. So it
   also walks outwards from the goal, over tiles it already holds, and stops if
   that piece of the network ends within 2,000 junctions without meeting the
-  start. With ferries never used it also knows that nothing walks across Cook
+  start. With ferries never used it knows too that nothing walks across Cook
   Strait; no edge of the published network does.
 - **Tiles ahead** (`blood/net/ahead.blood`). A search asks for the one tile it has
   come to, which costs a round trip for every 16 km. `Session.step_ahead` asks for
-  up to 16 more: those on the likeliest way to the goal, and those round it.
+  up to 16 more: those on the likeliest way to the goal, and those round it. The
+  website uses it; the app and `topo route` read a tile at a time with `step`.
 
 Neither changes a way that is found. Of 5,000 questions 4,997 have the same
-answer; the other three now have a way of 180, 316 and 441 km where the search
-used to give up at its limit of 150,000 junctions.
+answer as without them; the other three now have a way of 180, 316 and 441 km
+where the search used to give up at its limit of 150,000 junctions.
 
 **Last digits decide.** Which of two ways as good as each other is taken hangs
 on the order junctions leave the heap, and a cost is a sum of rounded numbers.
 So `heap.blood` keeps the order of a standard binary heap, `hypot.blood` gives
 the double nearest to the true length, and `msun.blood` has the sines and
-logarithms of FreeBSD's msun: the same bits on every machine. The Rust takes
-these functions from the system it is built for. In a browser that gave the
-bits of the Blood; with glibc, 5,000 questions had the same ways for an answer,
-and no point or length was off by more than about 0.1 mm.
+logarithms of FreeBSD's msun: the same bits on every machine. `topo` takes the
+C library's instead, which its published files were always made with. With
+glibc's, 5,000 questions had the same ways for an answer, and no point or length
+was off by more than about 0.1 mm.
 
 ## Checking and measuring
 
 ```sh
 cd blood
 PATH="$(sh ../../tooling/blood.sh):$PATH"
-blood test net net.write net.make net.tool net.web
+blood test net net.write net.tool net.web netbuild
 blood build net.tool.main --release -o out/net-tool
-out/net-tool info ../out/nz.tnk
+out/net-tool tiles ../out/nz.tnk
 ```
 
 Without arguments `net-tool` lists what else it does: `tiles` prints a digest
 of what each tile says, `rewrite` writes every tile again and compares,
 `routes` answers a list of questions into a file, `time` and `decode` take the
-time. Two builds of the Blood router are the same if their `tiles` and `routes`
-are. Against the Rust, `tiles` is the same and `routes` differs in those three.
+time. Two builds of the router are the same if their `tiles` and `routes` are.
 
 Measured 2026-12-29 on the same workstation, with other work running (load 21 to
 24), least of three; the instructions are those of the whole program, on the
-published network. "Before" is without the early ends:
+published network. "Before" is without the early ends, and the Rust is the
+version that this one replaced, last in `9a967bb`:
 
 | | Blood | Before | Rust |
 |---|---|---|---|
@@ -218,8 +213,7 @@ published network. "Before" is without the early ends:
 | The module, with Brotli 11 | 65 kB | 62 kB | 77 kB |
 | Every tile decoded three times | 3.35 G | 3.35 G | 8.59 G |
 
-The browser module in Rust is no longer in the tree. `c307eef` is the last commit
-that has it.
+`c307eef` is the last commit that has the browser module in Rust.
 
 ### In the browser
 
@@ -287,7 +281,7 @@ The Android app reads the pointer, the header and then tiles by range request
 phone that keeps an offline area, or is on a network that is not metered,
 fetches the whole file once and checks it against the pointer's SHA-256, so
 legs route anywhere without a signal.
-`Session` (`blood/net/session.blood`, `crates/topo-net/src/session.rs`) is what
+`Session` (`blood/net/session.blood`) is what
 the app and the website drive: points in degrees, tiles in, bytes out.
 
 ## Known gaps

@@ -1,0 +1,63 @@
+namespace watchbuild
+
+/// Metres along the side of a window, which is drawn at once. Lines are cut and thinned out by window, so the map would
+/// be another with another size.
+priv const WINDOW: i64 = 65_536
+
+/// The most blocks along the side of a window.
+priv const WINDOW_BLOCKS: i64 = 8
+
+/// A level's share of the work: all of its windows, by row and column of their first blocks.
+pub struct LevelPlan { priv level: Level, priv names: TileNames, priv side: i64, priv windows: Vec<At> }
+
+pub fn LevelPlan.of(move level: Level, move names: TileNames, area: topo.Box) -> LevelPlan {
+    let side = std.num.clamp(WINDOW / (level.metres.to_i64() * BLOCK_PIXELS), 1, WINDOW_BLOCKS)
+    let blocks = Blocks.of(area, level.metres)
+    let windows: Vec<At> = []
+    for row in floor_div(blocks.from.row, side)..ceil_div(blocks.to.row, side) {
+        for column in floor_div(blocks.from.column, side)..ceil_div(blocks.to.column, side) {
+            windows.push(At { row: row * side, column: column * side })
+        }
+    }
+    LevelPlan { level, names, side, windows }
+}
+
+/// Where a window is drawn, with its margin.
+pub fn LevelPlan.frame(p: LevelPlan, window: At) -> Frame { block_frame(window, p.side, p.level.metres) }
+
+/// The blocks from `first`, `side` along each side, with a margin round them, on the grid of scenes.
+priv fn block_frame(first: At, side: i64, metres: u32) -> Frame {
+    let size = side * BLOCK_PIXELS + 2 * MARGIN
+    Frame {
+        left: first.column * BLOCK_PIXELS - MARGIN, top: scene_row(first.row * BLOCK_PIXELS, metres) - MARGIN, wide: size, high: size
+    }
+}
+
+/// One thing for a worker to do: draw a window, or one part of it when it takes several.
+@derive(Copy)
+priv struct Job { level: u32, window: u32, part: Option<Frame>, parts: u32, wide: u32 }
+
+/// Everything there is to do, level after level.
+priv struct Jobs {
+    all: Vec<Job>
+    /// Windows that are drawn in parts.
+    wide: u32
+}
+
+priv fn jobs_of(plans: [LevelPlan]) -> Jobs {
+    let jobs = Jobs { all: [], wide: 0 }
+    for level in 0..plans.len() {
+        let p: view LevelPlan = plans[level]
+        for window in 0..p.windows.len() {
+            let parts = p.level.parts(p.frame(p.windows[window]))
+            let job = Job { level: level.to_u32(), window: window.to_u32(), part: .None, parts: parts.len().to_u32(), wide: jobs.wide }
+            if parts.len() == 1 {
+                jobs.all.push(job)
+                continue
+            }
+            for part in parts { jobs.all.push(Job { part: .Some(part), ..job }) }
+            jobs.wide += 1
+        }
+    }
+    jobs
+}

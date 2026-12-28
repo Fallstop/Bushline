@@ -1,0 +1,129 @@
+namespace app
+
+/// Why the renderer did not do what it was asked: its answer, and what it said if it trapped.
+pub struct Refused { status: i32, trap: str = "" }
+
+pub fn Refused.text(r: Refused) -> str {
+    match r.status {
+        0 => if r.trap == "" { "the renderer is gone" } else { r.trap.clone() }
+        NO_DEVICE => "the GPU is not usable by the renderer"
+        OUT_OF_MEMORY => "out of memory"
+        DEVICE_LOST => "the GPU device was lost"
+        STALE_HANDLE => "something drawn is gone"
+        BAD_BLOCK => "its block does not decode"
+        NOT_WRITTEN => "the file could not be written"
+        BAD_CALL => "there is no such thing"
+        MISSING => "it lacks blocks"
+        code => "Vulkan refused with $code"
+    }
+}
+
+/// The renderer as the layer calls it. A trap in it ends that one call, which then fails, and whatever it was working on is
+/// lost: an engine or a shop that trapped answers nothing any more.
+pub service Renderer {
+    fn open(device: WireDevice, dir: str) -> u64 fails { Refused }
+    fn close(engine: u64)
+    fn about(engine: u64) -> str
+    /// The packs are handles of boxes, or 0, and stay the caller's.
+    fn set_packs(engine: u64, main: u64, overview: u64, options: WireOptions) fails { Refused }
+    fn frame(engine: u64, frame: WireFrame, asks: u32) -> WireFrameDone fails { Refused }
+    fn place(engine: u64, frame: WireFrame) fails { Refused }
+    fn orders(engine: u64, mut out: [WireOrder]) -> u64
+    fn deliver(engine: u64, order: WireOrder, sheet: u64)
+    fn spent(engine: u64) -> u64
+    fn compiled(engine: u64, again: bool) -> u64
+    fn rest(device: u64)
+    /// Workers to hire for the main pack.
+    fn hands() -> u32
+    fn shop_open(pack: u64) -> u64
+    fn shop_close(shop: u64)
+    /// The handle of the tile's sheet.
+    fn prepare(shop: u64, order: WireOrder, block: [u8]) -> u64 fails { Refused }
+    /// Whether a block decodes.
+    fn check(shop: u64, block: [u8]) fails { Refused }
+    fn sheet_free(sheet: u64)
+    fn spent_free(spent: u64)
+    fn compiled_write(parcel: u64) fails { Refused }
+}
+
+/// This library's own functions, called through C: a trap comes back from there as 0, where a plain call would pass it on.
+priv shareable extern service RendererCalls {
+    fn open(device: WireDevice, dir: [u8], mut status: i32) -> u64 = "topo_engine_open"
+    fn close(engine: u64) = "topo_engine_close"
+    fn about(engine: u64, mut out: [u8]) -> u64 = "topo_engine_about"
+    fn set_packs(engine: u64, main: u64, overview: u64, options: WireOptions) -> i32 = "topo_engine_set_packs"
+    fn frame(engine: u64, frame: WireFrame, asks: u32, mut done: WireFrameDone) -> i32 = "topo_engine_frame"
+    fn place(engine: u64, frame: WireFrame) -> i32 = "topo_engine_place"
+    fn orders(engine: u64, mut out: [WireOrder]) -> u64 = "topo_engine_orders"
+    fn deliver(engine: u64, order: WireOrder, sheet: u64) = "topo_engine_deliver"
+    fn spent(engine: u64) -> u64 = "topo_engine_spent"
+    fn compiled(engine: u64, again: u32) -> u64 = "topo_engine_compiled"
+    fn rest(device: u64) = "topo_device_rest"
+    fn hands() -> u32 = "topo_crew_size"
+    fn shop_open(pack: u64) -> u64 = "topo_shop_open"
+    fn shop_close(shop: u64) = "topo_shop_close"
+    fn prepare(shop: u64, order: WireOrder, block: [u8], mut sheet: u64) -> i32 = "topo_shop_prepare"
+    fn check(shop: u64, block: [u8]) -> i32 = "topo_shop_check"
+    fn sheet_free(sheet: u64) = "topo_sheet_free"
+    fn spent_free(spent: u64) = "topo_spent_free"
+    fn compiled_write(parcel: u64) -> i32 = "topo_compiled_write"
+}
+
+/// The record of a trap, which the next call into this library clears.
+priv shareable extern service LastTrap {
+    fn trapped() -> i32 = "blood_cdylib_last_trap"
+    fn text() -> Option<std.ffi.CStr> = "blood_last_trap_msg"
+}
+
+/// What this thread's last call into the library said if it trapped. Empty if it did not.
+priv fn trap_text() -> str needs { LastTrap } {
+    if LastTrap.trapped() == 0 { return "" }
+    let .Some(text) = LastTrap.text() else { return "" }
+    text.to_str() catch { std.Malformed { .. } => "a trap" }
+}
+
+priv fn settle(status: i32) needs { LastTrap } fails { Refused } {
+    if status == DONE { return }
+    fail Refused { status, trap: if status == 0 { trap_text() } else { "" } }
+}
+
+pub layer Renderer.Own: Renderer needs { RendererCalls, LastTrap } {
+    fn open(device: WireDevice, dir: str) -> u64 fails { Refused } {
+        let status: i32 = 0
+        let engine = RendererCalls.open(device, std.bytes.of_str(dir), mut status)
+        if engine == 0 { settle(if status == DONE { 0 } else { status })? }
+        engine
+    }
+    fn close(engine: u64) { RendererCalls.close(engine) }
+    fn about(engine: u64) -> str {
+        let text: Vec<u8> = Vec.filled(512, 0)
+        let len = RendererCalls.about(engine, mut text)
+        std.text.from_utf8_lossy(text[..std.num.min(len, text.len())])
+    }
+    fn set_packs(engine: u64, main: u64, overview: u64, options: WireOptions) fails { Refused } {
+        settle(RendererCalls.set_packs(engine, main, overview, options))?
+    }
+    fn frame(engine: u64, frame: WireFrame, asks: u32) -> WireFrameDone fails { Refused } {
+        let done = WireFrameDone.default()
+        settle(RendererCalls.frame(engine, frame, asks, mut done))?
+        done
+    }
+    fn place(engine: u64, frame: WireFrame) fails { Refused } { settle(RendererCalls.place(engine, frame))? }
+    fn orders(engine: u64, mut out: [WireOrder]) -> u64 { RendererCalls.orders(engine, mut out) }
+    fn deliver(engine: u64, order: WireOrder, sheet: u64) { RendererCalls.deliver(engine, order, sheet) }
+    fn spent(engine: u64) -> u64 { RendererCalls.spent(engine) }
+    fn compiled(engine: u64, again: bool) -> u64 { RendererCalls.compiled(engine, wire_bit(again)) }
+    fn rest(device: u64) { RendererCalls.rest(device) }
+    fn hands() -> u32 { RendererCalls.hands() }
+    fn shop_open(pack: u64) -> u64 { RendererCalls.shop_open(pack) }
+    fn shop_close(shop: u64) { RendererCalls.shop_close(shop) }
+    fn prepare(shop: u64, order: WireOrder, block: [u8]) -> u64 fails { Refused } {
+        let sheet: u64 = 0
+        settle(RendererCalls.prepare(shop, order, block, mut sheet))?
+        sheet
+    }
+    fn check(shop: u64, block: [u8]) fails { Refused } { settle(RendererCalls.check(shop, block))? }
+    fn sheet_free(sheet: u64) { RendererCalls.sheet_free(sheet) }
+    fn spent_free(spent: u64) { RendererCalls.spent_free(spent) }
+    fn compiled_write(parcel: u64) fails { Refused } { settle(RendererCalls.compiled_write(parcel))? }
+}

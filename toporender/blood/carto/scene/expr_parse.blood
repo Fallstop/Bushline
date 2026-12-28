@@ -1,0 +1,280 @@
+namespace carto
+
+@derive(Eq)
+priv enum Token {
+    /// A bare word: a keyword, a function or a column.
+    Word(str)
+    /// A name in double quotes, which is always a column.
+    Column(str)
+    Text(str)
+    Num(f64)
+    Sign(str)
+}
+
+priv struct ExprReader { source: str, tokens: Vec<Token>, at: u64, scope: u64 }
+
+/// Add an expression of a style, as `type = 'track' and lanes > 1`, and say where it is. The columns it names join
+/// those from `scope` on.
+priv fn expr_add(mut x: Exprs, scope: u64, source: str) -> u32 fails { StyleError } {
+    let r = ExprReader { source: source.clone(), tokens: tokens_of(source)?, at: 0, scope }
+    let e = read_or(mut r, mut x)?
+    if r.at < r.tokens.len() { fail StyleError { why: "unexpected ${token_text(r.tokens[r.at])} in `$source`" } }
+    e
+}
+
+priv fn token_text(t: Token) -> str {
+    match t {
+        .Word(s) => "`$s`"
+        .Column(s) => "\"$s\""
+        .Text(s) => "'$s'"
+        .Num(n) => "$n"
+        .Sign(s) => "`$s`"
+    }
+}
+
+priv fn tokens_of(source: str) -> Vec<Token> fails { StyleError } {
+    let b = std.bytes.of_str(source)
+    let (i, out): (u64, Vec<Token>) = (0, [])
+    while i < b.len() {
+        let (c, from) = (b[i], i)
+        if blank_at(b, i) > 0 {
+            i += blank_at(b, i)
+        } else if c == '\'' || c == '"' {
+            let text = ""
+            i += 1
+            let start = i
+            loop {
+                if i >= b.len() { fail StyleError { why: "unterminated string in `$source`" } }
+                if b[i] != c {
+                    i += 1
+                    continue
+                }
+                text.push(source[start..i])
+                i += 1
+                // Two quotes in a string are one quote of it.
+                if i >= b.len() || b[i] != c { break }
+                start = i
+                i += 1
+            }
+            out.push(if c == '\'' { .Text(text) } else { .Column(text) })
+        } else if c >= '0' && c <= '9' || c == '.' && i + 1 < b.len() && b[i + 1] >= '0' && b[i + 1] <= '9' {
+            while i < b.len() && (b[i] >= '0' && b[i] <= '9' || b[i] == '.') { i += 1 }
+            let .Some(n) = (try std.num.parse_f64_bytes(b[from..i])).ok() else {
+                fail StyleError { why: "bad number `${source[from..i]}` in `$source`" }
+            }
+            out.push(.Num(n))
+        } else if is_word(c) {
+            while i < b.len() && (is_word(b[i]) || b[i] >= '0' && b[i] <= '9') { i += 1 }
+            out.push(.Word(source[from..i].clone()))
+        } else {
+            i += if i + 1 < b.len() && is_double_sign(c, b[i + 1]) { 2 } else { 1 }
+            let sign: view str = source[from..i]
+            if i == from + 1 && !"=<>(),+-*/%".contains(sign) { fail StyleError { why: "unexpected `$sign` in `$source`" } }
+            out.push(.Sign(sign.to_owned()))
+        }
+    }
+    out
+}
+
+/// Any letter outside ASCII counts, as the name of a column may have one.
+@inline priv fn is_word(c: u8) -> bool { std.text.is_ascii_alpha(c) || c == '_' || c >= 0x80 }
+
+@inline priv fn is_double_sign(a: u8, b: u8) -> bool { b == '=' && (a == '<' || a == '>' || a == '!') || a == '<' && b == '>' }
+
+/// Go past a keyword, in capitals or not, if it is next.
+priv fn take_word(mut r: ExprReader, word: str) -> bool {
+    let next = r.at < r.tokens.len() && r.tokens[r.at] is .Word(s) && std.text.eq_ignore_ascii_case(s, word)
+    if next { r.at += 1 }
+    next
+}
+
+priv fn take_sign(mut r: ExprReader, sign: str) -> bool {
+    let next = r.at < r.tokens.len() && r.tokens[r.at] is .Sign(s) && s == sign
+    if next { r.at += 1 }
+    next
+}
+
+priv fn need_sign(mut r: ExprReader, sign: str, after: str) fails { StyleError } {
+    if !take_sign(mut r, sign) { fail StyleError { why: "expected `$sign` $after in `${r.source}`" } }
+}
+
+priv fn add_node(mut x: Exprs, n: Node) -> u32 {
+    x.nodes.push(n)
+    (x.nodes.len() - 1).to_u32()
+}
+
+priv fn read_or(mut r: ExprReader, mut x: Exprs) -> u32 fails { StyleError } {
+    let left = read_and(mut r, mut x)?
+    while take_word(mut r, "or") {
+        let right = read_and(mut r, mut x)?
+        left = add_node(mut x, .Or { left, right })
+    }
+    left
+}
+
+priv fn read_and(mut r: ExprReader, mut x: Exprs) -> u32 fails { StyleError } {
+    let left = read_not(mut r, mut x)?
+    while take_word(mut r, "and") {
+        let right = read_not(mut r, mut x)?
+        left = add_node(mut x, .And { left, right })
+    }
+    left
+}
+
+priv fn read_not(mut r: ExprReader, mut x: Exprs) -> u32 fails { StyleError } {
+    if !take_word(mut r, "not") { return read_comparison(mut r, mut x)? }
+    let of = read_not(mut r, mut x)?
+    add_node(mut x, .Not(of))
+}
+
+priv const COMPARISONS: [(str, Comparison); 7] = [
+    ("=", .Eq), ("!=", .Ne), ("<>", .Ne), ("<=", .Le), (">=", .Ge), ("<", .Lt), (">", .Gt)
+]
+
+priv fn read_comparison(mut r: ExprReader, mut x: Exprs) -> u32 fails { StyleError } {
+    let left = read_sum(mut r, mut x)?
+    if take_word(mut r, "is") {
+        let not = take_word(mut r, "not")
+        if !take_word(mut r, "null") { fail StyleError { why: "expected `null` after `is` in `${r.source}`" } }
+        return add_node(mut x, .Is { of: left, null: !not })
+    }
+    let before = r.at
+    let not = take_word(mut r, "not")
+    if take_word(mut r, "in") {
+        need_sign(mut r, "(", "after `in`")?
+        let first = x.members.len()
+        loop {
+            read_member(mut r, mut x)?
+            if !take_sign(mut r, ",") { break }
+        }
+        need_sign(mut r, ")", "after a list")?
+        return add_node(mut x, .Among { of: left, members: span_of(first, x.members.len()), not })
+    }
+    r.at = before
+    for (sign, by) in COMPARISONS {
+        if take_sign(mut r, sign) {
+            let right = read_sum(mut r, mut x)?
+            return add_node(mut x, .Compare { left, by, right })
+        }
+    }
+    left
+}
+
+priv fn read_member(mut r: ExprReader, mut x: Exprs) fails { StyleError } {
+    if r.at < r.tokens.len() {
+        if r.tokens[r.at] is .Text(s) {
+            x.members.push(Member { text: x.texts.len().to_u32(), number: number_of(s) })
+            x.texts.push(s.clone())
+            r.at += 1
+            return
+        }
+        if r.tokens[r.at] is .Num(n) {
+            x.members.push(Member { text: NO_EXPR, number: .Some(n) })
+            r.at += 1
+            return
+        }
+    }
+    fail StyleError { why: "a list holds only texts and numbers, in `${r.source}`" }
+}
+
+priv fn read_sum(mut r: ExprReader, mut x: Exprs) -> u32 fails { StyleError } {
+    let left = read_product(mut r, mut x)?
+    loop {
+        let by: Operator = if take_sign(mut r, "+") { .Add } else if take_sign(mut r, "-") { .Subtract } else { return left }
+        let right = read_product(mut r, mut x)?
+        left = add_node(mut x, .Reckon { left, by, right })
+    }
+}
+
+priv fn read_product(mut r: ExprReader, mut x: Exprs) -> u32 fails { StyleError } {
+    let left = read_atom(mut r, mut x)?
+    loop {
+        let by: Operator = if take_sign(mut r, "*") { .Multiply } else if take_sign(mut r, "/") { .Divide }
+            else if take_sign(mut r, "%") { .Remainder } else { return left }
+        let right = read_atom(mut r, mut x)?
+        left = add_node(mut x, .Reckon { left, by, right })
+    }
+}
+
+priv fn read_atom(mut r: ExprReader, mut x: Exprs) -> u32 fails { StyleError } {
+    if r.at >= r.tokens.len() { fail StyleError { why: "`${r.source}` ends too soon" } }
+    let token = r.tokens[r.at].clone()
+    r.at += 1
+    match token {
+        .Num(n) => add_node(mut x, .Num(n))
+        .Text(s) => {
+            x.texts.push(s.clone())
+            add_node(mut x, .Text((x.texts.len() - 1).to_u32()))
+        }
+        .Sign(s) if s == "(" => {
+            let inner = read_or(mut r, mut x)?
+            need_sign(mut r, ")", "to close `(`")?
+            inner
+        }
+        .Sign(s) if s == "-" => {
+            let of = read_atom(mut r, mut x)?
+            if x.nodes[of] is .Num(n) {
+                x.nodes[of] = .Num(-n)
+                return of
+            }
+            let zero = add_node(mut x, .Num(0.0))
+            add_node(mut x, .Reckon { left: zero, by: .Subtract, right: of })
+        }
+        .Word(s) => read_word(mut r, mut x, s)?
+        .Column(s) => add_column(mut x, r.scope, s)
+        other => fail StyleError { why: "unexpected ${token_text(other)} in `${r.source}`" }
+    }
+}
+
+/// `null`, a call of a function, or a column.
+priv fn read_word(mut r: ExprReader, mut x: Exprs, word: str) -> u32 fails { StyleError } {
+    if std.text.eq_ignore_ascii_case(word, "null") { return add_node(mut x, .Null) }
+    if std.text.eq_ignore_ascii_case(word, "if") && take_sign(mut r, "(") {
+        let when = read_or(mut r, mut x)?
+        need_sign(mut r, ",", "after the condition of `if`, which takes three arguments,")?
+        let yes = read_or(mut r, mut x)?
+        need_sign(mut r, ",", "after the second argument of `if`, which takes three,")?
+        let no = read_or(mut r, mut x)?
+        need_sign(mut r, ")", "after the third argument of `if`")?
+        return add_node(mut x, .Choose { when, yes, no })
+    }
+    if std.text.eq_ignore_ascii_case(word, "contains") && take_sign(mut r, "(") {
+        let of = read_or(mut r, mut x)?
+        need_sign(mut r, ",", "after the text that `contains` looks in")?
+        let part = read_or(mut r, mut x)?
+        need_sign(mut r, ")", "after what `contains` looks for")?
+        return add_node(mut x, .Contains { of, part })
+    }
+    if std.text.eq_ignore_ascii_case(word, "length") && take_sign(mut r, "(") {
+        let of = read_or(mut r, mut x)?
+        need_sign(mut r, ")", "after the argument of `length`")?
+        return add_node(mut x, .Length(of))
+    }
+    add_column(mut x, r.scope, word)
+}
+
+priv fn add_column(mut x: Exprs, scope: u64, name: str) -> u32 {
+    for i in scope..x.names.len() { if x.names[i] == name { return add_node(mut x, .Cell(i.to_u32())) } }
+    x.names.push(name.clone())
+    add_node(mut x, .Cell((x.names.len() - 1).to_u32()))
+}
+
+/// Find the columns of a scope among those a table has, then those joined to it. A name that is in neither is an error, so
+/// that a slip in a style is loud.
+priv fn find_columns(x: Exprs, scope: topo.Span, columns: [str], joined: [str], mut slots: Vec<u32>) fails { StyleError } {
+    for i in scope.start..scope.end {
+        let name: view str = x.names[i]
+        slots[i] = column_at(columns, joined, name) ?? {
+            let have = ""
+            for c in columns { have.push(if have.is_empty() { c.clone() } else { ", $c" }) }
+            for c in joined { have.push(if have.is_empty() { c.clone() } else { ", $c" }) }
+            fail StyleError { why: "unknown column `$name` (have: $have)" }
+        }
+    }
+}
+
+priv fn column_at(columns: [str], joined: [str], name: str) -> Option<u32> {
+    for i in 0..columns.len() { if columns[i] == name { return .Some(i.to_u32()) } }
+    for i in 0..joined.len() { if joined[i] == name { return .Some((columns.len() + i).to_u32()) } }
+    .None
+}

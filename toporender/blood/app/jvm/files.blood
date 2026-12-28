@@ -1,0 +1,88 @@
+namespace app.jvm
+
+// A pack and a walking network small enough to know every answer.
+
+/// The file `AppTest` asks about: "pack", "network", or null for another name.
+@export("Java_JniTest_file")
+pub fn jvm_file(env: u64, _class: u64, name: u64) -> u64 {
+    provide { std.Unsafe } { provide { app.Jni } {
+        let e = app.Env { raw: env }
+        match e.text(name) {
+            .Some("pack") => e.new_bytes(small_pack())
+            .Some("network") => match try small_network() { .Ok(file) => e.new_bytes(file), .Err(_) => 0 }
+            _ => 0
+        }
+    } }
+}
+
+/// A foot track of 2 km from the north-west of Nelson's ground, over two tiles, and a road off its end.
+priv fn small_network() -> Vec<u8> fails { net.write.WriteError } {
+    let grid = net.Grid { quantum: 0.5, tile: 2000 }
+    let n = net.write.Network.new()
+    n.names.push("Ridge Track")
+    for (x, y) in [(1_600_100.0f64, 5_400_100.0f64), (1_602_100.0, 5_400_100.0), (1_602_100.0, 5_400_600.0)] {
+        n.nodes.push(grid.place(net.Ground { x, y }))
+    }
+    n.add(0, 1, net.Attr { class: .FootTrack, flags: net.FLAG_LINZ, name: 0 }, [])
+    n.add(1, 2, net.Attr { class: .RoadSealed, flags: net.FLAG_LINZ, name: net.NO_NAME }, [])
+    n.file(grid, "2026-11-24", ["test"]) { raw => std.compress.zstd.compress(raw) }?
+}
+
+/// A pack of 8 km tiles with nothing on them: two at full detail, side by side, and the one above both. Its style tells print's
+/// secrets, as those must that a watch is drawn from: one pattern with its two dots listed last to first.
+priv fn small_pack() -> std.bytes.Bytes {
+    let style = std.bytes.Bytes.new()
+    style.push_str("TPS1")
+    pack_f64(mut style, 50.0)
+    // No fonts. One symbol of no parts, and the pattern of it.
+    style.push_bytes([0, 1, 0, 1])
+    for v in [2.5191f32, 2.5191] { style.push_u32_le(v.to_bits()) }
+    style.push_byte(2)
+    for down in [2.0f32, 1.0] {
+        style.push_byte(0)
+        for v in [1.0f32, 0.0, 0.0, 1.0, 0.0, down] { style.push_u32_le(v.to_bits()) }
+    }
+    // No plates and no inks.
+    style.push_bytes([0, 0])
+    let styled = std.compress.zstd.compress(style)
+
+    // Where the tile lies is up to the header, so its own numbers are 0, as are the counts of tints and marks.
+    let tile = std.bytes.Bytes.new()
+    tile.push_str("TPT1")
+    for _ in 0..18 { tile.push_byte(0) }
+    let block = std.compress.zstd.compress(tile)
+
+    // The header holds its own length, and where each block begins.
+    let file = std.bytes.Bytes.new()
+    let len: u64 = 0
+    loop {
+        file = std.bytes.Bytes.new()
+        file.push_str("TOPOPACK")
+        file.push_u32_le(len.to_u32())
+        pack_uint(mut file, 4)
+        for v in [0.0f64, 0.0, 8000.0] { pack_f64(mut file, v) }
+        pack_uint(mut file, styled.len())
+        file.push_bytes(styled)
+        pack_uint(mut file, 3)
+        for (i, level, x, y) in [(0u64, 0u64, 200u64, 675u64), (1, 0, 201, 675), (2, 1, 100, 337)] {
+            // Columns and rows may be negative, so the format has their numbers doubled.
+            for v in [level, 2 * x, 2 * y, len + i * block.len(), block.len()] { pack_uint(mut file, v) }
+        }
+        if file.len() == len { break }
+        len = file.len()
+    }
+    for _ in 0..3 { file.push_bytes(block) }
+    file
+}
+
+/// Seven bits to a byte, the lowest first.
+priv fn pack_uint(mut out: std.bytes.Bytes, v: u64) {
+    let rest = v
+    while rest > 127 {
+        out.push_byte((rest & 127 | 128).to_u8())
+        rest >>= 7
+    }
+    out.push_byte(rest.to_u8())
+}
+
+priv fn pack_f64(mut out: std.bytes.Bytes, v: f64) { out.push_u64_le(v.to_bits()) }

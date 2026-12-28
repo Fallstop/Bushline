@@ -1,0 +1,40 @@
+namespace carto
+
+test "every kind of mark comes back from a tile, with the ground it can paint" {
+    let s = Scene.new()
+    let square = sample_polygon(mut s, [0.0, 0.0, 100.0, 0.0, 100.0, 100.0])
+    sample_mark(mut s, -5, .KnockOut, .Hatch { pattern: 3, polygons: square })
+    s.dashes = [2.0, 1.0]
+    let ring = sample_run(mut s, [200.0, 0.0, 300.0, 0.0, 300.0, 100.0])
+    let pen = Pen { colour: SAMPLE_BLUE, width: 0.5, cap: .Square, join: .Bevel, dash_offset: 0.75 }
+    sample_mark(mut s, 1, .Overprint, .Stroke { pen, dashes: span_of(0, 2), closed: true, lines: ring })
+    // Angles are kept in units of a turn over 65536: these are 1.6 and 10430.4.
+    for (x, angle, scale) in [(0.0f64, 0.00015f32, 1.0f32), (100.0, 1.0, 3.0)] { s.stamps.push(Stamp { at: sample_at(x, 0.0), angle, scale }) }
+    sample_mark(mut s, 2, .Erase, .Stamps { symbol: 1, stamps: span_of(0, 2) })
+    for (x, size) in [(0.0f64, 4.0f32), (100.0, 2.0)] { s.letters.push(Letter { glyph: 9, at: sample_at(x, 50.0), angle: 0.0, size, stretch: 0.5 }) }
+    sample_mark(mut s, 3, .Overprint, .Type { font: 2, colour: SAMPLE_BLACK, halo: 1.0, letters: span_of(0, 2) })
+    let (raw, tile, back) = (std.bytes.Bytes.new(), topo.Scene.new(), Scene.new())
+    tile_block(s, sample_at(1000.0, 1000.0), mut raw)
+    let u = topo.Unpacker.new()
+    u.unpack(std.compress.zstd.compress(raw), mut tile)?
+    unpacked_scene(tile, Sizes { metres_per_mm: 10.0, radii: [9.0, 2.0] }, mut back)
+    assert back.shapes.points == s.shapes.points && back.shapes.runs == s.shapes.runs
+    for i in 0..4 { assert back.marks[i].z == s.marks[i].z && back.marks[i].blend == s.marks[i].blend }
+    assert back.marks[0].shape is .Hatch { pattern, polygons } && pattern == 3 && polygons == square
+    assert back.marks[0].area == sample_box(0.0, 0.0, 100.0, 100.0)
+    assert back.marks[1].shape is .Stroke { pen: p, dashes, closed, .. } && p == pen && closed && dashes == span_of(0, 2) && back.dashes == [2.0, 1.0]
+    // Half the width and 0.2 mm; three times the symbol and 0.2 mm; an em and a half and the halo.
+    assert back.marks[1].area == sample_box(195.5, -4.5, 304.5, 104.5)
+    assert back.marks[2].shape is .Stamps { symbol, .. } && symbol == 1 && back.marks[2].area == sample_box(-62.0, -62.0, 162.0, 62.0)
+    let turn = std.f32.TAU / 65536.0
+    assert (back.stamps[0].angle - 2.0 * turn).abs() < 0.000_001 && (back.stamps[1].angle - 10430.0 * turn).abs() < 0.000_001 && back.stamps[1].scale == 3.0
+    assert back.marks[3].shape is .Type { font, halo, .. } && font == 2 && halo == 1.0 && back.marks[3].area == sample_box(-70.0, -20.0, 170.0, 120.0)
+    assert back.letters[0].size == 4.0 && back.letters[1].stretch == 0.5
+}
+
+test "a symbol reaches as far as its outline and half its stroke" {
+    let kit = writer_kit()
+    let style = style_without_fonts(50.0, kit.symbols, [], kit.inks)
+    let corner = 0.3f32.to_f64()
+    assert style_radii(style) == [hypot(corner, corner) + 0.1f32.to_f64() / 2.0]
+}

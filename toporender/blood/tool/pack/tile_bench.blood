@@ -1,0 +1,48 @@
+namespace tool
+
+/// How far tiles overlap, metres: wider than any stroke.
+priv const TILE_MARGIN: f64 = 60.0
+
+/// Makes tiles, and keeps its tables and buffers for the next one. Each worker has its own.
+pub struct TileBench {
+    priv builder: carto.Builder
+    priv cutter: carto.Cutter
+    priv merger: carto.Merger
+    priv reducer: carto.Reducer
+    priv scene: carto.Scene
+}
+
+pub fn TileBench.new() -> TileBench {
+    TileBench {
+        builder: carto.Builder.new(), cutter: carto.Cutter.new(), merger: carto.Merger.new(), reducer: carto.Reducer.new()
+        scene: carto.Scene.new()
+    }
+}
+
+/// What the style draws on a tile of full detail, or of it the layers whose id starts with one of `layers`. `used` gets
+/// the glyphs, those of names that reach in from outside among them.
+pub fn TileBench.tile(
+    mut b: TileBench, kit: carto.Kit, layers: [str], ground: topo.Box, mut used: carto.GlyphsUsed
+) -> carto.Scene needs { carto.Features, carto.Tints } fails { carto.SourceError, carto.StyleError } {
+    b.builder.scene(kit, ground.grown(TILE_MARGIN, TILE_MARGIN), mut b.scene, layers)?
+    used.add(b.scene)
+    let tile = carto.Scene.new()
+    b.cutter.cut(b.scene, kit.sizes(), ground, TILE_MARGIN, mut tile)
+    b.merger.merge(mut tile)
+    tile
+}
+
+/// The tile that `family` makes a level up, if there is anything on it.
+pub fn TileBench.above(mut b: TileBench, family: [carto.TileScene], tile_size: f64, sizes: carto.Sizes) -> Option<carto.Scene> {
+    let made = b.reducer.next_level(family, PACK_ORIGIN, tile_size, sizes)
+    let carto.TileScene { scene, .. } = move made.try_pop()?
+    .Some(move scene)
+}
+
+/// A tile as a pack stores it, but not compressed yet.
+priv fn raw_tile(scene: carto.Scene, plan: PackPlan, key: topo.Key) -> std.bytes.Bytes {
+    let raw = std.bytes.Bytes.new()
+    let ground = carto.tile_ground(plan.grid(key.level), key.x, key.y)
+    carto.tile_block(scene, topo.Ground { x: ground.min_x, y: ground.min_y }, mut raw)
+    raw
+}

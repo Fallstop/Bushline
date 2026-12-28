@@ -1,0 +1,162 @@
+namespace app
+
+// The layer's C interface, for Kotlin's side and for whatever else plays the app's part.
+//
+// `topo_layer_open` gives a handle, `topo_layer_set_pack` says what to draw, and MapLibre's side draws it through the
+// functions of `topo_layer_host`. Any thread may make any of these calls, at any time, and none waits for a frame. A handle
+// that is 0 or closed means nothing: the call does nothing, and answers 0 if it answers.
+//
+// The answers are the statuses of wire.blood: `DONE` is 1.
+
+/// Make a layer. The budgets are GPU bytes: for the tiles of each pack, and for drawn cells. `density` is device pixels to one
+/// of the map's own. Compiled pipelines are kept in the folder `dir` between launches, or nowhere if it is empty. Answers a
+/// handle for `topo_layer_close`, or 0. `app` is copied, and its `release` is called once in either case.
+///
+/// The properties `direct`, `log`, `gpu` and `nopipelines` of `debug.bushline.topo` are read here. `Tuning` has the others.
+@export("topo_layer_open")
+pub fn topo_layer_open(app: App, tile_bytes: u64, cell_bytes: u64, density: f32, dir: [u8]) -> u64 {
+    provide { std.Unsafe } { provide { AroundHere } {
+        // Without them every pipeline is compiled at each launch.
+        let keeps = !property_on(c"debug.bushline.topo.nopipelines")
+        let settings = Settings {
+            tile_bytes, cell_bytes, density, dir: if keeps { std.text.from_utf8_lossy(dir) } else { "" }
+            direct: property_on(c"debug.bushline.topo.direct"), log: debug_logs(), gpu: property_on(c"debug.bushline.topo.gpu")
+        }
+        let stage = box_shared(stage_new()) { move s => stage_release(move s) }
+        if stage == 0 {
+            AppCalls.release(app)
+            return 0
+        }
+        box_shared(layer_new(app, move settings, stage)) { move l => layer_release(move l) }
+    } }
+}
+
+/// Let go of a layer. Hosts that MapLibre still has keep it until they go.
+@export("topo_layer_close")
+pub fn topo_layer_close(layer: u64) { provide { std.Unsafe } { provide { AroundHere } { layer_close(layer) } } }
+
+/// Draw a pack, from the next frame on: in `slot` 0 the main one, in 1 the overview for wider views. `head` is the start of
+/// its file, at least the whole header. The app is asked for blocks of the pack `source`. `max_upp` is the widest view it
+/// draws, in ground metres per pixel, or 0 for no limit. `BAD_BLOCK` if `head` starts no pack that a map can use, which the
+/// log then has, and `BAD_CALL` for another slot: both leave the layer as it was.
+@export("topo_layer_set_pack")
+pub fn topo_layer_set_pack(layer: u64, slot: u32, source: i32, head: [u8], max_upp: f64) -> i32 {
+    provide { std.Unsafe } { provide { AroundHere } {
+        let .Some(place) = slot_at(slot) else { return BAD_CALL }
+        match try topo.Pack.open_map(head) {
+            .Ok(pack) => {
+                let limit = if max_upp > 0.0 { max_upp } else { std.f64.INFINITY }
+                layer_change(layer, place, .Some(LayerPack { pack: Shared.new(move pack), max_upp: limit, source }))
+            }
+            .Err(why) => {
+                Log.write(.Error, "not a pack header: $why")
+                BAD_BLOCK
+            }
+        }
+    } }
+}
+
+/// Draw nothing in `slot`.
+@export("topo_layer_clear_pack")
+pub fn topo_layer_clear_pack(layer: u64, slot: u32) -> i32 {
+    let .Some(place) = slot_at(slot) else { return BAD_CALL }
+    provide { std.Unsafe } { provide { AroundHere } { layer_change(layer, place, .None) } }
+}
+
+priv fn slot_at(slot: u32) -> Option<LayerSlot> { match slot { 0 => .Some(.Main), 1 => .Some(.Overview), _ => .None } }
+
+priv fn layer_change(layer: u64, slot: LayerSlot, move pack: Option<LayerPack>) -> i32 needs { Around } {
+    match layer_of(layer) {
+        .Some(l) => {
+            layer_set_pack(l, slot, move pack)
+            layer_release(move l)
+            DONE
+        }
+        .None => {
+            slot_release(move pack)
+            0
+        }
+    }
+}
+
+/// Whether the camera is still changing, by a gesture or an animation.
+@export("topo_layer_set_moving")
+pub fn topo_layer_set_moving(layer: u64, moving: u32) {
+    provide { std.Unsafe } { provide { AroundHere } {
+        let _ = layer_with(layer) { l => l.core.with { c => c.moving.store(moving != 0, .Relaxed) } }
+    } }
+}
+
+/// Whether the app only has the blocks it has kept, and does not try the network for others.
+@export("topo_layer_set_offline")
+pub fn topo_layer_set_offline(layer: u64, offline: u32) {
+    provide { std.Unsafe } { provide { AroundHere } {
+        let _ = layer_with(layer) { l => l.core.with { c => c.offline.store(offline != 0, .Relaxed) } }
+    } }
+}
+
+/// Ask the app again for blocks that it could not give, as when the network returns.
+@export("topo_layer_retry")
+pub fn topo_layer_retry(layer: u64) {
+    provide { std.Unsafe } { provide { AroundHere } { let _ = layer_with(layer) { l => layer_retry(l) } } }
+}
+
+/// The numbers so far. The worst frame is the worst since the last call.
+@export("topo_layer_stats")
+pub fn topo_layer_stats(layer: u64, mut stats: LayerStats) -> i32 {
+    provide { std.Unsafe } { provide { AroundHere } {
+        match layer_with(layer, { l => layer_stats(l) }) {
+            .Some(now) => {
+                stats = now
+                DONE
+            }
+            .None => 0
+        }
+    } }
+}
+
+/// The functions of a host of the layer, which holds the layer until its `destroy` is called: one for each place that draws it,
+/// one after the other. This is for a player of MapLibre's part; the app asks for `topo_layer_maplibre_host`.
+@export("topo_layer_host")
+pub fn topo_layer_host(layer: u64, mut host: Host) -> i32 {
+    provide { std.Unsafe } { provide { AroundHere, HostCalls } {
+        match layer_with(layer, { l => host_new(l) }) {
+            .Some(new) => {
+                host = new
+                if new.user == 0 { 0 } else { DONE }
+            }
+            .None => 0
+        }
+    } }
+}
+
+/// A host for one `CustomLayer` of the MapLibre in this process, which then owns it. 0, with a line in the log, if that MapLibre
+/// cannot take one.
+@export("topo_layer_maplibre_host")
+pub fn topo_layer_maplibre_host(layer: u64) -> u64 {
+    provide { std.Unsafe } { provide { AroundHere, HostCalls } { layer_with(layer) { l => host_for_maplibre(l) } ?? 0 } }
+}
+
+/// The engine of `topo_engine_open` that draws the layer now, or 0. For the render thread, between frames.
+@export("topo_layer_engine")
+pub fn topo_layer_engine(layer: u64) -> u64 {
+    provide { std.Unsafe } { provide { AroundHere } {
+        layer_with(layer) { l =>
+            let engine: u64 = 0
+            stage_turn(l) { mut s => engine = match s.live { .Some(live) => live.engine, .None => 0 } }
+            engine
+        } ?? 0
+    } }
+}
+
+/// What `ask` answers of the layer with this handle, if there is one.
+priv fn layer_with<R>(layer: u64, ask: |Layer| -> R) -> Option<R> needs { Around } {
+    match layer_of(layer) {
+        .Some(l) => {
+            let answer = ask(l)
+            layer_release(move l)
+            .Some(answer)
+        }
+        .None => .None
+    }
+}

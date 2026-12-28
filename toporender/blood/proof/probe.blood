@@ -1,0 +1,58 @@
+namespace proof
+
+/// The commonest colours of both pictures under each class whose name contains `needle`, as text. Only pixels in the
+/// midst of a class count, those with the same class above, below and to either side, so that edges do not blur the
+/// answer.
+pub fn probe(ours: Picture, theirs: Picture, ids: Picture, classes: [str], needle: str) -> Vec<str> {
+    let wanted = [c.contains(needle) for c in classes]
+    // Pixels that count, by class.
+    let core: Vec<u64> = Vec.filled(classes.len(), 0)
+    let in_ours: Map<ClassColour, u64> = Map.new()
+    let in_theirs: Map<ClassColour, u64> = Map.new()
+    let width = ids.width.to_u64()
+    for y in 1..ids.height.to_u64().saturating_sub(1) {
+        for x in 1..width.saturating_sub(1) {
+            let i = y * width + x
+            let number = ids.at(i)
+            if number == 0 || !wanted[number - 1] { continue }
+            if [i - 1, i + 1, i - width, i + width].any({ j => ids.at(j) != number }) { continue }
+            let class = number - 1
+            core[class] += 1
+            count_one(mut in_ours, ClassColour { class, colour: ours.at(i) })
+            count_one(mut in_theirs, ClassColour { class, colour: theirs.at(i) })
+        }
+    }
+    let out: Vec<str> = []
+    for i in 0..classes.len() {
+        if core[i] == 0 { continue }
+        out.push("probe ${classes[i]} (${core[i]} core px)")
+        out.push("   theirs: ${commonest(in_theirs, i, core[i])}")
+        out.push("   ours:   ${commonest(in_ours, i, core[i])}")
+    }
+    if out.is_empty() {
+        out.push("probe: no core pixels for classes containing `$needle` (thin lines have none; widen the rule temporarily or magnify the panel)")
+    }
+    out
+}
+
+@derive(Copy, Eq, Hash)
+priv struct ClassColour { class: u32, colour: u32 }
+
+priv fn count_one(mut counts: Map<ClassColour, u64>, k: ClassColour) {
+    let at = counts.ensure(k, 0)
+    let totals = counts.values_view_mut()
+    totals[at] += 1
+}
+
+/// The five commonest colours of a class that has `all` pixels, with their shares. The darker comes first of those as
+/// common as each other.
+priv fn commonest(counts: Map<ClassColour, u64>, class: u64, all: u64) -> str {
+    let found = [(k.colour, n) for (k, n) in counts.entries() if k.class.to_u64() == class]
+    found.sort_by { a, b => b.1.cmp(a.1).then(a.0.cmp(b.0)) }
+    found.truncate(5)
+    let parts = [
+        "(${c >> 16},${c >> 8 & 255},${c & 255}) ${fixed(n.to_f64() * 100.0 / all.to_f64(), 0)}%"
+        for (c, n) in found
+    ]
+    std.text.join(parts, "  ")
+}

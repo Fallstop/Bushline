@@ -1,0 +1,68 @@
+namespace linz
+
+test "the newest sheet of a code is found, a whole one before one of joined parts" {
+    let names = [
+        "BP25_GeoTifv1-02.tif", "BP25_GeoTifv1-10.tif", "BP25_GeoTifv1-11.tif.json", "BP2_GeoTifv9-99.tif"
+        "BQ31ptBQ32_GeoTifv3-01.tif", "BP25ptBP26_GeoTifv4-01.tif"
+    ]
+    let (found, codes) = provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for name in names { std.sys.Fs.write("${dir.path()}/$name", [])? }
+        let found = [std.path.file_name(Sheet.find(dir.path(), code)? ?? "none")? for code in ["BP25", "BQ31", "BX19"]]
+        (found, Sheet.codes(dir.path())?)
+    }
+    assert found == ["BP25_GeoTifv1-10.tif", "BQ31ptBQ32_GeoTifv3-01.tif", "none"]
+    assert codes == ["BP2", "BP25", "BP25ptBP26", "BQ31ptBQ32"]
+}
+
+test "a sheet says its place and edition, and gives its pixels" {
+    let form = TiffForm { packing: 1, sums: false, block: (4, 2), tiled: false }
+    let pixels = noise(4 * 3 * 3)
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("BP25_GeoTifv1-02.tif")?
+        std.sys.Fs.write(path, tiff_made(pixels[..], 4, 3, 3, 1_800_000.0, 5_400_000.0, form))?
+        let s = Sheet.open(path)?
+        assert s.code == "BP25" && s.width == 4 && s.height == 3 && s.pixel == 10.0
+        assert s.corner == topo.Ground { x: 1_800_000.0, y: 5_400_000.0 }
+        assert s.edition == "Edition 1.02 Published 2019" && s.year() == 2019
+        for edition in ["Edition 1.02", "Published ", "Published 201", "Published 20\u{2019}19"] {
+            s.edition = edition.clone()
+            assert s.year() == 0
+        }
+        assert s.rgb(1, 1, 2, 2)? == [pixels[i] for i in [15u64, 16, 17, 18, 19, 20, 27, 28, 29, 30, 31, 32]]
+        assert (try s.rgb(3, 0, 2, 1)).err() is .Some(e) && e.why == "$path: the window reaches outside the picture"
+        // A sheet of relief is no map sheet.
+        std.sys.Fs.write(path, tiff_made(pixels[..12], 4, 3, 1, 0.0, 0.0, form))?
+        assert (try Sheet.open(path)).err().is_some()
+    }
+}
+
+test "LINZ's index says where each sheet lies" {
+    let sql = rivers(2193)
+    sql.push("alter table rivers add column sheet_code text")
+    sql.push("update rivers set sheet_code = 'AS21/AS22,A' where fid = 30")
+    sql.push("update rivers set sheet_code = 'BP25' where fid > 390")
+    // Two parts, the first with a hole.
+    let islands: Vec<u8> = []
+    put_package(mut islands, 0, 0)
+    put_head(mut islands, WKB_PLAIN, 6)
+    put_u32(mut islands, WKB_PLAIN, 2)
+    put_polygon(mut islands, WKB_PLAIN, [square(10.0, 10.0, 9.0), square(12.0, 12.0, 1.0)])
+    put_polygon(mut islands, WKB_PLAIN, [square(30.0, 5.0, 2.0)])
+    sql.push("update rivers set sheet_code = 'CI01', geom = x'${hex(islands[..])}' where fid = 100")
+    provide { std.sys.SystemFs, std.sys.SystemEnv, Libm } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        made_at(dir.join("a.gpkg")?, sql)?
+        let l = Library.open(dir.path(), [carto.Named { name: "maps", value: "a.gpkg" }])?
+        defer Library.close(move l)
+        let sheets = l.sheets("maps", "rivers")?
+        assert [s.code.clone() for s in sheets] == ["AS21AS22A", "CI01", "BP25"]
+        assert sheets[0].area == topo.Box { min_x: 2.0, min_y: 2.0, max_x: 3.0, max_y: 4.0 }
+        assert sheets[1].area == topo.Box { min_x: 10.0, min_y: 5.0, max_x: 32.0, max_y: 19.0 }
+        assert sheets[2].area == topo.Box { min_x: 39.0, min_y: 39.0, max_x: 40.0, max_y: 41.0 }
+    }
+}

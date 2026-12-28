@@ -1,0 +1,16 @@
+namespace app.player
+
+/// What ends a run before its checks are through.
+@derive(Show)
+pub enum PlayerError {
+    /// A call of the player's own: the layer's are the library's to handle.
+    Vulkan { call: str, code: i32 }
+    /// No device that draws, or none with the memory asked of it.
+    NoDevice
+    /// Why the library cannot be used.
+    NoLibrary(str)
+    /// What the library would not do.
+    Refused(str)
+    /// The map has asked for another frame for a minute.
+    Restless
+}

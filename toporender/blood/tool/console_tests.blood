@@ -1,0 +1,8 @@
+namespace tool
+
+test "a time is told in the unit that suits it" {
+    assert took(1_270_000_000) == "1.27s"
+    assert took(999_990_000) == "999.99ms"
+    assert took(63_190_000) == "63.19ms"
+    assert took(1_500) == "1.50µs"
+}

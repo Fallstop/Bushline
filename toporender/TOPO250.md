@@ -23,7 +23,7 @@ python3 -I tools/topo250-merge.py $SRC/topo250-vector/main $SRC/topo250-vector/w
 python3 -I tools/topo250-relief.py $SRC/topo250-vector/relief $SRC/topo250-relief \
   $SRC/topo250-vector/chatham-relief/nz-chatham-is-terrain-relief-topo250.tif
 # Score a sheet window against LINZ's raster (--product picks the style, data, rasters and relief).
-./target/release/topo --product topo250 compare --sheet 250-09 --window 2700,3000,900,700 --out out/c250
+out/bin/topo --product topo250 compare --sheet 250-09 --window 2700,3000,900,700 --out out/c250
 # Build and publish the national pack (/topo/topo250.json).
 tools/national-pack.sh --product topo250
 ```

@@ -1,0 +1,153 @@
+namespace carto
+
+/// Glyph outlines are stored in quarters of a font unit.
+priv const STYLE_QUARTERS: f64 = 4.0
+
+/// What a pack's tiles share, as `topo` holds it: `kit` rounded to what a pack stores, with the outlines of `used`.
+pub fn pack_style(kit: Kit, used: GlyphsUsed) -> topo.Style fails { FontError } {
+    let style = style_without_fonts(kit.metres_per_mm, kit.symbols, kit.patterns, kit.inks)
+    for i in 0..kit.faces.len() {
+        let font = style_font(kit.faces[i].key, kit.faces[i].typeface.units_per_em)
+        for id in used.glyphs(i) { style_glyph(mut font, id, kit.faces[i].typeface.outline(id)?) }
+        style.fonts.push(move font)
+    }
+    style
+}
+
+/// All of a pack's style but its fonts, which `style_font` and `style_glyph` make.
+pub fn style_without_fonts(metres_per_mm: f64, symbols: [Symbol], patterns: [Pattern], inks: topo.Inks) -> topo.Style {
+    let style = topo.Style { metres_per_mm, fonts: [], symbols: [], patterns: [], inks: style_inks(inks) }
+    for symbol in symbols {
+        let parts: Vec<topo.Part> = []
+        for part in symbol.parts {
+            let nodes: Vec<topo.Node> = []
+            for p in part.path.nodes { nodes.push(topo.Node { x: p.x.to_f32(), y: p.y.to_f32() }) }
+            let stroke: Option<topo.PartStroke> = if part.stroke is .Some(pen) {
+                .Some(topo.PartStroke { colour: pen.colour, width: pen.width.to_f32(), cap: pen.cap, join: pen.join })
+            } else { .None }
+            parts.push(topo.Part { verbs: part.path.verbs.clone(), nodes: move nodes, fill: part.fill, even_odd: part.even_odd, stroke })
+        }
+        style.symbols.push(topo.Symbol { parts: move parts })
+    }
+    for pattern in patterns {
+        let items: Vec<topo.PatternItem> = []
+        for item in pattern.items {
+            let p = item.place
+            let m = [p.a.to_f32(), p.d.to_f32(), p.b.to_f32(), p.e.to_f32(), p.c.to_f32(), p.f.to_f32()]
+            items.push(topo.PatternItem { symbol: item.symbol, m })
+        }
+        style.patterns.push(topo.Pattern { width: pattern.width.to_f32(), height: pattern.height.to_f32(), items: move items })
+    }
+    style
+}
+
+/// A font of a pack's style, still without glyphs.
+pub fn style_font(name: str, units_per_em: u32) -> topo.Font {
+    topo.Font { name: name.clone(), units_per_em: units_per_em.to_f32(), glyphs: [], verbs: [], nodes: [] }
+}
+
+/// Add a glyph to a font. Ids must rise.
+pub fn style_glyph(mut font: topo.Font, id: u32, outline: Path) {
+    let (verb, node) = (font.verbs.len(), font.nodes.len())
+    for v in outline.verbs { font.verbs.push(v) }
+    for p in outline.nodes {
+        font.nodes.push(topo.Point { x: (p.x * STYLE_QUARTERS).round().to_i32(), y: (p.y * STYLE_QUARTERS).round().to_i32() })
+    }
+    font.glyphs.push(topo.Glyph { id, verbs: span_of(verb, font.verbs.len()), nodes: span_of(node, font.nodes.len()) })
+}
+
+priv fn style_inks(inks: topo.Inks) -> topo.Inks {
+    let plates: Vec<topo.Plate> = []
+    for p in inks.plates { plates.push(topo.Plate { name: p.name.clone(), ramp: p.ramp.clone() }) }
+    topo.Inks { plates: move plates, colours: inks.colours.clone() }
+}
+
+/// A style as an uncompressed style block. Without `glyphs` the fonts come out empty, to tell whether two styles are the
+/// same but for the glyphs that their tiles happen to use.
+pub fn style_block(style: topo.Style, mut out: std.bytes.Bytes, glyphs: bool = true) {
+    out.clear()
+    out.push_str("TPS1")
+    put_f64(mut out, style.metres_per_mm)
+    put_uint(mut out, style.fonts.len())
+    for font in style.fonts {
+        put_text(mut out, font.name)
+        put_f32(mut out, font.units_per_em)
+        if glyphs { style_put_glyphs(mut out, font) } else { put_uint(mut out, 0) }
+    }
+    put_uint(mut out, style.symbols.len())
+    for symbol in style.symbols {
+        put_uint(mut out, symbol.parts.len())
+        for part in symbol.parts { style_put_part(mut out, part) }
+    }
+    put_uint(mut out, style.patterns.len())
+    for pattern in style.patterns {
+        put_f32(mut out, pattern.width)
+        put_f32(mut out, pattern.height)
+        put_uint(mut out, pattern.items.len())
+        for item in pattern.items {
+            put_uint(mut out, item.symbol.to_u64())
+            for v in item.m { put_f32(mut out, v) }
+        }
+    }
+    put_uint(mut out, style.inks.plates.len())
+    for plate in style.inks.plates {
+        put_text(mut out, plate.name)
+        out.push_bytes(plate.ramp)
+    }
+    put_uint(mut out, style.inks.colours.len())
+    for a in style.inks.colours { for v in [a.r, a.g, a.b, a.ink.plate, a.ink.coverage] { out.push_byte(v) } }
+}
+
+priv fn style_put_glyphs(mut out: std.bytes.Bytes, font: topo.Font) {
+    put_uint(mut out, font.glyphs.len())
+    for glyph in font.glyphs {
+        put_uint(mut out, glyph.id.to_u64())
+        put_uint(mut out, glyph.verbs.len().to_u64())
+        let node = glyph.nodes.start.to_u64()
+        for verb in font.verbs.view_of()[glyph.verbs.start..glyph.verbs.end] {
+            out.push_byte(style_verb(verb))
+            for _ in 0..verb.nodes() {
+                put_int(mut out, font.nodes[node].x.to_i64())
+                put_int(mut out, font.nodes[node].y.to_i64())
+                node += 1
+            }
+        }
+    }
+}
+
+priv fn style_put_part(mut out: std.bytes.Bytes, part: topo.Part) {
+    let fill: u8 = if part.fill is .Some(_) { 1 } else { 0 }
+    let stroke: u8 = if part.stroke is .Some(_) { 2 } else { 0 }
+    out.push_byte(fill | stroke | if part.even_odd { 4 } else { 0 })
+    if part.fill is .Some(c) { put_colour(mut out, c) }
+    if part.stroke is .Some(s) {
+        let pen = Pen { colour: s.colour, width: s.width.to_f64(), cap: s.cap, join: s.join, dash_offset: 0.0 }
+        put_pen(mut out, pen, [])
+    }
+    put_uint(mut out, part.verbs.len())
+    let node: u64 = 0
+    for verb in part.verbs {
+        out.push_byte(style_verb(verb))
+        for _ in 0..verb.nodes() {
+            put_f32(mut out, part.nodes[node].x)
+            put_f32(mut out, part.nodes[node].y)
+            node += 1
+        }
+    }
+}
+
+priv fn style_verb(v: topo.Verb) -> u8 { match v { .Move => 0, .Line => 1, .Quad => 2, .Cubic => 3, .Close => 4 } }
+
+/// Add those glyphs of `more` to `font` that it has not.
+priv fn style_join_glyphs(mut font: topo.Font, more: topo.Font) {
+    let (old, i) = (std.mem.take(mut font.glyphs), 0u64)
+    for glyph in more.glyphs {
+        while i < old.len() && old[i].id < glyph.id { font.glyphs.push(old[i]); i += 1 }
+        if i < old.len() && old[i].id == glyph.id { continue }
+        let (verb, node) = (font.verbs.len(), font.nodes.len())
+        for v in more.verbs.view_of()[glyph.verbs.start..glyph.verbs.end] { font.verbs.push(v) }
+        for p in more.nodes.view_of()[glyph.nodes.start..glyph.nodes.end] { font.nodes.push(p) }
+        font.glyphs.push(topo.Glyph { id: glyph.id, verbs: span_of(verb, font.verbs.len()), nodes: span_of(node, font.nodes.len()) })
+    }
+    while i < old.len() { font.glyphs.push(old[i]); i += 1 }
+}

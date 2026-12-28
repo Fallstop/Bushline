@@ -1,0 +1,121 @@
+namespace carto
+
+/// A text of 10 mm in a font that has the letters A, B, C and a space, all 6 mm wide, with capitals 7.29 mm high.
+priv fn plot_words(text: str) -> TextDef { TextDef { text: "'$text'", font: "'plain'", size: "10", color: "black" } }
+
+/// The scene of one label at 1:2000, along a line or at a point where that has but one. Its places are in mm of paper.
+priv fn plot_label(move words: TextDef, xy: [f64]) -> Scene fails { SourceError, StyleError } {
+    let names = plot_table("db.names", [])
+    if xy.len() == 2 { add_point_row(mut names, xy[0] * 2.0, xy[1] * 2.0, []) } else { add_line_row(mut names, times(xy, 2.0), []) }
+    plot_named_rows(move words, names)?
+}
+
+priv fn plot_named_rows(move words: TextDef, move names: PlotTable) -> Scene fails { SourceError, StyleError } {
+    let sheet = plot_sheet([plot_layer("names", "db.names", [DrawDef { z: 1, what: .Text(words) }])])
+    sheet.scale = 2000.0
+    sheet.fonts = [plot_named("plain", "plain.otf")]
+    let file = foundry.cast_face([[14], [14], [14], [14]], [], [])
+    plot_with(Kit.of(sheet, [], [Named { name: "plain.otf", value: file }])?, [names], [])?
+}
+
+/// How far along a line east each letter of a label starts, and how wide it is made.
+priv fn plot_spread(move words: TextDef, length: f64) -> Vec<(f64, f64)> fails { SourceError, StyleError } {
+    let out: Vec<(f64, f64)> = []
+    for g in plot_label(move words, [100.0, 50.0, 100.0 + length, 50.0])?.letters {
+        assert g.at.y == 100.0 && g.angle == 0.0 && g.size == 10.0
+        out.push((((g.at.x / 2.0 - 100.0) * 1000.0).round() / 1000.0, (g.stretch.to_f64() * 1000.0).round() / 1000.0))
+    }
+    out
+}
+
+test "a label fills its line by its words or its letters, and is stretched where little is wanting" {
+    let by_letters = TextDef { fit: .Some("'By Character'"), ..plot_words("A B") }
+    // 18 m of text.
+    assert plot_spread(plot_words("A B"), 18.0)? == [(0.0, 1.0), (6.0, 1.0), (12.0, 1.0)]
+    assert plot_spread(plot_words("A B"), 19.8)? == [(0.0, 1.1), (6.6, 1.1), (13.2, 1.1)]
+    assert plot_spread(plot_words("A B"), 9.0)? == [(0.0, 1.0), (6.0, 1.0), (3.0, 1.0)]
+    assert plot_spread(plot_words("A B"), 30.0)? == [(0.0, 1.0), (6.0, 1.0), (24.0, 1.0)]
+    assert plot_spread(by_letters, 30.0)? == [(0.0, 1.0), (12.0, 1.0), (24.0, 1.0)]
+    // With no space the letters are spread, and a single one stays.
+    assert plot_spread(plot_words("AB"), 30.0)? == [(0.0, 1.0), (24.0, 1.0)]
+    assert plot_spread(plot_words("A"), 30.0)? == [(0.0, 1.0)]
+}
+
+test "a label that is not fitted keeps its width where it is aligned" {
+    for (align, start) in [("'start'", 0.0f64), ("'end'", 18.0), ("'centre'", 9.0), ("'middle'", 9.0), ("null", 9.0)] {
+        let words = TextDef { fit: .Some("null"), align: .Some(align.clone()), ..plot_words("AB") }
+        assert plot_spread(words, 30.0)? == [(start, 1.0), (start + 6.0, 1.0)]
+    }
+    // Past the ends of a short line it runs straight on.
+    let short = TextDef { fit: .Some("null"), tracking: 1.0, ..plot_words("ABC") }
+    assert plot_spread(short, 10.0)? == [(-5.0, 1.0), (2.0, 1.0), (9.0, 1.0)]
+}
+
+/// Where a label's letters are and how they are turned, to the mm.
+priv fn plot_places(move words: TextDef, xy: [f64]) -> Vec<(f64, f64, f64)> fails { SourceError, StyleError } {
+    let out: Vec<(f64, f64, f64)> = []
+    for g in plot_label(move words, xy)?.letters {
+        out.push(((g.at.x * 500.0).round() / 1000.0, (g.at.y * 500.0).round() / 1000.0, (g.angle.to_f64() / DEGREE).round()))
+    }
+    out
+}
+
+test "a letter goes with the part of the line that its middle is on" {
+    let words = TextDef { fit: .Some("null"), align: .Some("'start'"), rise: 1.0, ..plot_words("ABCA") }
+    let bent = [100.0f64, 50.0, 110.0, 50.0, 110.0, 50.0, 110.0, 60.0]
+    assert plot_places(words, bent)? == [(100.0, 51.0, 0.0), (106.0, 51.0, 0.0), (109.0, 52.0, -90.0), (109.0, 58.0, -90.0)]
+}
+
+test "a label of rows takes two points for each, and shares its line when there are too few" {
+    let rows = plot_words("A\nB")
+    let glyphs = plot_label(rows.clone(), [100.0, 50.0, 126.0, 50.0, 100.0, 40.0, 100.0, 14.0])?.letters
+    assert glyphs[0].glyph == 1 && glyphs[1].glyph == 2
+    assert plot_places(rows.clone(), [100.0, 50.0, 126.0, 50.0, 100.0, 40.0, 100.0, 14.0])? == [(110.0, 50.0, 0.0), (100.0, 30.0, 90.0)]
+    assert plot_places(rows, [100.0, 50.0, 118.0, 50.0])? == [(100.0, 50.0, 0.0), (106.0, 50.0, 0.0), (112.0, 50.0, 0.0)]
+}
+
+test "a label with a stretch of line for each letter has them there" {
+    let words = TextDef { chars: .Some("1 = 1"), rise: 2.0, ..plot_words("A BC") }
+    let line = [100.0f64, 50.0, 106.0, 50.0, 0.0, 0.0, 9.0, 0.0, 120.0, 50.0, 120.0, 57.0, 130.0, 50.0, 130.0, 50.0]
+    let scene = plot_label(words.clone(), line)?
+    // The space is not drawn, nor a letter whose stretch has no length.
+    assert plot_places(words.clone(), line)? == [(100.0, 52.0, 0.0), (118.0, 50.0, -90.0)]
+    assert scene.letters[0].stretch == 1.0 && scene.letters[1].stretch == (7.0f64 / 6.0).to_f32()
+    // It is only widened or narrowed a little.
+    let odd = plot_label(TextDef { chars: .Some("1 = 1"), ..plot_words("AB") }, [100.0, 50.0, 104.0, 50.0, 110.0, 50.0, 119.0, 50.0])?
+    assert odd.letters[0].stretch == 1.0 && odd.letters[1].stretch == 1.0
+    // For any other number of points, or without being asked to, it is one line.
+    assert plot_places(words.clone(), [100.0, 50.0, 118.0, 50.0])?.len() == 4
+    assert plot_places(TextDef { chars: .Some("1 = 2"), ..words }, line)?.len() == 4
+}
+
+test "a label at a point is centred on it and turned about it" {
+    let words = plot_words("AB")
+    assert plot_places(words.clone(), [100.0, 50.0])? == [(94.0, 46.355, 0.0), (100.0, 46.355, 0.0)]
+    let turned = TextDef { angle: .Some("90"), ..words.clone() }
+    assert plot_places(turned, [100.0, 50.0])? == [(96.355, 56.0, 90.0), (96.355, 50.0, 90.0)]
+    let after = TextDef { align: .Some("'start'"), offset: Spot { x: 2.0, y: 1.0 }, ..words.clone() }
+    assert plot_places(after, [100.0, 50.0])? == [(102.0, 45.355, 0.0), (108.0, 45.355, 0.0)]
+    let both = TextDef { angle: .Some("90"), offset: Spot { x: 2.0, y: 1.0 }, ..words.clone() }
+    assert plot_places(both, [100.0, 50.0])? == [(95.355, 54.0, 90.0), (95.355, 48.0, 90.0)]
+    let before = TextDef { align: .Some("'end'"), scale: 0.5, ..words }
+    assert plot_places(before, [100.0, 50.0])? == [(94.0, 48.178, 0.0), (97.0, 48.178, 0.0)]
+}
+
+test "a label takes the room of its letters, and one that cannot be set is left out" {
+    let scene = plot_label(TextDef { halo: 0.5, ..plot_words("AB") }, [100.0, 50.0, 112.0, 50.0])?
+    assert scene.marks.len() == 1 && scene.marks[0].area == plot_box(169.0, 69.0, 243.0, 131.0)
+    assert scene.marks[0].shape is .Type { halo, .. } && halo == 0.5 && scene.marks[0].blend == .Overprint
+    // Letters that the font lacks take no room.
+    assert plot_places(plot_words("ZAZ"), [100.0, 50.0])? == [(97.0, 46.355, 0.0)]
+    let none: [TextDef; 6] = [
+        plot_words("Z"), plot_words(""), TextDef { text: "null", ..plot_words("") }, TextDef { font: "'other'", ..plot_words("A") }
+        TextDef { size: "0", ..plot_words("A") }, TextDef { size: "null", ..plot_words("A") }
+    ]
+    for words in none { assert plot_label(words.clone(), [100.0, 50.0])?.marks.is_empty() }
+    // Nor is one set along an outline, or along a line if it is to stand at a point.
+    assert plot_label(TextDef { layout: .Point, ..plot_words("A") }, [100.0, 50.0, 118.0, 50.0])?.marks.is_empty()
+    let ponds = plot_table("db.names", [])
+    add_area_row(mut ponds, [100.0, 50.0, 118.0, 50.0, 118.0, 60.0], [])
+    assert plot_named_rows(plot_words("A"), ponds)?.marks.is_empty()
+}

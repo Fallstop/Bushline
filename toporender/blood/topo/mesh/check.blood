@@ -3,14 +3,19 @@ namespace topo
 /// Whether a stored block is sound: it decodes, and names nothing that `style` lacks. Builds no mesh.
 pub fn Workshop.check(mut w: Workshop, style: Style, block: [u8]) fails { PackError } {
     w.unpacker.unpack(block, mut w.scene)?
-    for tint in w.scene.tints {
-        if tint.plate >= style.inks.plates.len() { fail .BadRaster }
+    style.check(w.scene)?
+}
+
+/// Whether a scene names nothing that the style lacks.
+pub fn Style.check(s: Style, scene: Scene) fails { PackError } {
+    for tint in scene.tints {
+        if tint.plate >= s.inks.plates.len() { fail .BadRaster }
     }
-    for mark in w.scene.marks {
+    for mark in scene.marks {
         let known = match mark.shape {
-            .Hatch { pattern, .. } => pattern < style.patterns.len()
-            .Stamps { symbol, .. } => symbol < style.symbols.len()
-            .Type { font, .. } => font < style.fonts.len()
+            .Hatch { pattern, .. } => pattern < s.patterns.len()
+            .Stamps { symbol, .. } => symbol < s.symbols.len()
+            .Type { font, .. } => font < s.fonts.len()
             .Fill { .. } | .Stroke { .. } | .Relief { .. } => true
         }
         if !known { fail .OutOfRange }

@@ -1,0 +1,21 @@
+namespace tool
+
+test "what the C library compresses std reads back, and it says how long it is" {
+    let rng = std.rand.seeded(7)
+    provide { Zstd } {
+        let presses = open_presses()
+        defer close_presses(move presses)
+        for len in [0u64, 1, 300_000, 1000] {
+            let raw: Vec<u8> = []
+            for _ in 0..len { raw.push(rng.below(5).to_u8()) }
+            let packed = provide { Compressor.Hard(presses) } { carto.Compressor.compress(raw) }
+            // A context that has worked before does as a new one does.
+            let others = open_presses()
+            assert provide { Compressor.Hard(others) } { carto.Compressor.compress(raw) } == packed
+            close_presses(move others)
+            assert std.compress.zstd.decompress(packed, len)? == raw
+            assert std.compress.zstd.inspect_frame_header(packed)?.content_size == .Some(len)
+            assert len < 1000 || packed.len() * 3 < len
+        }
+    }
+}

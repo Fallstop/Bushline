@@ -1,0 +1,16 @@
+namespace netbuild
+
+test "a cut has the place of a point it falls on or a hair beside" {
+    let l = Lines.new()
+    let points = [at(1.6e6 + 100.0 * i.to_f64(), 5.4e6) for i in 0..6]
+    l.add(points, net.Attr { class: .FootTrack, flags: 0, name: net.NO_NAME }, 0.5)
+    let hair: f64 = 1e-11
+    // The points between each cut and the one before, by their numbers.
+    let cases: [(f64, u32, u32); 6] = [(50.0, 1, 1), (100.0 - hair, 1, 1), (250.0, 2, 3), (300.0, 3, 3), (400.0 + hair, 4, 4), (500.0, 5, 5)]
+    let from: f64 = 0.0
+    let next: u32 = 1
+    for (to, first, last) in cases {
+        assert points_between(l, l.lines[0], from, to, mut next) == (first, last)
+        from = to
+    }
+}

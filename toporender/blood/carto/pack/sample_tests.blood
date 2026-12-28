@@ -1,0 +1,81 @@
+namespace carto
+
+// What the tests of this folder draw with.
+
+priv const SAMPLE_BLACK: topo.Colour = topo.Colour { r: 0, g: 0, b: 0, a: 255 }
+priv const SAMPLE_BLUE: topo.Colour = topo.Colour { r: 0, g: 139, b: 202, a: 255 }
+priv const SAMPLE_NOWHERE: topo.Box = topo.Box { min_x: -1.0e6, min_y: -1.0e6, max_x: 1.0e6, max_y: 1.0e6 }
+
+priv fn sample_at(x: f64, y: f64) -> topo.Ground { topo.Ground { x, y } }
+priv fn sample_box(min_x: f64, min_y: f64, max_x: f64, max_y: f64) -> topo.Box { topo.Box { min_x, min_y, max_x, max_y } }
+
+/// Points from x, y, x, y and so on.
+priv fn sample_points(xy: [f64]) -> Vec<topo.Ground> {
+    let points: Vec<topo.Ground> = []
+    for i in 0..xy.len() / 2 { points.push(sample_at(xy[2 * i], xy[2 * i + 1])) }
+    points
+}
+
+/// Add a run to a scene, as a span of one.
+priv fn sample_run(mut s: Scene, xy: [f64]) -> topo.Span {
+    let (run, from) = (s.shapes.runs.len(), s.shapes.points.len())
+    for p in sample_points(xy) { s.shapes.points.push(p) }
+    s.shapes.end_run(from)
+    span_of(run, run + 1)
+}
+
+/// Add a polygon of one ring, as a span of one.
+priv fn sample_polygon(mut s: Scene, xy: [f64]) -> topo.Span {
+    let from = s.shapes.polygons.len()
+    let ring = sample_run(mut s, xy)
+    s.shapes.polygons.push(ring)
+    span_of(from, from + 1)
+}
+
+priv fn sample_pen(colour: topo.Colour, width: f64) -> Pen { Pen { colour, width, cap: .Butt, join: .Round, dash_offset: 0.0 } }
+
+priv fn sample_mark(mut s: Scene, z: i32, blend: topo.Blend, shape: Shape) {
+    s.marks.push(Mark { z, class: 0, blend, area: SAMPLE_NOWHERE, shape })
+}
+
+/// A walk whose steps come in stretches: short ones, some to a point it has been at, and now and then a jump of `far`.
+priv fn sample_walk(mut r: std.rand.Rng, n: u64, far: f64) -> Vec<topo.Ground> {
+    let points: Vec<topo.Ground> = []
+    let p = sample_at(r.range_f64(-far, far), r.range_f64(-far, far))
+    for _ in 0..n {
+        points.push(p)
+        p = match r.below(12) {
+            0 => sample_at(r.range_f64(-far, far), r.range_f64(-far, far))
+            1 => points[r.below(points.len())]
+            2 => p
+            3 => sample_at(p.x, p.y + 1.0)
+            _ => sample_at(p.x + r.range_f64(-2.0, 2.0), p.y + r.range_f64(-2.0, 2.0))
+        }
+    }
+    points
+}
+
+/// Move points onto the sides of a box: a few of all, and those beyond one side, or none.
+priv fn sample_edges(mut r: std.rand.Rng, b: topo.Box, mut points: Vec<topo.Ground>) {
+    let side = r.below(6)
+    for p in mut points {
+        match r.below(30) { 0 => p.x = b.min_x, 1 => p.x = b.max_x, 2 => p.y = b.min_y, 3 => p.y = b.max_y, _ => {} }
+        match side {
+            0 => p.x = box_most(p.x, b.min_x)
+            1 => p.x = box_least(p.x, b.max_x)
+            2 => p.y = box_most(p.y, b.min_y)
+            3 => p.y = box_least(p.y, b.max_y)
+            _ => {}
+        }
+    }
+}
+
+/// Whether two scenes draw the same. Places are compared as a pack rounds them.
+priv fn sample_same(a: Scene, b: Scene) -> bool {
+    let (x, y) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    tile_block(a, sample_at(0.0, 0.0), mut x)
+    tile_block(b, sample_at(0.0, 0.0), mut y)
+    if x.view_of() != y.view_of() { return false }
+    for i in 0..a.marks.len() { if a.marks[i].class != b.marks[i].class || a.marks[i].area != b.marks[i].area { return false } }
+    true
+}

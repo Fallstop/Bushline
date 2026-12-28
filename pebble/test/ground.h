@@ -7,7 +7,7 @@
 // A country made of one real block of the map, over and over, at every level: golden/block.bin is of
 // hills, and golden/city.bin of a city at the sea.
 
-#define PRIORS "../../toporender/crates/topo-watch/src/priors.bin"
+#define PRIORS "../../toporender/blood/watch/priors.bin"
 
 static uint8_t s_block[16384];
 static uint8_t s_ground[512][512];  // its classes

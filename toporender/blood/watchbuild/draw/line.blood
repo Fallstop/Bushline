@@ -1,0 +1,83 @@
+namespace watchbuild
+
+// Lines as chains of whole pixels: no anti-aliasing and no doubled corners.
+
+/// A pixel of a chain, and how far along the line it lies in pixels.
+@derive(Copy, Eq, Show)
+priv struct Step { x: i32, y: i32, at: f64 }
+
+/// The pixels that a line passes through, eight-connected, one to a row or column.
+pub struct Tracer {
+    priv steps: Vec<Step>
+    /// The last pixel met. The one after it tells whether it is the elbow of an L.
+    priv last: Option<Step>
+}
+
+pub fn Tracer.new() -> Tracer { Tracer { steps: [], last: .None } }
+
+/// Trace `line` into `steps`, in place of the line before. It starts `start` pixels along.
+pub fn Tracer.trace(mut t: Tracer, line: [carto.Spot], start: f64) {
+    t.steps.clear()
+    t.last = .None
+    let at = start
+    for i in 1..line.len() {
+        let (a, b) = (line[i - 1], line[i])
+        let (dx, dy) = (b.x - a.x, b.y - a.y)
+        if dx.abs().max(dy.abs()) < SAME { continue }
+        let length = carto.hypot(dx, dy)
+        t.leg(a, dx, dy, at, length)
+        at += length
+    }
+    if t.last is .Some(s) {
+        t.steps.push(s)
+    } else if !line.is_empty() {
+        // Too short to cross the middle of a row or column.
+        t.steps.push(Step { x: line[0].x.floor().to_i32(), y: line[0].y.floor().to_i32(), at: start })
+    }
+}
+
+/// One leg, sampled where it crosses the middle of each column, or of each row if it is steep.
+pub fn Tracer.leg(mut t: Tracer, a: carto.Spot, dx: f64, dy: f64, at: f64, length: f64) {
+    let steep = dy.abs() > dx.abs()
+    let (from, along) = if steep { (a.y, dy) } else { (a.x, dx) }
+    let (low, high) = if along > 0.0 { (from, from + along) } else { (from + along, from) }
+    let (first, last) = ((low - 0.5).ceil().to_i64(), (high - 0.5).floor().to_i64())
+    for i in 0..last - first + 1 {
+        let c = if along > 0.0 { first + i } else { last - i }
+        let part = (c.to_f64() + 0.5 - from) / along
+        let far = at + part * length
+        t.meet(if steep {
+            Step { x: (a.x + part * dx).floor().to_i32(), y: c.to_i32(), at: far }
+        } else {
+            Step { x: c.to_i32(), y: (a.y + part * dy).floor().to_i32(), at: far }
+        })
+    }
+}
+
+/// Go on to a pixel, filling any gap that a change of direction left.
+@inline pub fn Tracer.meet(mut t: Tracer, s: Step) {
+    let .Some(p) = t.last else {
+        t.last = .Some(s)
+        return
+    }
+    let n = std.num.max((s.x - p.x).abs(), (s.y - p.y).abs())
+    for i in 1..n {
+        let part = i.to_f64() / n.to_f64()
+        t.next(Step { x: between(p.x, s.x, part), y: between(p.y, s.y, part), at: p.at + (s.at - p.at) * part })
+    }
+    if n > 0 { t.next(s) }
+}
+
+/// The last pixel stays, unless it is the elbow of an L between its neighbours: a diagonal is to stay one pixel thick.
+@inline pub fn Tracer.next(mut t: Tracer, c: Step) {
+    let .Some(b) = t.last else { return }
+    t.last = .Some(c)
+    if !t.steps.is_empty() {
+        let a = t.steps[t.steps.len() - 1]
+        let elbow = (a.x == b.x && b.y == c.y) || (a.y == b.y && b.x == c.x)
+        if elbow && (a.x - c.x).abs() == 1 && (a.y - c.y).abs() == 1 { return }
+    }
+    t.steps.push(b)
+}
+
+@inline priv fn between(a: i32, b: i32, part: f64) -> i32 { (a.to_f64() + (b - a).to_f64() * part).round().to_i32() }

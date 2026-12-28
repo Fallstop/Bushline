@@ -1,4 +1,4 @@
-Bushline is a free, open-source offline hiking map for Aotearoa New Zealand, built for Android 13 or newer on 64-bit phones. There are no ads and no account is required.
+Bushline is a free, open-source offline hiking map for Aotearoa New Zealand, built for Android 13 or newer on 64-bit ARM phones. There are no ads and no account is required.
 
 Maps and DOC data
 • LINZ Topo50 and Topo250 maps drawn from vector data, OpenStreetMap, aerial photos, satellite imagery and relief shading.

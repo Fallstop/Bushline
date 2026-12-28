@@ -1,0 +1,65 @@
+namespace carto
+
+/// Stamp a symbol along a line, whose offset it has had. With `deep`, metres, each one shrinks to the room that `rays` finds
+/// behind it, on the line's right. `along` is scratch.
+priv fn place_stamps(
+    m: MarkersPlan, line: [topo.Ground], closed: bool, rays: Rays, deep: Option<f64>, mpm: f64, mut along: Measured, mut out: Vec<Stamp>,
+) {
+    if line.len() < 2 { return }
+    measure(mut along, line)
+    let total = along.total
+    let ring = closed && comes_round(line)
+    match m.placement {
+        .Interval => {
+            if !(m.interval > 0.0) { return }
+            let step = m.interval * mpm
+            let first = if m.start is .Some(s) { s * mpm } else { step / 2.0 }
+            let i: u64 = 0
+            while first + i.to_f64() * step <= total {
+                place_stamp(m, line, along, ring, first + i.to_f64() * step, rays, deep, mpm, mut out)
+                i += 1
+            }
+        }
+        .Fit => {
+            if m.interval <= 0.0 { return }
+            let gaps = (total / (m.interval * mpm)).ceil().max(1.0)
+            for i in 0..=gaps.to_u64() { place_stamp(m, line, along, ring, total * i.to_f64() / gaps, rays, deep, mpm, mut out) }
+        }
+        .First => place_stamp(m, line, along, ring, 0.0, rays, deep, mpm, mut out)
+        .Last => place_stamp(m, line, along, ring, total, rays, deep, mpm, mut out)
+        .Ends => {
+            place_stamp(m, line, along, ring, 0.0, rays, deep, mpm, mut out)
+            place_stamp(m, line, along, ring, total, rays, deep, mpm, mut out)
+        }
+        .Center => place_stamp(m, line, along, ring, total / 2.0, rays, deep, mpm, mut out)
+        .Vertex => for at in along.along { place_stamp(m, line, along, ring, at, rays, deep, mpm, mut out) }
+    }
+}
+
+priv fn place_stamp(
+    m: MarkersPlan, line: [topo.Ground], along: Measured, ring: bool, at: f64, rays: Rays, deep: Option<f64>, mpm: f64, mut out: Vec<Stamp>,
+) {
+    let total = along.total
+    let .Some((p, way)) = point_along(along, line, at.min(total)) else { return }
+    if m.smooth > 0.0 {
+        let s = m.smooth * mpm
+        // Round a ring, and up to the ends of a line.
+        let (before, after) = if ring { ((at - s).rem_euclid(total), (at + s).rem_euclid(total)) }
+            else { ((at - s).clamp(0.0, total), (at + s).clamp(0.0, total)) }
+        if point_along(along, line, before) is .Some((a, _)) && point_along(along, line, after) is .Some((b, _)) {
+            let length = metres(a, b)
+            if length > 1e-9 { way = direction(a, b, length) }
+        }
+    }
+    let scale = m.scale
+    if deep is .Some(reach) {
+        // Beyond the outline that the marker hangs from, and short of the far side by the gap.
+        let skip = (m.offset.max(0.0) + 0.05) * mpm
+        let hit = rays_hit(rays, p, topo.Ground { x: way.y, y: -way.x }, skip, reach + MARKER_GAP * mpm)
+        // Never below half its size: a narrow rock still prints as rock.
+        scale *= ((hit.distance - MARKER_GAP * mpm) / reach).clamp(0.5, 1.0)
+    }
+    // Ground y is north and paper y is down.
+    let angle: f32 = if m.rotate { atan2_f32(-way.y, way.x) } else { 0.0 }
+    out.push(Stamp { at: p, angle, scale: scale.to_f32() })
+}

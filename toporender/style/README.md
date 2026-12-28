@@ -2,7 +2,7 @@
 
 A style is a directory of YAML files merged in file-name order. Names of
 palette colours, symbols, patterns and layer ids are global, so prefix them
-with the family (`water_`, `road_` ...). The schema is `topo-core/src/style.rs`;
+with the family (`water_`, `road_` ...). The schema is in `../blood/carto/sheet`;
 unknown keys are errors.
 
 All lengths are **paper millimetres at the style's `scale`** (1:50,000 for
@@ -133,10 +133,10 @@ packs (`../blood/watch`), and needs a few facts that the printed map does not
 show. The Topo50 style says them in ways that leave the print as it was: widths
 that differ by less than 0.0004 mm, overprinted marks in a colour with alpha 0,
 and two patterns whose dots are listed last to first. A pack that says them is
-*told*. The watch relies on what follows, and
-`../crates/topo-pack/tests/told.rs` holds it: change the two together, or not at
-all. The watch knows what does print by its z, colour, dashes and width in
-`topo50/`. `../crates/topo-pack/tests/marks.rs` holds those, and
+*told*. The watch relies on what follows, and the tests in
+`../blood/tool/pack/told_*tests.blood` hold it: change the two together, or not
+at all. The watch knows what does print by its z, colour, dashes and width in
+`topo50/`. `../blood/tool/pack/marks_tests.blood` holds those, and
 `../blood/watch/kinds.blood` has to follow a change to any of them.
 
 **Whether a pack is told.** The pattern with a tile of 2.5191 mm is twice in the

@@ -1,0 +1,127 @@
+namespace app.jvm
+
+/// The library has no program of its own.
+pub fn module() {}
+
+/// Every byte one higher. Null for null.
+@export("Java_JniTest_bytes")
+pub fn jvm_bytes(env: u64, _class: u64, array: u64) -> u64 {
+    provide { std.Unsafe } { provide { app.Jni } {
+        let e = app.Env { raw: env }
+        let .Some(bytes) = e.bytes(array) else { return 0 }
+        e.new_bytes([b.wrapping_add(1) for b in bytes])
+    } }
+}
+
+@export("Java_JniTest_halves")
+pub fn jvm_halves(env: u64, _class: u64, array: u64) -> u64 {
+    provide { std.Unsafe } { provide { app.Jni } {
+        let e = app.Env { raw: env }
+        let .Some(values) = e.doubles(array, 3) else { return 0 }
+        e.new_doubles([v / 2.0 for v in values])
+    } }
+}
+
+@export("Java_JniTest_longs")
+pub fn jvm_longs(env: u64, _class: u64, count: i32) -> u64 {
+    provide { std.Unsafe } { provide { app.Jni } { app.Env { raw: env }.new_longs([i.to_i64() * -5_000_000_000 for i in 0..count]) } }
+}
+
+/// The lengths of arrays in an array, -1 for null.
+@export("Java_JniTest_lengths")
+pub fn jvm_lengths(env: u64, _class: u64, arrays: u64) -> u64 {
+    provide { std.Unsafe } { provide { app.Jni } {
+        let e = app.Env { raw: env }
+        let lengths: Vec<i32> = []
+        for i in 0..e.len(arrays) {
+            let array = e.element(arrays, i)
+            lengths.push(if array == 0 { -1 } else { e.len(array).to_i32() })
+            e.forget(array)
+        }
+        e.new_ints(lengths)
+    } }
+}
+
+/// The string in UTF-8.
+@export("Java_JniTest_utf8")
+pub fn jvm_utf8(env: u64, _class: u64, string: u64) -> u64 {
+    provide { std.Unsafe } { provide { app.Jni } {
+        let e = app.Env { raw: env }
+        let .Some(text) = e.text(string) else { return 0 }
+        e.new_bytes(std.bytes.of_str(text))
+    } }
+}
+
+/// Every kind of number that the app's calls have among their arguments.
+@export("Java_JniTest_mixed")
+pub fn jvm_mixed(_env: u64, _class: u64, a: i64, b: f32, c: i32, d: f64, on: u8) -> f64 {
+    a.to_f64() + b.to_f64() + c.to_f64() + d + (if on != 0 { 1000.0 } else { 0.0 })
+}
+
+/// Traps if `at` is not one of four.
+@export("Java_JniTest_pick")
+pub fn jvm_pick(_env: u64, _class: u64, at: i32) -> i32 {
+    let four: Vec<i32> = [10, 20, 30, 40]
+    four[at.to_u64()]
+}
+
+/// What a thread is to do with a `TopoSink`, by its handle. The last thread to end lets go of that.
+priv linear struct Errand { sink: Shared<u64>, number: i32, count: i32 }
+
+priv shareable extern service Entry { @c_symbol("jvm_thread") fn thread() -> std.ffi.CFn<u64> }
+
+/// Start `threads` threads that each ask `sink` for `count` blocks of 1000 bytes. What came is given back to its `reject`: the
+/// bytes, or the status alone if it is not the 1 for bytes. Then its `detail` and `repaint` are called. Nobody waits for the
+/// threads. How many started, or -1 for an object that is no sink.
+@export("Java_JniTest_send")
+pub fn jvm_send(env: u64, _class: u64, sink: u64, threads: i32, count: i32) -> i32 {
+    provide { std.Unsafe } { provide { app.Jni, app.Pthread, Entry } {
+        let handle = app.sink_open(app.Env { raw: env }, sink)
+        if handle == 0 { return -1 }
+        let held = Shared.new(handle)
+        let started: i32 = 0
+        for number in 0..threads {
+            if errand_start(Errand { sink: held.share(), number, count }) { started += 1 }
+        }
+        errand_end(move held)
+        started
+    } }
+}
+
+priv fn errand_start(move own: Errand) -> bool needs { std.Unsafe, app.Jni, app.Pthread, Entry } {
+    match std.hot.try_box_new_shared(move own) {
+        .Ok(errand) => (try app.thread_start(Entry.thread().raw(), errand)).is_ok()
+        .Err(back) => {
+            let Errand { sink, .. } = move back
+            errand_end(move sink)
+            false
+        }
+    }
+}
+
+@c_fn("jvm_thread")
+pub fn jvm_thread(errand: u64) -> u64 {
+    let .Some(own) = std.hot.try_box_into_inner<Errand>(errand) else { return 0 }
+    let Errand { sink, number, count } = move own
+    provide { std.Unsafe } { provide { app.Jni, app.Pthread } {
+        app.thread_rename("test-$number")
+        app.thread_lower()
+        let handle = sink.with { h => h }
+        for i in 0..count {
+            let tile = app.Tile { source: number, level: i, x: -number, y: std.i32.MIN + i, offset: 5_000_000_000 + i.to_u64(), len: 1000, reserved: 0 }
+            let block: Vec<u8> = Vec.filled(1000, 0)
+            let status = app.sink_block(handle, tile, mut block)
+            if status != 1 { block = [status.to_u8()] }
+            app.sink_reject(handle, tile, block)
+            app.sink_detail(handle, i.to_u32())
+            app.sink_repaint(handle)
+        }
+        app.sink_leave(handle)
+        errand_end(move sink)
+    } }
+    0
+}
+
+priv fn errand_end(move sink: Shared<u64>) needs { std.Unsafe, app.Jni, app.Pthread } {
+    Shared.release_with(move sink) { move handle => app.sink_release(handle) }
+}

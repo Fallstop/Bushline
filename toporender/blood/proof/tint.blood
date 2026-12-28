@@ -1,0 +1,99 @@
+namespace proof
+
+/// Prints tint rasters, blending between the middles of their samples.
+priv struct Tinter {
+    /// For each pixel of a row, the sample to its left and how far it is on to the next.
+    priv column: Vec<u32>
+    priv across: Vec<f64>
+    /// The two rows of samples about the row at hand, blended to its pixels, and which rows they are.
+    priv upper: Vec<f64>
+    priv lower: Vec<f64>
+    priv upper_row: u64
+    priv lower_row: u64
+}
+
+priv const NO_ROW: u64 = 0xffff_ffff
+
+priv fn tinter_new() -> Tinter { Tinter { column: [], across: [], upper: [], lower: [], upper_row: NO_ROW, lower_row: NO_ROW } }
+
+/// Print `tint` on the rows of a canvas whose first is row `first` of `frame`.
+priv fn tinter_print(mut k: Tinter, mut c: Canvas, frame: Frame, first: u64, tint: carto.Tint, blend: topo.Blend) {
+    let t = tint.samples
+    let (from, to) = tinter_set_columns(mut k, c.width, frame, t)
+    k.upper_row = NO_ROW
+    k.lower_row = NO_ROW
+    for row in 0..c.rows {
+        let north = frame.origin.y - ((first + row).to_f64() + 0.5) / frame.scale
+        let y = (t.corner.y - north) / t.pixel - 0.5
+        if y < -0.5 || y > t.height.to_f64() - 0.5 { continue }
+        let above = y.floor().max(0.0).to_u64()
+        let below = std.num.min(above + 1, t.height.to_u64() - 1)
+        if above != k.upper_row {
+            if above == k.lower_row {
+                std.mem.swap(mut k.upper, mut k.lower)
+                k.lower_row = NO_ROW
+            } else {
+                tint_row(mut k.upper, t, above, k.column, k.across)
+            }
+            k.upper_row = above
+        }
+        if below != k.lower_row {
+            tint_row(mut k.lower, t, below, k.column, k.across)
+            k.lower_row = below
+        }
+        let down = (y - above.to_f64()).max(0.0).min(1.0)
+        let cells = c.cells.slice_mut(row * c.width + from, row * c.width + to)
+        print_row(mut cells, k.upper[from..to], k.lower[from..to], down, tint.plate, blend)
+    }
+}
+
+/// Work out where the pixels of a row lie in the raster, and which of them it reaches.
+priv fn tinter_set_columns(mut k: Tinter, width: u64, frame: Frame, t: carto.Samples) -> (u64, u64) {
+    k.column.clear()
+    k.across.clear()
+    let from = width
+    let to: u64 = 0
+    for i in 0..width {
+        let east = frame.origin.x + (i.to_f64() + 0.5) / frame.scale
+        let x = (east - t.corner.x) / t.pixel - 0.5
+        if x >= -0.5 && x <= t.width.to_f64() - 0.5 {
+            from = std.num.min(from, i)
+            to = i + 1
+        }
+        let left = x.floor().max(0.0).min(t.width.to_f64() - 1.0)
+        k.column.push(left.to_u32())
+        k.across.push((x - left).max(0.0).min(1.0))
+    }
+    (std.num.min(from, to), to)
+}
+
+/// One row of samples at the pixels of the canvas.
+priv fn tint_row(mut out: Vec<f64>, t: carto.Samples, row: u64, column: [u32], across: [f64]) {
+    out.clear()
+    let samples = t.data.view_of()[row * t.width.to_u64()..(row + 1) * t.width.to_u64()]
+    for i in 0..column.len() {
+        let left = column[i].to_u64()
+        let right = std.num.min(left + 1, samples.len() - 1)
+        out.push(samples[left].to_f64() * (1.0 - across[i]) + samples[right].to_f64() * across[i])
+    }
+}
+
+/// Print a row between two rows of samples.
+priv fn print_row(mut cells: [u64], upper: [f64], lower: [f64], down: f64, plate: u8, blend: topo.Blend) {
+    let shift = 8 * plate.to_u64()
+    let mask = plate_mask(plate)
+    match blend {
+        .Overprint => for i in 0..cells.len() {
+            let cell = cells[i]
+            let coverage = tint_coverage(upper[i], lower[i], down) << shift
+            cells[i] = if cell & mask < coverage { cell & ~mask | coverage } else { cell }
+        }
+        .KnockOut => for i in 0..cells.len() { cells[i] = tint_coverage(upper[i], lower[i], down) << shift }
+        .Erase => for cell in mut cells { cell = cell & ~mask }
+    }
+}
+
+/// A sample of 255 is no ink. Rounds to the nearest, as nothing here is negative.
+@inline priv fn tint_coverage(upper: f64, lower: f64, down: f64) -> u64 {
+    (255.0 - (upper * (1.0 - down) + lower * down) + 0.5).to_i32().to_u64()
+}

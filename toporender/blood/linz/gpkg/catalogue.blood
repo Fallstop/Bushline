@@ -1,0 +1,116 @@
+namespace linz
+
+/// How to read each table of features.
+priv struct Catalogue {
+    layers: Vec<Layer>
+    /// The tables that cannot be read, and why.
+    refused: Vec<(str, GpkgError)>
+}
+
+/// A table of features.
+priv struct Layer {
+    name: str
+    /// Whether points are longitude and latitude; else they are NZTM metres.
+    geographic: bool
+    /// The attributes: every column but the shape.
+    columns: Vec<str>
+    /// The first pages of its rows and of its index.
+    rows: u32
+    index: u32
+    fields: Vec<Field>
+}
+
+/// What the reader makes of each value of a row's record.
+@derive(Copy)
+priv enum Field {
+    Shape
+    /// The key, which the record leaves empty.
+    Rowid
+    Value
+    /// A value that may only be missing where its column's default would do.
+    Defaulted
+}
+
+priv fn catalogue_find(c: Catalogue, table: str) -> view Layer fails { GpkgError } {
+    for l in c.layers { if l.name == table { return l } }
+    for r in c.refused { if r.0 == table { fail r.1.clone() } }
+    fail .NoTable(table.clone())
+}
+
+/// A row of `gpkg_geometry_columns`.
+priv struct ShapeColumn { table: str, column: str, srs: i64 }
+
+priv fn catalogue_read(file: [u8]) -> Catalogue fails { GpkgError } {
+    let pages = pages_of(file) catch { e => fail .Sqlite(e) }
+    let tables = schema_tables(pages) catch { e => fail .Sqlite(e) }
+    let out = Catalogue { layers: [], refused: [] }
+    for shape in catalogue_shapes(pages, tables)? {
+        match try catalogue_layer(tables, shape) {
+            .Ok(layer) => out.layers.push(layer)
+            .Err(why) => out.refused.push((shape.table.clone(), why))
+        }
+    }
+    out
+}
+
+priv fn catalogue_shapes(pages: Pages, tables: Vec<TableDef>) -> Vec<ShapeColumn> fails { GpkgError } {
+    let listed = catalogue_table(tables, "gpkg_geometry_columns")?
+    let columns = schema_columns(listed.sql) catch { e => fail .Sqlite(e) }
+    let place = [columns.find_index { c => c.name == name } for name in ["table_name", "column_name", "srs_id"]]
+    let (.Some(table), .Some(column), .Some(srs)) = (place[0], place[1], place[2]) else {
+        fail .NoTable(listed.name.clone())
+    }
+    try {
+        let out: Vec<ShapeColumn> = []
+        let walk = walk_new()
+        let spare = std.bytes.Bytes.new()
+        walk_restart(mut walk, pages, listed.root)?
+        while walk_next(mut walk, pages)? is .Some(row) {
+            let record = record_of(page_record(pages, row, mut spare)?)?
+            let values: Vec<Held> = []
+            while record_step(mut record)? is .Some((kind, at)) { values.push(held(record.bytes, kind, at)?) }
+            if values.len() < columns.len() { fail SqliteError.Damaged }
+            if values[table] is .Text(a, b) && values[column] is .Text(c, d) && values[srs] is .Int(n) {
+                let name = std.text.from_utf8_lossy(record.bytes[a..b])
+                out.push(ShapeColumn { table: name, column: std.text.from_utf8_lossy(record.bytes[c..d]), srs: n })
+            }
+        }
+        out
+    } catch { e => fail .Sqlite(e) }
+}
+
+priv fn catalogue_table(tables: Vec<TableDef>, name: str) -> view TableDef from { tables } fails { GpkgError } {
+    let .Some(i) = tables.find_index { t => t.name == name } else { fail .NoTable(name.clone()) }
+    tables[i]
+}
+
+priv fn catalogue_layer(tables: Vec<TableDef>, shape: ShapeColumn) -> Layer fails { GpkgError } {
+    // 2193 is NZTM, and 206351 LINZ's own number for it.
+    let geographic = match shape.srs {
+        4167 | 4326 => true
+        2193 | 206351 => false
+        srs => fail .Projection { table: shape.table.clone(), srs }
+    }
+    let table = catalogue_table(tables, shape.table)?
+    let columns = schema_columns(table.sql) catch { e => fail .Sqlite(e) }
+    if !columns.any({ c => c.is_rowid }) { fail .NoKey(table.name.clone()) }
+    let .Some(at) = columns.find_index { c => std.text.eq_ignore_ascii_case(c.name, shape.column) } else {
+        fail .NoShape(table.name.clone())
+    }
+    let index = catalogue_table(tables, "rtree_${table.name}_${shape.column}_node") catch {
+        _ => fail .NoIndex(table.name.clone())
+    }
+    let fields: Vec<Field> = []
+    for i in 0..columns.len() {
+        let c = columns[i]
+        fields.push(if i == at { .Shape } else if c.is_rowid { .Rowid } else if c.has_default { .Defaulted } else { .Value })
+    }
+    Layer {
+        name: table.name.clone()
+        geographic
+        columns: [columns[i].name.clone() for i in 0..columns.len() if i != at]
+        rows: table.root
+        index: index.root
+        fields
+    }
+}

@@ -1,0 +1,57 @@
+namespace tool
+
+@derive(cli.Command)
+pub struct CompareArgs {
+    pub target: Target
+    @cli.Command(short: "o", help: "Folder for ours, theirs, heat, ids and panel (PNG), classes.json and metrics.json")
+    pub out: str
+    @cli.Command(default: "1", help: "Enlarge panel.png by this whole factor, to look closely")
+    pub magnify: u64
+    @cli.Command(help: "Print the sheet's commonest colours under the classes whose name contains this text")
+    pub probe: Option<str>
+    @cli.Command(help: "Draw smooth edges, not the hard ones of the sheets' 600 dpi artwork")
+    pub smooth: bool
+}
+
+/// How many of the classes with the most error `topo compare` prints.
+priv const PRINTED: u64 = 12
+
+/// `topo compare`: a window against what LINZ printed there.
+priv fn run_compare(args: CompareArgs, common: Common)
+needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, linz.Libm }
+fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, Trouble }
+{
+    let session = Session.open(common)?
+    let library = session.library()?
+    defer linz.Library.close(move library)
+    let at = session.sheet_window(args.target)?
+    let times = magnified(args.magnify, at.width, at.height)?
+    let mode: proof.Mode = if args.smooth { .Smooth } else { .Print }
+    let c = session.compare(library, mut Drawing.new(), at, args.target.layers, mode)?
+
+    std.sys.Fs.make_dir_all(args.out)?
+    let pictures = [
+        ("panel", c.panel(times)), ("ours", c.ours.clone()), ("theirs", c.theirs.clone()), ("heat", proof.heat(c.theirs, c.off))
+        ("ids", c.ids.clone())
+    ]
+    for (name, picture) in pictures { carto.save("${args.out}/$name.png", picture.png())? }
+    carto.save("${args.out}/classes.json", std.bytes.of_str(std.json.encode(c.classes)))?
+    carto.save("${args.out}/metrics.json", std.bytes.of_str(std.json.encode_pretty(c.score)))?
+
+    answer("${args.target.sheet} ${at.sheet.edition} [${at.x},${at.y},${at.width},${at.height}]")?
+    answer(c.score.line())?
+    for class in c.score.worst_classes[..std.num.min(c.score.worst_classes.len(), PRINTED)] { answer(class.line())? }
+    if args.probe is .Some(needle) {
+        for line in proof.probe(c.ours, c.theirs, c.ids, c.classes, needle) { answer(line)? }
+    }
+}
+
+/// The factor to enlarge a panel of such windows by. None is 1.
+priv fn magnified(times: u64, width: u32, height: u32) -> u32 fails { Trouble } {
+    let most: u64 = 60_000
+    if times > most / std.num.max(3 * width.to_u64(), std.num.max(height.to_u64(), 1)) {
+        if times <= 1 { return 1 }
+        fail Trouble { why: "--magnify $times makes the panel more than $most pixels wide or high" }
+    }
+    std.num.max(times, 1).to_u32()
+}

@@ -1,0 +1,73 @@
+namespace carto
+
+priv const BLACK: topo.Colour = topo.Colour { r: 0, g: 0, b: 0, a: 255 }
+
+/// A colour by its name in the palette, or `#rrggbb` with or without `aa`.
+pub fn StyleSheet.colour(s: StyleSheet, name: str) -> topo.Colour fails { StyleError } {
+    hex_colour(named(s.palette, name) ?? name) ?? fail StyleError { why: "unknown colour `$name`" }
+}
+
+priv fn hex_colour(hex: str) -> Option<topo.Colour> {
+    if !hex.starts_with("#") || hex.len() != 7 && hex.len() != 9 { return .None }
+    let c = topo.Colour { r: hex_pair(hex, 1)?, g: hex_pair(hex, 3)?, b: hex_pair(hex, 5)?, a: 255 }
+    if hex.len() == 9 { c.a = hex_pair(hex, 7)? }
+    .Some(c)
+}
+
+priv fn hex_pair(hex: str, at: u64) -> Option<u8> { .Some(hex_digit(hex.byte(at))? * 16 + hex_digit(hex.byte(at + 1))?) }
+
+priv fn hex_digit(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' { return .Some(c - '0') }
+    let low = std.text.ascii_lower(c)
+    if low >= 'a' && low <= 'f' { .Some(low - 'a' + 10) } else { .None }
+}
+
+/// Every colour a style can paint with, whatever a scene has in it, so that the inks are the same for every tile:
+/// those of the sheet, then those that drawn symbols bring. One that names no colour is left to where it is drawn.
+priv fn all_colours(sheet: StyleSheet, symbols: [Symbol]) -> Vec<topo.Colour> {
+    let out: Vec<topo.Colour> = []
+    for c in sheet.palette { add_colour(mut out, sheet, c.value) }
+    for c in sheet.inks { add_colour(mut out, sheet, c.value) }
+    for layer in sheet.layers {
+        for rule in layer.rules {
+            for draw in rule.draw {
+                match draw.what {
+                    .Line(line) => add_colour(mut out, sheet, line.color)
+                    .Fill(fill) => if fill.color is .Some(c) { add_colour(mut out, sheet, c) }
+                    .Text(text) => add_colour(mut out, sheet, text.color)
+                    .Marker(_) | .Markers(_) => ()
+                }
+            }
+        }
+    }
+    for symbol in sheet.symbols {
+        for part in symbol.value.parts {
+            if part.fill is .Some(c) { add_colour(mut out, sheet, c) }
+            if part.stroke is .Some(c) { add_colour(mut out, sheet, c) }
+        }
+    }
+    for symbol in symbols {
+        for part in symbol.parts {
+            if part.fill is .Some(c) { out.push(c) }
+            if part.stroke is .Some(pen) { out.push(pen.colour) }
+        }
+    }
+    out
+}
+
+priv fn add_colour(mut out: Vec<topo.Colour>, sheet: StyleSheet, name: str) {
+    if (try sheet.colour(name)).ok() is .Some(c) { out.push(c) }
+}
+
+/// The blend that a mark of these colours prints with. Solid black looks the same knocked out or printed over, but only
+/// black that is printed over leaves the colour plates as they are beneath it, which is what a later erase (a label's
+/// halo, a symbol's clearing) must show again.
+@inline priv fn blend_of(asked: topo.Blend, black: bool) -> topo.Blend { if black && asked == .KnockOut { .Overprint } else { asked } }
+
+priv fn symbol_is_black(s: Symbol) -> bool {
+    for part in s.parts {
+        if part.fill is .Some(c) && c != BLACK { return false }
+        if part.stroke is .Some(pen) && pen.colour != BLACK { return false }
+    }
+    !s.parts.is_empty()
+}

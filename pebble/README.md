@@ -68,7 +68,7 @@ It draws every look of the watchface on a fixed piece of the map, and prints how
 | `common/c` | Shared by both apps: map, labels, tiles in memory and flash, messages, following, recording, sun and compass sums |
 | `common/phone` | The phone script's parts: files read by range, position, ways over the tracks, GPX, alerts |
 | `app`, `watchface` | The two apps, each with `src/c`, `phone` and its settings page in `config` |
-| [`toporender/crates/topo-watch`](../toporender/crates/topo-watch) | Draws the country in the watch's colours at eight scales and packs it |
+| [`toporender/blood/watchbuild`](../toporender/blood/watchbuild) | Draws the country in the watch's colours at eight scales and packs it |
 | `tooling/maps/watch_*.py` | Heights, huts, campsites and walks |
 
 Maps and huts: LINZ and the Department of Conservation, CC BY 4.0. Roboto Condensed, Roboto Mono, Alfa Slab One and League Gothic: [SIL Open Font License](fonts/OFL.txt).

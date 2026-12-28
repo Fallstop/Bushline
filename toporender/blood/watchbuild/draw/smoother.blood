@@ -1,0 +1,148 @@
+// Kernel: relief is smoothed row by row in one go, eight samples at once.
+// Reference: watchbuild/draw/smoother_tests.blood#plain_smooth
+// Test: watchbuild/draw/smoother_tests.blood#relief is smoothed as four plain passes smooth it
+namespace watchbuild
+
+// Relief is smoothed before it becomes shade, so that the shade is a few clean shapes and not speckle: by the mean of a
+// box, twice, each time across and then down. A map's pixels depend on the last bit of these means, so every sum here is
+// made of the same steps in the same order as four passes over the whole relief make it: the sum of a box, plus the
+// sample that comes in, less the one that goes out. All four go down the relief together, so that only the rows within
+// reach of each other are held.
+
+/// Relief samples darker than this are drawn as shade. LINZ's shade runs from 201 on slopes that face away from the
+/// light to 254, and flat ground is near 240.
+priv const SHADE_BELOW: f32 = 216.0
+
+/// Relief without a sample under this has no shade. Rounding could take a mean below all of its samples, but by less than
+/// 2 in all: the sums of the first pass are whole, and each other pass adds up at most 10 000 samples and takes off as
+/// many, each time out by at most 2^-24 of a box's sum, and at an edge half of the box is left to divide by.
+priv const LIGHT: u8 = 218
+
+/// How far relief is smoothed either way: the most of so many metres and so many pixels.
+priv const SMOOTH_METRES: f64 = 30.0
+priv const SMOOTH_PIXELS: f64 = 2.2
+
+/// Rows that go across together, and the lanes of a vector.
+priv const LANES: u64 = 8
+
+/// A column of samples, and the canvas's columns that show it: `from` up to `to`.
+@derive(Copy)
+priv struct Shown { sample: u32, from: u32, to: u32 }
+
+/// Smooths one relief after another.
+pub struct Smoother {
+    priv shown: Vec<Shown>
+    /// Rows of the relief that are through the first pass, and through the third.
+    priv read: u64
+    priv crossed: u64
+    priv first: Down
+    priv across: Across
+    priv second: Down
+    priv row: Vec<f32>
+}
+
+pub fn Smoother.new() -> Smoother {
+    Smoother { shown: [], read: 0, crossed: 0, first: Down.new(), across: Across.new(), second: Down.new(), row: [] }
+}
+
+/// Turn the land tints under dark relief into their shaded classes.
+pub fn Smoother.shade(mut s: Smoother, relief: carto.Samples, metres: f64, mut c: Canvas) {
+    let (wide, high) = (relief.width.to_u64(), relief.height.to_u64())
+    s.shown.clear()
+    for x in 0..c.wide {
+        let at = ((c.left.to_f64() + x.to_f64() + 0.5) * metres - relief.corner.x) / relief.pixel
+        let .Some(sample) = sample_at(at, relief.width) else { continue }
+        let here = Shown { sample, from: x.to_u32(), to: x.to_u32() + 1 }
+        let n = s.shown.len()
+        if n > 0 && s.shown[n - 1].sample == sample { s.shown[n - 1].to = here.to } else { s.shown.push(here) }
+    }
+    if s.shown.is_empty() || high == 0 || is_light(relief, wide) { return }
+    let reach = ((metres * SMOOTH_PIXELS).max(SMOOTH_METRES) / relief.pixel).round().max(1.0).to_u64()
+    s.read = 0
+    s.crossed = 0
+    s.first.start(wide, high, reach)
+    s.across.start(wide, reach, s.shown.len())
+    s.second.start(s.shown.len(), high, reach)
+    refill(mut s.row, lanes_up(std.num.max(wide, s.shown.len())), 0.0f32)
+    let done: u64 = 0
+    for y in 0..c.high {
+        let at = (relief.corner.y + (c.top.to_f64() + y.to_f64() + 0.5) * metres) / relief.pixel
+        let .Some(sample) = sample_at(at, relief.height) else { continue }
+        while done <= sample.to_u64() {
+            s.next(relief)
+            done += 1
+        }
+        c.darken(y, s.shown, s.row)
+    }
+}
+
+/// Whether no sample is dark enough for any shade, as on the sea and on plains.
+priv fn is_light(relief: carto.Samples, wide: u64) -> bool {
+    for y in 0..relief.height.to_u64() {
+        let least: u8 = 255
+        for sample in relief.data.view_of()[y * wide..(y + 1) * wide] { least = std.num.min(least, sample) }
+        if least < LIGHT { return false }
+    }
+    true
+}
+
+/// The sample that a place among `most` lies in.
+@inline priv fn sample_at(at: f64, most: u32) -> Option<u32> {
+    let i = at.to_i64()
+    if i >= 0 && i < most.to_i64() { .Some(i.to_u32()) } else { .None }
+}
+
+/// The land tints of a row that lie under dark samples become their shaded classes.
+pub fn Canvas.darken(mut c: Canvas, y: i64, shown: [Shown], row: [f32]) {
+    let start = (y * c.wide).to_u64()
+    for i in 0..shown.len() {
+        if !(row[i] < SHADE_BELOW) { continue }
+        for x in shown[i].from.to_u64()..shown[i].to.to_u64() { c.px[start + x] = shaded(c.px[start + x]) }
+    }
+}
+
+/// Leave the next smoothed row in `row`.
+pub fn Smoother.next(mut s: Smoother, relief: carto.Samples) {
+    while s.second.wants() {
+        if s.crossed % LANES == 0 { s.cross(relief) }
+        s.second.take(s.across.row(s.crossed % LANES))
+        s.crossed += 1
+    }
+    s.second.give(mut s.row)
+}
+
+/// Take the next rows through the first three passes.
+pub fn Smoother.cross(mut s: Smoother, relief: carto.Samples) {
+    let (wide, high) = (relief.width.to_u64(), relief.height.to_u64())
+    for lane in 0..LANES {
+        if s.crossed + lane >= high { break }
+        while s.first.wants() {
+            means(relief.data.view_of()[s.read * wide..(s.read + 1) * wide], s.first.reach, mut s.row)
+            s.first.take(s.row)
+            s.read += 1
+        }
+        s.first.give(mut s.across.lane(lane))
+    }
+    s.across.go(s.shown)
+}
+
+/// The first pass: the mean of the samples up to `reach` to either side of each. Their sums are whole and small, so in
+/// what order they come about makes no difference.
+priv fn means(samples: [u8], reach: u64, mut out: [f32]) requires out.len() >= samples.len() {
+    let n = samples.len()
+    let sum: i32 = 0
+    for i in 0..std.num.min(reach + 1, n) { sum += samples[i].to_i32() }
+    for i in 0..n {
+        out[i] = sum.to_f32() / box_size(i, reach, n)
+        if i + reach + 1 < n { sum += samples[i + reach + 1].to_i32() }
+        if i >= reach { sum -= samples[i - reach].to_i32() }
+    }
+}
+
+/// How many of `n` samples lie up to `reach` to either side of number `i`.
+@inline priv fn box_size(i: u64, reach: u64, n: u64) -> f32 {
+    let low = if i > reach { i - reach } else { 0 }
+    (std.num.min(i + reach, n - 1) - low + 1).to_f32()
+}
+
+@inline priv fn lanes_up(n: u64) -> u64 { (n + LANES - 1) / LANES * LANES }

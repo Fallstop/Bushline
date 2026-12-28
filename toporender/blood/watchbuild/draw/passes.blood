@@ -1,0 +1,131 @@
+// Kernel: Down and Across smooth eight samples at once, in the order of plain passes.
+// Reference: watchbuild/draw/smoother_tests.blood#plain_smooth
+// Test: watchbuild/draw/smoother_tests.blood#relief is smoothed as four plain passes smooth it
+namespace watchbuild
+
+/// A pass down: takes the rows of a relief one by one and gives back the means of what lies above and below each.
+pub struct Down {
+    /// Samples of a row, with some more to fill the last vector.
+    priv wide: u64
+    priv high: u64
+    priv reach: u64
+    /// The rows of a box, each in its turn over the one that has left.
+    priv rows: Vec<f32>
+    priv sums: Vec<f32>
+    priv taken: u64
+    priv given: u64
+}
+
+pub fn Down.new() -> Down { Down { wide: 0, high: 0, reach: 0, rows: [], sums: [], taken: 0, given: 0 } }
+
+pub fn Down.start(mut d: Down, wide: u64, high: u64, reach: u64) {
+    d.wide = lanes_up(wide)
+    d.high = high
+    d.reach = reach
+    d.taken = 0
+    d.given = 0
+    refill(mut d.rows, d.wide * std.num.min(2 * reach + 1, high), 0.0f32)
+    refill(mut d.sums, d.wide, 0.0f32)
+}
+
+/// Whether it must take a row before it can give one.
+@inline pub fn Down.wants(d: Down) -> bool { d.taken < std.num.min(d.given + d.reach + 1, d.high) }
+
+/// Where a row is held.
+@inline pub fn Down.slot(d: Down, row: u64) -> u64 { row % std.num.min(2 * d.reach + 1, d.high) * d.wide }
+
+pub fn Down.take(mut d: Down, row: [f32]) requires row.len() >= d.wide {
+    let held = d.slot(d.taken)
+    // The row that this one drives out of the box lies where this one goes.
+    let leaves = d.taken > 2 * d.reach
+    let i: u64 = 0
+    while i < d.wide {
+        let new = std.simd.f32x8.load_slice(row, i)
+        let sum = std.simd.f32x8.load_slice(d.sums, i) + new
+        if leaves { sum = sum - std.simd.f32x8.load_slice(d.rows, held + i) }
+        std.simd.f32x8.store_slice(sum, mut d.sums, i)
+        std.simd.f32x8.store_slice(new, mut d.rows, held + i)
+        i += LANES
+    }
+    d.taken += 1
+}
+
+pub fn Down.give(mut d: Down, mut out: [f32]) requires out.len() >= d.wide {
+    let at = d.given
+    let size = std.simd.f32x8.splat(box_size(at, d.reach, d.high))
+    let i: u64 = 0
+    while i < d.wide {
+        std.simd.f32x8.store_slice(std.simd.f32x8.load_slice(d.sums, i) / size, mut out, i)
+        i += LANES
+    }
+    d.given += 1
+    // Nothing comes in below the last rows, so what leaves above them leaves now.
+    if at + d.reach + 1 >= d.high && at >= d.reach { d.drop(at - d.reach) }
+}
+
+pub fn Down.drop(mut d: Down, row: u64) {
+    let held = d.slot(row)
+    let i: u64 = 0
+    while i < d.wide {
+        std.simd.f32x8.store_slice(std.simd.f32x8.load_slice(d.sums, i) - std.simd.f32x8.load_slice(d.rows, held + i), mut d.sums, i)
+        i += LANES
+    }
+}
+
+/// The third pass: across again, eight rows at a time, giving only the columns that are shown.
+pub struct Across {
+    priv samples: u64
+    /// The same with some more, to fill the last vector.
+    priv wide: u64
+    priv reach: u64
+    /// Samples of a row that are given, with some more to fill the last vector.
+    priv shown: u64
+    /// The rows one after another, then column by column.
+    priv rows: Vec<f32>
+    priv turned: Vec<f32>
+    priv out: Vec<f32>
+}
+
+pub fn Across.new() -> Across { Across { samples: 0, wide: 0, reach: 0, shown: 0, rows: [], turned: [], out: [] } }
+
+pub fn Across.start(mut a: Across, wide: u64, reach: u64, shown: u64) {
+    a.samples = wide
+    a.wide = lanes_up(wide)
+    a.reach = reach
+    a.shown = lanes_up(shown)
+    refill(mut a.rows, a.wide * LANES, 0.0f32)
+    refill(mut a.turned, a.wide * LANES, 0.0f32)
+    refill(mut a.out, a.shown * LANES, 0.0f32)
+}
+
+/// Where row `i` of the eight goes in.
+@inline pub fn Across.lane(mut a: Across, i: u64) -> [f32] { a.rows.items.slice_mut(i * a.wide, (i + 1) * a.wide) }
+
+/// Row `i` of what came out.
+@inline pub fn Across.row(a: Across, i: u64) -> [f32] { a.out.view_of()[i * a.shown..(i + 1) * a.shown] }
+
+/// Take eight rows across.
+pub fn Across.go(mut a: Across, shown: [Shown]) {
+    let (n, w) = (a.samples, a.wide)
+    let r = a.rows.view_of()
+    for i in 0..n {
+        let column = std.simd.f32x8.from_array([
+            r[i], r[w + i], r[2 * w + i], r[3 * w + i], r[4 * w + i], r[5 * w + i], r[6 * w + i], r[7 * w + i]
+        ])
+        std.simd.f32x8.store_slice(column, mut a.turned, i * LANES)
+    }
+    let sum = std.simd.f32x8.splat(0.0)
+    for i in 0..std.num.min(a.reach + 1, n) { sum = sum + a.column(i) }
+    let i: u64 = 0
+    for k in 0..shown.len() {
+        while i < shown[k].sample.to_u64() {
+            if i + a.reach + 1 < n { sum = sum + a.column(i + a.reach + 1) }
+            if i >= a.reach { sum = sum - a.column(i - a.reach) }
+            i += 1
+        }
+        let mean = std.simd.f32x8.to_array(sum / std.simd.f32x8.splat(box_size(i, a.reach, n)))
+        for lane in 0..LANES { a.out[lane * a.shown + k] = mean[lane] }
+    }
+}
+
+@inline pub fn Across.column(a: Across, i: u64) -> simd<f32, 8> { std.simd.f32x8.load_slice(a.turned, i * LANES) }

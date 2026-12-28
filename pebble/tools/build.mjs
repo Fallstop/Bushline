@@ -61,7 +61,7 @@ for (const [out, font, size, ...more] of fonts[name]) {
   if (made > Math.max(...[from, tool, symbols[1], fileURLToPath(import.meta.url)].map((f) => statSync(f).mtimeMs))) continue;
   execFileSync('uv', ['run', '-q', tool, from, String(size), to, ...more], { stdio: 'inherit' });
 }
-copyFileSync(join(repo, 'toporender/crates/topo-watch/src/priors.bin'), join(resources, 'priors.bin'));
+copyFileSync(join(repo, 'toporender/blood/watch/priors.bin'), join(resources, 'priors.bin'));
 
 // The SDK's own bundler stops at ES2015 and does not know `import`.
 await build({

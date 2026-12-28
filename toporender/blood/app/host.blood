@@ -1,0 +1,125 @@
+namespace app
+
+// A layer as MapLibre holds one: a C struct of functions, which tooling/maplibre/topo_host.cpp makes into a custom layer. A
+// host keeps its layer until `destroy`, even if the app has closed it.
+//
+// The functions MapLibre calls do nothing that can fail. The work is a call into this library through C, so that a trap in it
+// comes back as 0 and stops the layer, not the app.
+
+/// `BushlineTopoHost`. The functions are for MapLibre's render thread and take `user` first.
+@derive(Copy) @repr(C)
+pub struct Host {
+    pub user: u64
+    /// `void (void *user, const WireDevice *device)`: the device is there, and stays until one of the next three.
+    pub initialize: u64
+    /// `void (void *user, const WireFrame *frame)`: before the frame's render pass, for work on the queue.
+    pub prepare: u64
+    /// The same inside the render pass, with the frame's command buffer recording.
+    pub render: u64
+    /// `void (void *user)`: the device is gone.
+    pub context_lost: u64
+    /// `void (void *user)`: the layer leaves a device that is still there.
+    pub deinitialize: u64
+    /// `void (void *user)`: the last call.
+    pub destroy: u64
+}
+
+priv shareable extern service HostCalls {
+    @c_symbol("topo_host_initialize") fn initialize() -> std.ffi.CFn<u64>
+    @c_symbol("topo_host_prepare") fn prepare() -> std.ffi.CFn<u64>
+    @c_symbol("topo_host_render") fn render() -> std.ffi.CFn<u64>
+    @c_symbol("topo_host_context_lost") fn context_lost() -> std.ffi.CFn<u64>
+    @c_symbol("topo_host_deinitialize") fn deinitialize() -> std.ffi.CFn<u64>
+    @c_symbol("topo_host_destroy") fn destroy() -> std.ffi.CFn<u64>
+    fn stage_enter(user: u64, device: WireDevice) -> i32 = "topo_stage_enter"
+    fn stage_prepare(user: u64, frame: WireFrame) -> i32 = "topo_stage_prepare"
+    fn stage_render(user: u64, frame: WireFrame) -> i32 = "topo_stage_render"
+    fn stage_leave(user: u64, lost: u32) -> i32 = "topo_stage_leave"
+    /// `bushline_topo_host_new`, which copies the struct.
+    @indirect fn factory(f: u64, host: Host) -> u64
+}
+
+/// A host of its own for the layer. Without room for one, `user` is 0 and the functions do nothing.
+priv fn host_new(l: Layer) -> Host needs { Around, HostCalls } {
+    Host {
+        user: box_shared(layer_share(l)) { move back => layer_release(move back) }
+        initialize: HostCalls.initialize().raw(), prepare: HostCalls.prepare().raw(), render: HostCalls.render().raw()
+        context_lost: HostCalls.context_lost().raw(), deinitialize: HostCalls.deinitialize().raw(), destroy: HostCalls.destroy().raw()
+    }
+}
+
+/// A `mln::style::CustomLayerHost *` for MapLibre's `CustomLayer`, which takes it, or 0 if this MapLibre has no place for one.
+priv fn host_for_maplibre(l: Layer) -> u64 needs { Around, Linker, HostCalls } {
+    let factory = linker_find(c"libmaplibre.so", c"bushline_topo_host_new", RTLD_NOLOAD)
+    if factory == 0 {
+        Log.write(.Error, "this MapLibre build has no vector Topo host")
+        return 0
+    }
+    HostCalls.factory(factory, host_new(l))
+}
+
+/// See what came of a turn: 0 for a trap.
+priv fn host_turned(user: u64, turn: str, answer: i32) needs { Around, LastTrap } { if answer == 0 { host_stop(user, turn, trap_text()) } }
+
+/// A turn that trapped is the end of the layer.
+priv fn host_stop(user: u64, turn: str, trap: str) needs { Around } {
+    let .Some(l) = layer_of(user) else { return }
+    layer_fail(l, "stopped in $turn: $trap")
+    layer_release(move l)
+}
+
+@c_fn("topo_host_initialize")
+pub fn topo_host_initialize(user: u64, device: WireDevice) {
+    provide { std.Unsafe } { provide { AroundHere, HostCalls } { host_turned(user, "initialize", HostCalls.stage_enter(user, device)) } }
+}
+
+@c_fn("topo_host_prepare")
+pub fn topo_host_prepare(user: u64, frame: WireFrame) {
+    provide { std.Unsafe } { provide { AroundHere, HostCalls } { host_turned(user, "prepare", HostCalls.stage_prepare(user, frame)) } }
+}
+
+@c_fn("topo_host_render")
+pub fn topo_host_render(user: u64, frame: WireFrame) {
+    provide { std.Unsafe } { provide { AroundHere, HostCalls } { host_turned(user, "render", HostCalls.stage_render(user, frame)) } }
+}
+
+@c_fn("topo_host_context_lost")
+pub fn topo_host_context_lost(user: u64) {
+    provide { std.Unsafe } { provide { AroundHere, HostCalls } { host_turned(user, "context_lost", HostCalls.stage_leave(user, 1)) } }
+}
+
+@c_fn("topo_host_deinitialize")
+pub fn topo_host_deinitialize(user: u64) {
+    provide { std.Unsafe } { provide { AroundHere, HostCalls } { host_turned(user, "deinitialize", HostCalls.stage_leave(user, 0)) } }
+}
+
+@c_fn("topo_host_destroy")
+pub fn topo_host_destroy(user: u64) { provide { std.Unsafe } { provide { AroundHere } { layer_close(user) } } }
+
+/// The turns themselves. Not 0 when they came to an end, whatever that was.
+@export("topo_stage_enter")
+pub fn topo_stage_enter(user: u64, device: WireDevice) -> i32 {
+    provide { std.Unsafe } { provide { AroundHere } { host_turn(user) { l, mut s => stage_enter(l, mut s, device) } } }
+}
+
+@export("topo_stage_prepare")
+pub fn topo_stage_prepare(user: u64, frame: WireFrame) -> i32 {
+    provide { std.Unsafe } { provide { AroundHere } { host_turn(user) { l, mut s => stage_prepare(l, mut s, frame) } } }
+}
+
+@export("topo_stage_render")
+pub fn topo_stage_render(user: u64, frame: WireFrame) -> i32 {
+    provide { std.Unsafe } { provide { AroundHere } { host_turn(user) { l, mut s => stage_render(l, mut s, frame) } } }
+}
+
+@export("topo_stage_leave")
+pub fn topo_stage_leave(user: u64, lost: u32) -> i32 {
+    provide { std.Unsafe } { provide { AroundHere } { host_turn(user) { _, mut s => stage_leave(mut s, lost != 0) } } }
+}
+
+priv fn host_turn(user: u64, turn: |Layer, mut Stage| -> ()) -> i32 needs { Around } {
+    let .Some(l) = layer_of(user) else { return BAD_CALL }
+    stage_turn(l) { mut s => turn(l, mut s) }
+    layer_release(move l)
+    DONE
+}

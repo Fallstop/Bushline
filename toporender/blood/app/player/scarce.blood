@@ -1,0 +1,55 @@
+namespace app.player
+
+// Stand-ins for two of Vulkan's functions, so that the player can have them fail. The dynamic linker takes a program's own
+// functions before those of any library, so what the library under test asks of Vulkan comes here first.
+
+priv shareable extern service Linker {
+    fn find(library: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+    fn getenv(name: std.ffi.CStr) -> Option<std.ffi.CStr> = "getenv"
+    fn setenv(name: std.ffi.CStr, value: std.ffi.CStr, over: i32) -> i32 = "setenv"
+    @indirect fn allocate(f: u64, device: u64, info: vk.MemoryAllocateInfo, allocator: u64, mut out: u64) -> i32
+    @indirect fn compile(f: u64, device: u64, cache: u64, count: u32, info: vk.GraphicsPipelineCreateInfo, allocator: u64, mut out: u64) -> i32
+}
+
+/// `RTLD_NEXT`: whichever has the name after this program.
+priv const NEXT: u64 = 0xffff_ffff_ffff_ffff
+priv const OUT_OF_DEVICE_MEMORY: i32 = -2
+priv const DEVICE_LOST: i32 = -4
+
+/// What there is none of: with no device, memory is refused for that reason. The stand-ins have no other memory of it than the
+/// environment.
+@derive(Copy)
+priv enum Scarce { Nothing, Memory, Pipelines, Device }
+
+/// Have Vulkan fail to make `what` until the next call.
+priv fn scarce_set(what: Scarce) needs { Linker } {
+    let value = match what { .Nothing => c"0", .Memory => c"1", .Pipelines => c"2", .Device => c"3" }
+    let _ = Linker.setenv(c"PLAYER_SCARCE", value, 1)
+}
+
+priv fn scarce_is(value: str) -> bool needs { Linker } {
+    let .Some(now) = Linker.getenv(c"PLAYER_SCARCE") else { return false }
+    let text = now.to_str() catch { std.Malformed { .. } => return false }
+    text == value
+}
+
+@c_fn("vkAllocateMemory")
+pub fn scarce_allocate(device: u64, info: vk.MemoryAllocateInfo, allocator: u64, mut out: u64) -> i32 {
+    provide { std.Unsafe } {
+        provide { Linker } {
+            if scarce_is("1") { return OUT_OF_DEVICE_MEMORY }
+            if scarce_is("3") { return DEVICE_LOST }
+            Linker.allocate(Linker.find(NEXT, c"vkAllocateMemory"), device, info, allocator, mut out)
+        }
+    }
+}
+
+@c_fn("vkCreateGraphicsPipelines")
+pub fn scarce_compile(device: u64, cache: u64, count: u32, info: vk.GraphicsPipelineCreateInfo, allocator: u64, mut out: u64) -> i32 {
+    provide { std.Unsafe } {
+        provide { Linker } {
+            if scarce_is("2") { return OUT_OF_DEVICE_MEMORY }
+            Linker.compile(Linker.find(NEXT, c"vkCreateGraphicsPipelines"), device, cache, count, info, allocator, mut out)
+        }
+    }
+}

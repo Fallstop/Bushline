@@ -1,0 +1,60 @@
+namespace tool
+
+/// A window as it is drawn here and as LINZ printed it.
+pub struct Comparison {
+    pub ours: proof.Picture
+    pub theirs: proof.Picture
+    /// The class on top of each pixel, a place in `classes` counted from 1.
+    pub ids: proof.Picture
+    /// The classes that could be drawn.
+    pub classes: Vec<str>
+    /// Where the two differ: their `proof.mismatch`.
+    pub off: Vec<u8>
+    pub score: proof.Score
+}
+
+/// What the windows of a run are drawn with.
+pub struct Drawing { priv builder: carto.Builder, priv scene: carto.Scene }
+
+pub fn Drawing.new() -> Drawing { Drawing { builder: carto.Builder.new(), scene: carto.Scene.new() } }
+
+/// Draw a window at the size of the sheet's pixels and hold it against the sheet. `mode` is `Print` or `Smooth`.
+pub fn Session.compare(
+    s: Session, library: linz.Library, mut d: Drawing, at: SheetWindow, layers: [str], mode: proof.Mode
+) -> Comparison
+needs { std.sys.Fs, std.tasks.Tasks, linz.Libm }
+fails { carto.SourceError, carto.StyleError, carto.FontError, Trouble }
+{
+    let view = at.view(s, 1.0)?
+    let theirs = proof.Picture.new(view.width, view.height, at.rgb()?)
+    s.draw(library, mut d.builder, view, layers, mut d.scene)?
+    let classes = number_classes(s.kit.classes, layers, mut d.scene)
+    let stock = proof.Stock.of(s.kit, d.scene)?
+    let ours = proof.render(d.scene, stock, view, mode)
+    let ids = proof.render(d.scene, stock, view, .Classes)
+    let off = proof.mismatch(ours, theirs)
+    let score = proof.score(ours, theirs, off)
+    score.worst_classes = proof.worst_classes(ids, off, classes)
+    Comparison { ours, theirs, ids, classes, off, score }
+}
+
+/// Leave out of a style's classes those of layers that were not wanted, and a raster's where the scene has none of it.
+/// The marks of the scene are given the numbers of what is left.
+priv fn number_classes(all: [str], layers: [str], mut scene: carto.Scene) -> Vec<str> {
+    let drawn = Vec.filled(all.len(), false)
+    for m in scene.marks { drawn[m.class] = true }
+    let (left, places): (Vec<str>, Vec<u32>) = ([], [])
+    for i in 0..all.len() {
+        places.push(left.len().to_u32())
+        let layer: view str = all[i][..all[i].find("/") ?? all[i].len()]
+        let wanted = layers.is_empty() || layers.any({ start => layer.starts_with(start) })
+        if wanted && (drawn[i] || !all[i].ends_with("/raster")) { left.push(all[i].clone()) }
+    }
+    for m in mut scene.marks { m.class = places[m.class] }
+    left
+}
+
+/// Theirs, ours and the heat side by side, each pixel `times` as wide and high.
+pub fn Comparison.panel(c: Comparison, times: u32) -> proof.Picture {
+    proof.beside([c.theirs.clone(), c.ours.clone(), proof.heat(c.theirs, c.off)], times)
+}

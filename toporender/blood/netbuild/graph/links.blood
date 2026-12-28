@@ -1,0 +1,69 @@
+namespace netbuild
+
+// Line ends that stop short of each other. LINZ draws a track up to a hut and starts the next one on the far side; a
+// track reaches a river bank and carries on from the other. Nothing is mapped in between, but people walk it, so the
+// two ends are joined by a straight stretch that says what it is.
+
+/// Farthest apart two ends may be and still be joined, in metres.
+priv const GAP: f64 = 50.0
+
+/// Joins each dead end of a foot track to the nearest other dead end within `GAP`, with an edge of class `Off`. Roads
+/// and vehicle tracks are joined only to a foot track: two road ends near each other are two culs-de-sac. Answers how
+/// many links were made.
+priv fn link_dead_ends(mut p: Pieces) -> u64 {
+    let degree = Vec.filled<u32>(p.at.len(), 0)
+    let class = Vec.filled<net.Class>(p.at.len(), .Off)
+    // Where a junction has one edge, which it is.
+    let only = Vec.filled<u32>(p.at.len(), 0)
+    for i in 0..p.pieces.len() {
+        let e = p.pieces[i]
+        for n in [e.a, e.b] {
+            degree[n.to_u64()] += 1
+            class[n.to_u64()] = e.attr.class
+            only[n.to_u64()] = i.to_u32()
+        }
+    }
+    let dead = [n.to_u32() for n in 0..p.at.len() if degree[n] == 1 && !(class[n] is .Motorway | .Ferry)]
+    let cells: Map<GapCell, Vec<u32>> = Map.new()
+    for n in dead {
+        cells.push_entry(gap_cell(p.at[n.to_u64()]), n)
+    }
+    let links: Vec<(u32, u32)> = []
+    for n in dead {
+        if !(class[n.to_u64()] is .FootTrack | .Route | .CycleTrack) { continue }
+        let here = gap_cell(p.at[n.to_u64()])
+        let best: Option<u32> = .None
+        let least = std.f64.INFINITY
+        for x in here.x - 1..=here.x + 1 {
+            for y in here.y - 1..=here.y + 1 {
+                let .Some(there) = cells.get_view(GapCell { x, y }) else { continue }
+                for other in there {
+                    let d = distance(p.at[n.to_u64()], p.at[other.to_u64()])
+                    // `n` itself is no distance away.
+                    if d == 0.0 || d > GAP { continue }
+                    if d < least || (d == least && best is .Some(b) && other < b) {
+                        least = d
+                        best = .Some(other)
+                    }
+                }
+            }
+        }
+        if best is .Some(other) { links.push((std.num.min(n, other), std.num.max(n, other))) }
+    }
+    links.sort_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)) }
+    links.dedup()
+    let made: u64 = 0
+    for link in links {
+        // The two ends of one short edge are already joined, by that edge.
+        if only[link.0.to_u64()] == only[link.1.to_u64()] { continue }
+        let attr = net.Attr { class: .Off, flags: 0, name: net.NO_NAME }
+        p.pieces.push(Piece { a: link.0, b: link.1, line: NO_LINE, from: 0.0, to: 0.0, first: 0, last: 0, attr })
+        made += 1
+    }
+    made
+}
+
+@derive(Copy, Eq, Hash)
+priv struct GapCell { priv x: i32, priv y: i32 }
+
+priv fn gap_cell(p: net.Ground) -> GapCell { GapCell { x: (p.x / GAP).floor().to_i32(), y: (p.y / GAP).floor().to_i32() } }

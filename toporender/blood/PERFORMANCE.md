@@ -6,7 +6,7 @@ it so, what was tried without success, and where it is worse. Measured on 23 and
 
 Three builds appear throughout:
 
-- **Rust**: the renderer in `../crates`, on wgpu. The last commit with its browser module is `c307eef`.
+- **Rust**: the renderer before it, on wgpu. `9a967bb` is the last commit that has it, and `c307eef` the last with its browser module.
 - **Initial**: the first complete Blood port, before any tuning.
 - **Final**: the renderer as it shipped.
 
@@ -16,7 +16,7 @@ The machines are a desktop (24 threads, RTX 3090) and a OnePlus 6T (Snapdragon 8
 ## Summary
 
 Prepare is all the work on a tile before the GPU: read, decompress, decode, triangulate and lay out. Times are
-means over the tile groups of `../tools/bench-render.py`: 12 dense Topo50 tiles close in (detail), 8 of
+means over the [tiles listed below](#how-it-was-measured): 12 dense Topo50 tiles close in (detail), 8 of
 Topo50's zoomed-out levels (overview) and 9 of Topo250 (wide). Each tile counts at its fastest over the rounds.
 
 | Milliseconds unless stated | Rust | Initial | Final | Final against Rust |
@@ -68,7 +68,13 @@ Every build had to draw the same map. The decoded scenes of every tile of both p
 initial build to the final. 58 pictures of 29 tiles differ from Rust's in at most 0.034% of their pixels by more
 than 2 levels of 255.
 
-To repeat the native figures, with Blood and Rust on the path and a pack at hand:
+The tiles are:
+
+- Detail: `0/210/679 0/210/680 0/211/679 0/211/680 0/199/683 0/219/740 0/170/647 0/218/678 0/193/646 0/150/621 0/228/708 0/181/655`
+- Overview: `2/52/169 2/54/185 2/42/161 2/45/163 3/26/84 3/27/92 3/21/80 3/28/87`
+- Wide, of Topo250: `0/52/169 0/54/185 0/42/161 2/13/42 2/12/41 3/6/21 4/3/11 5/1/5 6/0/2`
+
+To repeat the native figures, with Blood on the path and a pack at hand:
 
 ```sh
 blood build bench.main -o out/bench --release --lto full
@@ -78,7 +84,7 @@ TOPO_WORKERS=3 out/bench PACK travel 0/210/679  # a journey, a line for each fra
 ```
 
 Leave out `--lto full` and Blood 0.0.25 makes a decoder much slower than the app's (see [Known limits](#known-limits)).
-Without arguments the bench lists its modes. `tile_bench`, an example of `topo-gpu`, prints the same lines for Rust.
+Without arguments the bench lists its modes. In a checkout of `9a967bb`, `tile_bench`, an example of `topo-gpu`, prints the same lines for Rust.
 The website's bench is `../../web/scripts/bench.mjs`; `../../docs/web-performance.md` explains it.
 
 ## Preparing tiles
@@ -383,8 +389,7 @@ round, so rows differ by the noise between sessions too.
 - **Workers' memory on the web** at the first view of Topo250: 74 MB against 50, of which 24 are room that is not used yet
   and takes no memory. After moving about it is less.
 - **The GPU process in Chrome** holds 5 to 11 MB more after the moves, on the desktop.
-- **No emulator.** Blood 0.0.25 does not compile for Android on x86_64, so emulators draw with the Rust renderer, and
-  only a phone shows the Blood renderer in the app.
+- **No x86_64.** Blood 0.0.25 does not compile for Android on it, so the app is for arm64 alone and an emulator translates it.
 - **The web needs WebAssembly SIMD**, and draws with WebGL2 only. The Rust module ran without SIMD and could use WebGPU.
 
 ## Known limits

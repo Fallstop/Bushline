@@ -28,7 +28,7 @@ limited to 32 MiB. Animated AVIF is not a map-tile format and is rejected.
 ## Vector Topo host
 
 `topo_host.cpp` is compiled into MapLibre's core. It implements a custom layer host that forwards
-MapLibre's callbacks to the app's Topo layer (`toporender/crates/topo-android`) together with what the
+MapLibre's callbacks to the app's Topo layer (`toporender/blood/app`) together with what the
 public custom-layer parameters leave out: the Vulkan instance, the graphics queue family and the
 framebuffer's size. The renderer finds it by name (`bushline_topo_host_new`), so `version-script.in`
 (MapLibre's, with that one symbol added) exports it. One line of MapLibre itself is edited, by `build.py`:
@@ -75,10 +75,10 @@ See [national terrain checks](../../docs/elevation-profiles.md#national-terrain-
 ## Build
 
 The build recipe currently requires a Linux x86_64 host, Python 3, uv, Git,
-CMake 3.25+, Ninja, NASM and Android SDK NDK 28.2.13676358. The command below
+CMake 3.25+, Ninja and Android SDK NDK 28.2.13676358. The command below
 uses uv to supply exactly Meson 1.10.2 without installing packages into system Python.
 On Debian/Ubuntu, install the host tools with
-`sudo apt-get install cmake ninja-build nasm`. No source or output directory
+`sudo apt-get install cmake ninja-build`. No source or output directory
 belongs in git; codec and renderer dependencies go under
 `~/.cache/bushline-native-avif` by default.
 
@@ -89,13 +89,12 @@ uv run --no-project --with meson==1.10.2 python3 tooling/maplibre/build.py --job
 ```
 
 Pass the tile API origin through the existing ignored configuration as usual.
-The build script accepts `--sdk`, `--cache`, and `--abi arm64-v8a|x86_64`.
-`--abi` helps iterate, but the local Maven package is written only when both
-ABIs match the current recipe. Run it before the first app build, after changing
+The build script accepts `--sdk` and `--cache`, and builds for arm64-v8a alone, as the
+app does. Run it before the first app build, after changing
 the recipe or pins, and after deleting `build/native-maven`. Cached source and
 build directories support incremental builds, from any checkout: the CMake project
 is copied into the cache (`recipe/`), because a build directory is tied to its source path. The recipe does not run application
-Gradle tasks. CI installs the same NDK and Meson version and builds both ABIs with
+Gradle tasks. CI installs the same NDK and Meson version and builds with
 two jobs before its app tasks; local builds accept one to four jobs.
 
 Enable decoder timing with
@@ -109,12 +108,12 @@ while disabled.
 The script verifies each input. MapLibre's Android-required submodules are
 checked out at the commits recorded by the pinned renderer tree. The fork
 retains the upstream AAR's classes, resources, manifest, consumer rules and
-transitive Maven dependencies; it replaces its JNI libraries with the two
-new builds. The local module is
+transitive Maven dependencies; it replaces its JNI libraries with the
+new build. The local module is
 `nz.bushline.native:maplibre-android:13.7.1-bushline.5`, under the ignored
 `build/native-maven` directory. Sixteen-KiB ELF page alignment is explicit.
 The native build retains the upstream artifact's Vulkan renderer. Packaging
-checks the Java renderer strategy and both libraries' backend symbols together;
+checks the Java renderer strategy and the library's backend symbols together;
 mixing Vulkan Java surfaces with an OpenGL native renderer crashes before decoding.
 
 `-Pbushline.nativeAvif=false` selects upstream MapLibre for controlled comparisons.

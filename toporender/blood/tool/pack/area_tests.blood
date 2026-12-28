@@ -1,0 +1,46 @@
+namespace tool
+
+/// Two metres a side.
+priv fn small_area(x: f64, y: f64) -> topo.Box { topo.Box { min_x: x, min_y: y, max_x: x + 2.0, max_y: y + 2.0 } }
+
+priv fn metre_grid() -> topo.TileGrid { topo.TileGrid.of(topo.Ground { x: 0.0, y: 0.0 }, 1.0, 0) }
+
+test "ground that areas share counts once, and the gaps between them not at all" {
+    let c = Coverage { areas: [small_area(0.0, 0.0), small_area(1.0, 0.0), small_area(5.0, 5.0)] }
+    assert c.square_metres() == 10.0
+    let tiles = [(k.x, k.y) for k in c.tiles(metre_grid())?]
+    assert tiles.len() == 10
+    assert !tiles.contains((3, 0)) && tiles.contains((5, 5))
+    assert tiles[..4] == [(0, 0), (1, 0), (2, 0), (0, 1)]
+    let all = c.extent()
+    assert (all.min_x, all.min_y, all.max_x, all.max_y) == (0.0, 0.0, 7.0, 7.0)
+}
+
+test "a sheet named twice adds no ground" {
+    let c = Coverage { areas: [small_area(0.0, 0.0), small_area(0.0, 0.0)] }
+    assert c.square_metres() == 4.0 && c.tiles(metre_grid())?.len() == 4
+}
+
+test "sheets far apart do not take the tiles between them" {
+    let c = Coverage { areas: [small_area(0.0, 0.0), small_area(1e6, 1e6)] }
+    assert c.tiles(metre_grid())?.len() == 8
+}
+
+test "areas are given by their corners, west and south first" {
+    let two = extent_areas([1.0, 2.0, 3.0, 4.0, -5.0, -6.0, 7.0, 8.0])?
+    assert [(b.min_x, b.min_y, b.max_x, b.max_y) for b in two] == [(1.0, 2.0, 3.0, 4.0), (-5.0, -6.0, 7.0, 8.0)]
+    let wrong: [[f64]] = [[1.0, 2.0, 3.0], [3.0, 2.0, 1.0, 4.0], [1.0, 4.0, 3.0, 4.0], [1.0, 2.0, 3.0, std.f64.NAN]]
+    for bad in wrong {
+        assert try { extent_areas(bad)? } is .Err(e) && e.why.starts_with("--extents takes ")
+    }
+}
+
+test "an area of more tiles than can be drawn at once is refused, as is one with its corners in the wrong order" {
+    for bad in [
+        topo.Box { min_x: 0.0, min_y: 0.0, max_x: 1e5, max_y: 1e5 }
+        topo.Box { min_x: 9.0, min_y: 0.0, max_x: 0.0, max_y: 1.0 }
+        topo.Box { min_x: std.f64.NAN, min_y: 0.0, max_x: 1.0, max_y: 1.0 }
+    ] {
+        assert try { Coverage { areas: [bad] }.tiles(metre_grid())? } is .Err(e) && e.why.ends_with("choose another --tile-size")
+    }
+}

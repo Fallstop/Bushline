@@ -1,0 +1,99 @@
+namespace carto
+
+// A pack is built in blocks of tiles, each kept in a file of its own until all are there. A block file holds a magic, the
+// length of its head, the head, and then the compressed tiles in the order of the head, which has the block's style and
+// each tile's level, column, row and length.
+
+priv const BLOCK_MAGIC: str = "TOPOBLK1"
+/// Bytes of the magic and the head's length.
+priv const BLOCK_PREFIX: u64 = 16
+/// No block comes to more once decompressed.
+priv const BLOCK_MOST: u64 = 67_108_864
+
+/// Why blocks do not make a pack, for the person running the build.
+@derive(Eq, Show)
+pub struct BlockError { pub why: str }
+
+/// A tile block as a pack stores it.
+pub struct PackedTile { pub key: topo.Key, pub block: Vec<u8> }
+
+/// What a block file holds: the style its tiles were made with, and where in the file each compressed tile lies.
+pub struct BlockIndex { pub style: topo.Style, pub tiles: Vec<topo.Entry> }
+
+/// Everything of a block file before its first tile.
+priv fn block_head(packed_style: [u8], tiles: [PackedTile], mut out: std.bytes.Bytes) {
+    out.clear()
+    out.push_str(BLOCK_MAGIC)
+    out.push_u64_le(0)
+    put_bytes(mut out, packed_style)
+    put_uint(mut out, tiles.len())
+    for t in tiles {
+        put_key(mut out, t.key)
+        put_uint(mut out, t.block.len())
+    }
+    out.put_u64_le(8, out.len() - BLOCK_PREFIX)
+}
+
+/// A tile's level, column and row.
+priv fn put_key(mut out: std.bytes.Bytes, key: topo.Key) {
+    put_uint(mut out, key.level.to_u64())
+    put_int(mut out, key.x.to_i64())
+    put_int(mut out, key.y.to_i64())
+}
+
+/// How long the head is, by the first bytes of the file called `name`.
+priv fn block_head_len(prefix: [u8], name: str) -> u64 fails { BlockError } {
+    if prefix.len() < BLOCK_PREFIX || !prefix.starts_with(std.bytes.of_str(BLOCK_MAGIC)) { fail BlockError { why: "${name} is not a block file" } }
+    std.bytes.load_u64_le(prefix, 8)
+}
+
+/// Read the head of a block file of `size` bytes, less its first `BLOCK_PREFIX`.
+priv fn block_index(head: [u8], size: u64, name: str) -> BlockIndex fails { BlockError } {
+    if block_parse(head, name)? is .Some(index) {
+        let end = BLOCK_PREFIX + head.len()
+        for t in index.tiles { end += t.len.to_u64() }
+        if end == size { return index }
+    }
+    fail BlockError { why: "${name} is truncated" }
+}
+
+/// None where the head ends too soon.
+priv fn block_parse(head: [u8], name: str) -> Option<BlockIndex> fails { BlockError } {
+    let r = std.bytes.Reader.new(head)
+    let .Some(length) = block_uint(mut r) else { return .None }
+    let .Some(packed) = r.take(length) else { return .None }
+    let raw = std.compress.zstd.decompress(packed, BLOCK_MOST) catch { _ => fail BlockError { why: "the style of ${name} does not decompress" } }
+    let style = topo.Style.read(raw) catch { e => fail BlockError { why: "the style of ${name} cannot be read: ${e}" } }
+    let .Some(count) = block_uint(mut r) else { return .None }
+    let tiles: Vec<topo.Entry> = []
+    let at = BLOCK_PREFIX + head.len()
+    for _ in 0..count {
+        let .Some(level) = block_uint(mut r) else { return .None }
+        let .Some(x) = block_int(mut r) else { return .None }
+        let .Some(y) = block_int(mut r) else { return .None }
+        let .Some(len) = block_uint(mut r) else { return .None }
+        let key = topo.Key { level: level.to_u8(), x: x.to_i32(), y: y.to_i32() }
+        if key.level.to_u64() != level || key.x.to_i64() != x || key.y.to_i64() != y || len > std.u32.MAX.to_u64() {
+            fail BlockError { why: "${name} has a tile that no pack can hold" }
+        }
+        tiles.push(topo.Entry { key, offset: at, len: len.to_u32() })
+        at += len
+    }
+    .Some(BlockIndex { style: move style, tiles: move tiles })
+}
+
+priv fn block_uint(mut r: std.bytes.Reader) -> Option<u64> {
+    let (value, shift) = (0u64, 0u64)
+    while shift < 64 {
+        let .Some(b) = r.u8() else { return .None }
+        value |= (b & 127).to_u64() << shift
+        if b < 128 { return .Some(value) }
+        shift += 7
+    }
+    .None
+}
+
+priv fn block_int(mut r: std.bytes.Reader) -> Option<i64> {
+    let .Some(v) = block_uint(mut r) else { return .None }
+    .Some((v >> 1).to_i64() ^ -((v & 1).to_i64()))
+}

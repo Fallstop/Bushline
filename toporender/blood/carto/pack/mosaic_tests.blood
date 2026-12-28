@@ -1,0 +1,82 @@
+namespace carto
+
+/// The mean of the samples under the four quarters of each new one, each looked up by where it lies.
+priv fn mosaic_plain(tints: [Tint]) -> Tint {
+    let (area, first) = (BOX_NONE, Option<u64>.None)
+    for i in 0..tints.len() {
+        if tints[i].samples.data.is_empty() { continue }
+        if first is .None { first = .Some(i) }
+        area = box_union(area, tints[i].samples.ground())
+    }
+    let old = tints[first ?? 0].samples.pixel
+    let pixel = 2.0 * old
+    let (width, height) = (((area.max_x - area.min_x) / pixel).ceil().to_u32(), ((area.max_y - area.min_y) / pixel).ceil().to_u32())
+    let data: Vec<u8> = []
+    for row in 0..height {
+        for column in 0..width {
+            let (sum, known) = (0u32, 0u32)
+            for (east, south) in [(0.5f64, 0.5f64), (1.5, 0.5), (0.5, 1.5), (1.5, 1.5)] {
+                let (x, y) = (area.min_x + column.to_f64() * pixel + east * old, area.max_y - row.to_f64() * pixel - south * old)
+                if mosaic_sample(tints, x, y) is .Some(v) { sum += v.to_u32(); known += 1 }
+            }
+            data.push(if known == 0 { 255 } else { (sum.to_f64() / known.to_f64()).round().to_u8() })
+        }
+    }
+    let samples = Samples { corner: sample_at(area.min_x, area.max_y), pixel, width, height, data: move data }
+    Tint { samples: move samples, plate: tints[first ?? 0].plate }
+}
+
+priv fn mosaic_sample(tints: [Tint], x: f64, y: f64) -> Option<u8> {
+    for t in tints {
+        let (column, row) = (((x - t.samples.corner.x) / t.samples.pixel).floor(), ((t.samples.corner.y - y) / t.samples.pixel).floor())
+        if column >= 0.0 && row >= 0.0 && column < t.samples.width.to_f64() && row < t.samples.height.to_f64() {
+            return .Some(t.samples.data[row.to_u64() * t.samples.width.to_u64() + column.to_u64()])
+        }
+    }
+    .None
+}
+
+priv fn mosaic_tint(mut r: std.rand.Rng, pixel: f64, width: u32, height: u32) -> Tint {
+    let data: Vec<u8> = []
+    for _ in 0..width * height { data.push(r.below(256).to_u8()) }
+    let corner = sample_at(r.range_i32(-12, 12).to_f64() * 4.0, r.range_i32(-12, 12).to_f64() * 4.0)
+    Tint { samples: Samples { corner, pixel, width, height, data: move data }, plate: r.below(6).to_u8() }
+}
+
+test "tints join as if every sample were looked up" (seed: u64) {
+    let (r, m) = (std.rand.seeded(seed), mosaic_new())
+    for _ in 0..60 {
+        let (scenes, all) = (Vec<Scene>.new(), Vec<Tint>.new())
+        for _ in 0..1 + r.below(4) {
+            let s = Scene.new()
+            for _ in 0..r.below(3) {
+                // Now and then one of another resolution, or empty.
+                let pixel = if r.below(5) == 0 { 12.0 } else { 8.0 }
+                let (width, height) = (r.below(20).to_u32(), r.below(20).to_u32())
+                s.tints.push(mosaic_tint(mut r, pixel, width, if width == 0 { 0 } else { height }))
+            }
+            for t in s.tints {
+                let data = t.samples.data.clone()
+                all.push(Tint { samples: Samples { corner: t.samples.corner, pixel: t.samples.pixel, width: t.samples.width, height: t.samples.height, data: move data }, plate: t.plate })
+            }
+            scenes.push(move s)
+        }
+        let views: Vec<view Scene> = []
+        for s in scenes { let one: view Scene = s; views.push(one) }
+        let got = mosaic_of(mut m, views)
+        if !std.slice.any(all, |t| !t.samples.data.is_empty()) { assert got is .None; continue }
+        let want = mosaic_plain(all)
+        let .Some(tint) = got else { assert false; return }
+        assert tint.plate == want.plate && tint.samples.corner == want.samples.corner && tint.samples.pixel == want.samples.pixel
+        assert tint.samples.width == want.samples.width && tint.samples.height == want.samples.height
+        assert tint.samples.data == want.samples.data
+    }
+}
+
+test "more ground than one tint may cover makes none" {
+    let (r, m, s) = (std.rand.seeded(1), mosaic_new(), Scene.new())
+    s.tints.push(mosaic_tint(mut r, 8.0, 3, 3))
+    s.tints.push(mosaic_tint(mut r, 8.0, 3, 3))
+    s.tints[1].samples.corner.x += 40_000.0
+    assert mosaic_of(mut m, [s]) is .None
+}

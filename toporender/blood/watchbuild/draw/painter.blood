@@ -1,0 +1,146 @@
+namespace watchbuild
+
+/// How far (pixels) beyond the canvas a mark may lie and still be drawn.
+priv const REACH: f64 = 16.0
+
+/// How far a vertex may lie from its line and be dropped, in pixels.
+priv const JITTER: f64 = 0.35
+
+/// Draws scenes as classes, pixel by pixel. One millimetre of the style is one pixel: each level's style sets its scale
+/// so that widths are whole pixels. A worker keeps one, whose storage the next scene can use again.
+pub struct Painter {
+    /// A line or ring cut to what is near the canvas, on the ground and then in pixels.
+    priv ground: Vec<topo.Ground>
+    priv runs: Vec<carto.LineRun>
+    priv spots: Vec<carto.Spot>
+    priv thinned: Vec<carto.Spot>
+    priv thinner: Thinner
+    priv tracer: Tracer
+    priv filler: Filler
+    priv smoother: Smoother
+}
+
+pub fn Painter.new() -> Painter {
+    Painter {
+        ground: [], runs: [], spots: [], thinned: [], thinner: Thinner.new(), tracer: Tracer.new(), filler: Filler.new()
+        smoother: Smoother.new()
+    }
+}
+
+/// How ground becomes pixels of a canvas: `by` for each metre.
+@derive(Copy)
+pub struct Grid { priv by: f64, priv left: f64, priv top: f64, priv reach: topo.Box }
+
+@inline pub fn Grid.spot(g: Grid, p: topo.Ground) -> carto.Spot {
+    carto.Spot { x: p.x * g.by - g.left, y: -p.y * g.by - g.top }
+}
+
+/// Draw `scene` on the window that `c` was started on.
+pub fn Painter.paint(mut p: Painter, scene: carto.Scene, symbols: [carto.Symbol], metres: f64, mut c: Canvas) {
+    let reach = c.ground(metres).grown(REACH * metres, REACH * metres)
+    let g = Grid { by: 1.0 / metres, left: c.left.to_f64(), top: c.top.to_f64(), reach }
+    let is_shaded = false
+    for m in scene.marks {
+        if !touches(m.area, reach) { continue }
+        match m.shape {
+            .Fill { colour, polygons } => for i in polygons.start..polygons.end {
+                p.area(scene.shapes, scene.shapes.polygons[i.to_u64()], g, Ink.of(colour), mut c)
+            }
+            .Stroke { pen, dashes, closed, lines } => {
+                let dash = Dash.of(scene.dashes.view_of()[dashes.start.to_u64()..dashes.end.to_u64()], pen.dash_offset)
+                for i in lines.start..lines.end { p.line(scene.shapes.run(i), closed, g, pen, dash, mut c) }
+            }
+            .Stamps { symbol, stamps } => if stamp_of(symbols[symbol.to_u64()]) is .Some(s) {
+                for i in stamps.start..stamps.end {
+                    let at = g.spot(scene.stamps[i.to_u64()].at)
+                    let (x, y) = (at.x - s.wide.to_f64() / 2.0, at.y - s.high.to_f64() / 2.0)
+                    c.block(x.round().to_i64(), y.round().to_i64(), s.wide, s.high, s.ink)
+                }
+            }
+            .Relief { tint } => if !is_shaded {
+                is_shaded = true
+                p.smoother.shade(scene.tints[tint.to_u64()].samples, metres, mut c)
+            }
+            // No style of the watch has patterns or words: its names are kept beside the pixels.
+            .Hatch { .. } | .Type { .. } => {}
+        }
+    }
+}
+
+/// Whether two boxes share a point, be it only of their edges.
+@inline priv fn touches(a: topo.Box, b: topo.Box) -> bool {
+    a.min_x <= b.max_x && a.max_x >= b.min_x && a.min_y <= b.max_y && a.max_y >= b.min_y
+}
+
+pub fn Painter.area(mut p: Painter, shapes: carto.Shapes, rings: topo.Span, g: Grid, ink: Ink, mut c: Canvas) {
+    for i in rings.start..rings.end {
+        p.ground.clear()
+        carto.clip_ring(shapes.run(i), g.reach, mut p.ground)
+        if p.ground.len() < 3 { continue }
+        p.spots.clear()
+        for at in p.ground { p.spots.push(g.spot(at)) }
+        p.filler.add(p.spots, c)
+    }
+    p.filler.fill(mut c, ink)
+}
+
+pub fn Painter.line(mut p: Painter, line: [topo.Ground], closed: bool, g: Grid, pen: carto.Pen, dash: Dash, mut c: Canvas) {
+    p.ground.clear()
+    p.runs.clear()
+    carto.clip_line(line, carto.LineCut { reach: g.reach, closed, join: dash.period <= 0.0 }, mut p.ground, mut p.runs)
+    let (ink, width) = (Ink.of(pen.colour), pen.width.round().to_i64())
+    for run in p.runs {
+        p.spots.clear()
+        for at in p.ground.view_of()[run.points.start.to_u64()..run.points.end.to_u64()] { p.spots.push(g.spot(at)) }
+        if run.whole_ring && p.spots[0] != p.spots[p.spots.len() - 1] { p.spots.push(p.spots[0]) }
+        p.thinned.clear()
+        p.thinner.thin(p.spots, JITTER, mut p.thinned)
+        p.tracer.trace(p.thinned, run.start * g.by)
+        for s in p.tracer.steps { if dash.is_on(s.at) { c.dab(s.x.to_i64(), s.y.to_i64(), width, ink) } }
+    }
+}
+
+/// Lengths on and off by turns, in pixels, with their sum. None is a line without gaps.
+@derive(Copy)
+pub struct Dash { priv lengths: [f64], priv period: f64, priv offset: f64 }
+
+pub fn Dash.of(lengths: [f64], offset: f64) -> Dash {
+    let period: f64 = 0.0
+    for l in lengths { period += l }
+    Dash { lengths, period, offset }
+}
+
+/// Whether a line is drawn so far along it.
+@inline pub fn Dash.is_on(d: Dash, at: f64) -> bool {
+    if d.period <= 0.0 { return true }
+    let left = (at + d.offset).rem_euclid(d.period)
+    for i in 0..d.lengths.len() {
+        if left < d.lengths[i] { return i % 2 == 0 }
+        left -= d.lengths[i]
+    }
+    false
+}
+
+/// A marker is a block of pixels.
+@derive(Copy)
+priv struct Stamp { wide: i64, high: i64, ink: Ink }
+
+/// The box round a symbol's first part, in that one's colour.
+priv fn stamp_of(s: carto.Symbol) -> Option<Stamp> {
+    if s.parts.is_empty() { return .None }
+    let part = s.parts[0]
+    let .Some(colour) = part.fill else { return .None }
+    let box = topo.Box { min_x: std.f64.INFINITY, min_y: std.f64.INFINITY, max_x: std.f64.NEG_INFINITY, max_y: std.f64.NEG_INFINITY }
+    let at: u64 = 0
+    for verb in part.path.verbs {
+        if verb == .Move || verb == .Line {
+            let p = part.path.nodes[at]
+            box = box.including(topo.Ground { x: p.x, y: p.y })
+        }
+        at += verb.nodes()
+    }
+    .Some(Stamp {
+        wide: std.num.max(box.width().round().to_i64(), 1), high: std.num.max(box.height().round().to_i64(), 1)
+        ink: Ink.of(colour)
+    })
+}

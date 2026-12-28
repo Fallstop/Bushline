@@ -5,6 +5,9 @@ priv const STYLE_RAMP_BYTES: u64 = 768
 /// Shortest side of a pattern's repeat, in paper mm: anything less would fill a tile with copies.
 priv const STYLE_MIN_REPEAT: f32 = 0.01
 
+/// Read a pack's decompressed style block, as `Pack.open` does.
+pub fn Style.read(block: [u8]) -> Style fails { PackError } { style_decode(block)? }
+
 /// Read a pack's decompressed style block.
 priv fn style_decode(block: [u8]) -> Style fails { PackError } {
     let w = wire_new(block)

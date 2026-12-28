@@ -1,0 +1,53 @@
+namespace tool
+
+// Levels above `BLOCK_LEVEL` take tiles of several blocks, so they are made last, from what the finished blocks hold of
+// that level. A pack rounds places to half a metre, which no level this coarse can show.
+
+/// Make the levels that no block makes, of the blocks in the files `blocks`, into `path`. The answer is how many tiles.
+priv fn make_upper(plan: PackPlan, blocks: [str], path: str, workers: u64) -> u64
+needs { std.sys.Fs, std.tasks.Tasks, carto.Compressor } fails { std.sys.IoError, carto.BlockError, Trouble }
+{
+    let style = (carto.read_block(blocks[0])?).style
+    let radii = carto.style_radii(style)
+    let sizes = carto.Sizes { metres_per_mm: style.metres_per_mm, radii }
+    let below: Vec<carto.TileScene> = []
+    for file in blocks { upper_read(file, sizes, mut below)? }
+    let reducer = carto.Reducer.new()
+    let raws: Vec<(topo.Key, std.bytes.Bytes)> = []
+    for level in BLOCK_LEVEL + 1..=plan.top {
+        below = reducer.next_level(below, PACK_ORIGIN, plan.tile_size, sizes)
+        if !plan.stores(level) { continue }
+        for t in below { raws.push((t.key, raw_tile(t.scene, plan, t.key))) }
+    }
+    let next = Atomic.new(0u64)
+    let tiles: Vec<carto.PackedTile> = []
+    let shares = std.tasks.run_workers(workers, { _ => upper_pack(raws, next) })
+    for share in move shares { for t in move share { tiles.push(move t) } }
+    carto.write_block(path, style, tiles)?
+    tiles.len()
+}
+
+/// Add the tiles of level `BLOCK_LEVEL` in a block's file.
+priv fn upper_read(file: str, sizes: carto.Sizes, mut out: Vec<carto.TileScene>)
+needs { std.sys.Fs } fails { std.sys.IoError, carto.BlockError, Trouble }
+{
+    let (packed, unpacker, tile) = (std.bytes.Bytes.new(), topo.Unpacker.new(), topo.Scene.new())
+    for entry in (carto.read_block(file)?).tiles {
+        if entry.key.level != BLOCK_LEVEL { continue }
+        carto.read_block_tile(file, entry, mut packed)?
+        unpacker.unpack(packed, mut tile) catch { e => fail pack_trouble(file, e) }
+        let scene = carto.Scene.new()
+        carto.unpacked_scene(tile, sizes, mut scene)
+        out.push(carto.TileScene { key: entry.key, scene })
+    }
+}
+
+/// Compress tiles until there are no more to take.
+priv fn upper_pack(raws: [(topo.Key, std.bytes.Bytes)], next: Atomic<u64>) -> Vec<carto.PackedTile> needs { carto.Compressor } {
+    let packed: Vec<carto.PackedTile> = []
+    loop {
+        let i = next.fetch_add(1, .Relaxed)
+        if i >= raws.len() { return packed }
+        packed.push(carto.PackedTile { key: raws[i].0, block: carto.Compressor.compress(raws[i].1) })
+    }
+}

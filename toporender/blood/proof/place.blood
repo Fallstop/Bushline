@@ -1,0 +1,17 @@
+namespace proof
+
+/// Moves things to `to` from (0, 0).
+@inline priv fn moved(to: carto.Spot) -> topo.Affine { topo.Affine { a: 1.0, b: 0.0, c: to.x, d: 0.0, e: 1.0, f: to.y } }
+
+@inline priv fn grown(across: f64, down: f64) -> topo.Affine { topo.Affine { a: across, b: 0.0, c: 0.0, d: 0.0, e: down, f: 0.0 } }
+
+/// Clockwise by `angle` radians where y runs down.
+priv fn turned(angle: f64) -> topo.Affine {
+    let (s, c) = angle.sin_cos()
+    topo.Affine { a: c, b: -s, c: 0.0, d: s, e: c, f: 0.0 }
+}
+
+@inline priv fn placed(m: topo.Affine, p: carto.Spot) -> carto.Spot {
+    let (x, y) = m.apply(p.x, p.y)
+    carto.Spot { x, y }
+}

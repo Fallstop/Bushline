@@ -1,0 +1,25 @@
+namespace app
+
+priv shareable extern service Heap {
+    fn malloc(bytes: u64) -> u64 = "malloc"
+    fn free(at: u64) = "free"
+}
+
+test "uname tells the system and the processor, where the C library has them" {
+    // The C library's `struct utsname`: its size, and where `sysname` and `machine` are.
+    let (len, sysname, machine): (u64, u64, u64) = (390, 0, 260)
+    let program = provide { std.sys.SystemFs } { std.sys.Fs.read("/proc/self/exe")? }
+    let processor = match program[18] { 62 => "x86_64", 183 => "aarch64", _ => "another" }
+    provide { std.Unsafe, Heap } {
+        let at = Heap.malloc(len + 1)
+        defer { Heap.free(at) }
+        let out = std.ffi.MutPtr.from_raw<u8>(at)
+        for i in 0..=len { out.write_at(i, 7) }
+        assert own_uname(out) == 0
+        assert out.read_at(len) == 7
+        let told = [out.read_at(i) for i in 0..len]
+        assert std.text.from_utf8_lossy(told[sysname..sysname + 6]) == "Linux\0"
+        assert std.text.from_utf8_lossy(told[machine..machine + processor.len() + 1]) == "$processor\0"
+        assert told.count({ b => b != 0 }) == "Linux".len() + processor.len()
+    }
+}

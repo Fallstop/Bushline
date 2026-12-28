@@ -1,0 +1,13 @@
+namespace linz
+
+/// The C library's functions, whose every bit goes into the maps: two builds agree byte for byte only where these do.
+pub shareable extern service Libm {
+    fn sin(x: f64) -> f64 = "sin";
+    /// Both at once, which saves a tenth of the time that contours take. Linux has it, and not every other system.
+    fn sincos(x: f64, mut sin: f64, mut cos: f64) = "sincos";
+    fn sinh(x: f64) -> f64 = "sinh";
+    fn cosh(x: f64) -> f64 = "cosh";
+    fn atan(x: f64) -> f64 = "atan";
+    fn asin(x: f64) -> f64 = "asin";
+    fn log1p(x: f64) -> f64 = "log1p";
+}

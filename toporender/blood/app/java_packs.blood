@@ -1,0 +1,90 @@
+namespace app
+
+// `nz.bushline.app.topo.TopoNative`: what the app asks of a pack without drawing it. `head` is the start of a pack's file, at
+// least its header.
+
+/// Blocks looked at in one call: as many as have a bit in the answer.
+priv const CHECKED_MOST: u64 = 32
+/// Numbers in a route, two for each of its points and for each gap between its runs.
+priv const ROUTE_MOST: u64 = 2_400_000
+priv const OUTLINE_MOST: u64 = 1024
+
+priv shareable extern service PackCalls { fn check(env: u64, head: u64, blocks: u64) -> u64 = "topo_java_check" }
+
+/// Whether blocks of a pack decode, without preparing them: bit i is set if block i does not. Negative if they could not be
+/// checked. No blocks at all ask whether `head` is a header.
+@export("Java_nz_bushline_app_topo_TopoNative_checkBlocks")
+pub fn java_check_blocks(env: u64, _object: u64, head: u64, blocks: u64) -> i64 {
+    provide { std.Unsafe } { provide { JavaHere, PackCalls } {
+        java_told(PackCalls.check(env, head, blocks), "checkBlocks").to_i64() - 1
+    } }
+}
+
+/// The bits and one more, or 0 if there are none.
+@export("topo_java_check")
+pub fn topo_java_check(env: u64, head: u64, blocks: u64) -> u64 {
+    provide { std.Unsafe } { provide { Jni } {
+        let e = Env { raw: env }
+        if blocks == 0 { return 0 }
+        let count = e.len(blocks)
+        if count > CHECKED_MOST { return 0 }
+        let .Some(pack) = java_pack(e, head) else { return 0 }
+        let tools = topo.Workshop.new(topo.vectors_narrow())
+        let bad: u64 = 0
+        for i in 0..count {
+            let array = e.element(blocks, i)
+            let .Some(block) = e.bytes(array) else { return 0 }
+            e.forget(array)
+            if (try tools.check(pack.style, block)).is_err() { bad |= 1 << i }
+        }
+        bad + 1
+    } }
+}
+
+/// The tiles, on every level, that touch a box of longitudes and latitudes: five numbers each, level, column, row, byte
+/// offset and byte length. Null if `head` is no header.
+@export("Java_nz_bushline_app_topo_TopoNative_tilesIn")
+pub fn java_tiles_in(env: u64, _object: u64, head: u64, west: f64, south: f64, east: f64, north: f64) -> u64 {
+    provide { std.Unsafe } { provide { Jni } {
+        let e = Env { raw: env }
+        let .Some(pack) = java_pack(e, head) else { return 0 }
+        java_entries(e, pack.tiles_in(west, south, east, north))
+    } }
+}
+
+/// The same for a polygon, whose corners are longitude and latitude in turn. Null for one that has no use, too.
+@export("Java_nz_bushline_app_topo_TopoNative_tilesUnder")
+pub fn java_tiles_under(env: u64, _object: u64, head: u64, corners: u64) -> u64 {
+    provide { std.Unsafe } { provide { Jni } {
+        let e = Env { raw: env }
+        let .Some(xy) = e.doubles(corners, OUTLINE_MOST) else { return 0 }
+        let .Some(outline) = topo.Outline.of(xy) else { return 0 }
+        let .Some(pack) = java_pack(e, head) else { return 0 }
+        java_entries(e, pack.tiles_under(outline))
+    } }
+}
+
+/// The country about a route, as corners like those above. The route's points are given so too, with a pair of NaNs between two
+/// runs. Null if a rectangle serves as well.
+@export("Java_nz_bushline_app_topo_TopoNative_tripOutline")
+pub fn java_trip_outline(env: u64, _object: u64, route: u64) -> u64 {
+    provide { std.Unsafe } { provide { Jni } {
+        let e = Env { raw: env }
+        let .Some(xy) = e.doubles(route, ROUTE_MOST) else { return 0 }
+        let corners = topo.trip_outline(xy)
+        if corners.is_empty() { 0 } else { e.new_doubles(corners) }
+    } }
+}
+
+priv fn java_pack(e: Env, head: u64) -> Option<topo.Pack> needs { std.Unsafe, Jni } {
+    let .Some(bytes) = e.bytes(head) else { return .None }
+    (try topo.Pack.open_map(bytes)).ok()
+}
+
+priv fn java_entries(e: Env, tiles: [topo.Entry]) -> u64 needs { std.Unsafe, Jni } {
+    let numbers: Vec<i64> = Vec.with_capacity(5 * tiles.len())
+    for t in tiles {
+        for n in [t.key.level.to_i64(), t.key.x.to_i64(), t.key.y.to_i64(), t.offset.to_i64(), t.len.to_i64()] { numbers.push(n) }
+    }
+    e.new_longs(numbers)
+}

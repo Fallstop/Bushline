@@ -1,0 +1,26 @@
+// Kernel: the bytes of two pixels compared or blended all at once, every other one at a time so that none runs over.
+// Reference: proof/plates_tests.blood#byte_of
+// Test: proof/plates_tests.blood#greater takes each byte by itself
+namespace proof
+
+priv const EVEN: u64 = 0x00ff_00ff_00ff_00ff
+
+/// The greater of each pair of bytes.
+@inline priv fn greater(a: u64, b: u64) -> u64 {
+    // Bytes in the even places, then the odd: a difference of two leaves bit 8 of its half set where `a` is not less.
+    greater_half(a & EVEN, b & EVEN) | greater_half(a >> 8 & EVEN, b >> 8 & EVEN) << 8
+}
+
+@inline priv fn greater_half(a: u64, b: u64) -> u64 {
+    let not_less = (a | 0x0100_0100_0100_0100) - b & 0x0100_0100_0100_0100
+    let keep = not_less - (not_less >> 8)
+    a & keep | b & (keep ^ EVEN)
+}
+
+/// Byte by byte, `part` parts in 255 of the way from `a` to `b`.
+@inline priv fn blend(a: u64, b: u64, part: u64) -> u64 {
+    let rest = 255 - part
+    let even = ((a & EVEN) * rest + (b & EVEN) * part + EVEN) >> 8 & EVEN
+    let odd = ((a >> 8 & EVEN) * rest + (b >> 8 & EVEN) * part + EVEN) & ~EVEN
+    even | odd
+}

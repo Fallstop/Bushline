@@ -1,0 +1,37 @@
+namespace tool
+
+/// What is wrong with taking the folder "work" for a pack at `out` with a summary at `summary`.
+priv fn places_refusal(out: str, summary: str, stamp: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Env.TestControl } {
+    let args = read_line("pack --all-sheets -o $out --summary $summary") catch { usage => return usage.message }
+    let .Pack(a) = args.command else { return "no pack" }
+    let _ = pack_places(a, "work", stamp) catch {
+        std.sys.IoError { path, kind } => return "$path: $kind"
+        Trouble { why } => return why
+    }
+    ""
+}
+
+test "an earlier pack's summary goes when a build begins, but not when it is refused" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Fs.write("a.json", b"old")?
+        std.sys.Fs.make_dir_all("folder")?
+        assert places_refusal("folder", "a.json", "one") == "folder: ${std.sys.IoKind.IsDir}"
+        assert places_refusal("a.tpk", "folder", "one") == "folder: ${std.sys.IoKind.IsDir}"
+        assert places_refusal("a.tpk", "no/a.json", "one") == "no: ${std.sys.IoKind.NotFound}"
+        assert !std.sys.Fs.exists("work")?
+        std.sys.Fs.make_dir_all("work")?
+        std.sys.Fs.write("work/params.json", b"two")?
+        assert places_refusal("a.tpk", "a.json", "one").contains("holds a build with other options")
+        assert std.sys.Fs.exists("a.json")? && std.sys.Fs.exists("folder")?
+        assert places_refusal("a.tpk", "a.json", "two") == ""
+        assert !std.sys.Fs.exists("a.json")?
+    }
+}
+
+test "a summary has what the script that publishes the pack asks for" {
+    let area = topo.Box { min_x: 1.0, min_y: 2.0, max_x: 3.0, max_y: 4.0 }
+    let pack = carto.Assembled { bytes: 77, header: 7, levels: [carto.LevelSize { level: 0, tiles: 5, bytes: 60 }, carto.LevelSize { level: 2, tiles: 1, bytes: 10 }] }
+    let coverage = Coverage { areas: [area, topo.Box { max_y: 40.5, ..area }] }
+    assert summary_text(pack, coverage, 1_500_000_000).replace(" ", "").replace("\n", "")
+        == "{\"bytes\":77,\"extentNztm\":[1.0,2.0,3.0,40.5],\"levels\":[0,2],\"seconds\":1.5,\"sheets\":2,\"tiles\":{\"0\":5,\"2\":1}}"
+}

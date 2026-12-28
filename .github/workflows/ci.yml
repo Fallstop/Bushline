@@ -89,7 +89,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
 
       # Building the MapLibre fork takes about 40 minutes on a runner, and what it makes depends only
-      # on its recipe (the files build.py hashes, which pin every source and the NDK). So the built
+      # on its recipe (the files in the key, which pin every source and the NDK). So the built
       # artifact is kept between runs and made again only when the recipe changes.
       - name: Built MapLibre from an earlier run
         id: maplibre
@@ -102,9 +102,9 @@ jobs:
         if: steps.maplibre.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends cmake ninja-build nasm
+          sudo apt-get install --yes --no-install-recommends cmake ninja-build
 
-      - name: Pinned MapLibre AVIF renderer (arm64 and x86_64)
+      - name: Pinned MapLibre AVIF renderer (arm64)
         if: steps.maplibre.outputs.cache-hit != 'true'
         run: uv run --no-project --with meson==1.10.2 python3 tooling/maplibre/build.py --sdk "$ANDROID_HOME" --jobs 2
 
@@ -116,16 +116,6 @@ jobs:
           path: build/native-maven
           key: ${{ steps.maplibre.outputs.cache-primary-key }}
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android, x86_64-linux-android
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: toporender
-          shared-key: topo-android
-          cache-on-failure: true
-
       # tooling/blood.sh fetches the compiler if it is not here. It holds the archive's SHA-256, so a new version has a new key.
       - name: Blood compiler from an earlier run
         uses: actions/cache@v6
@@ -133,18 +123,8 @@ jobs:
           path: build/blood
           key: blood-${{ runner.os }}-${{ hashFiles('tooling/blood.sh') }}
 
-      - name: Vector Topo renderer (Blood for arm64, Rust for x86_64)
+      - name: Vector Topo library (arm64)
         run: tooling/topo/build.sh
-
-      # The tests of `app` link the Vulkan loader; those of `vulkan` need a GPU as well, so they are not run here.
-      - name: Blood renderer checks and tests
-        run: |
-          sudo apt-get update && sudo apt-get install --yes --no-install-recommends libvulkan-dev
-          PATH="$(tooling/blood.sh):$PATH"
-          cd toporender/blood
-          blood check
-          blood lint
-          blood test topo net net.write net.make net.tool net.web app web watch
 
       - name: Shared tests (JVM + Android host)
         run: ./gradlew :shared:allTests --console=plain
@@ -206,25 +186,52 @@ jobs:
           docker build -f tileserver/Dockerfile -t bushline-tiles:test .
           tileserver/scripts/docker-smoke.sh bushline-tiles:test
 
-  network:
-    name: Walking network (format, router and builder)
+  blood:
+    name: Topo renderer, map builders and walking network
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
       run:
-        working-directory: toporender
+        working-directory: toporender/blood
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+
+      # For the calls that Kotlin makes into the app's library.
+      - uses: actions/setup-java@v6
         with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+          distribution: temurin
+          java-version: "21"
+
+      # tooling/blood.sh fetches the compiler if it is not here. It holds the archive's SHA-256, so a new version has a new key.
+      - name: Blood compiler from an earlier run
+        uses: actions/cache@v6
         with:
-          workspaces: toporender
-          shared-key: network
-          cache-on-failure: true
-      - run: cargo fmt --check -p topo-net -p topo-netbuild
-      - run: cargo clippy --locked -p topo-net -p topo-netbuild --all-targets -- -D warnings
-      - run: cargo test --locked -p topo-net -p topo-netbuild
-      # What the watch's map is made from, and what a Topo50 pack must say for it (toporender/style/README.md).
-      - run: cargo test --locked -p topo-core -p topo-pack -p topo-watch
+          path: build/blood
+          key: blood-${{ runner.os }}-${{ hashFiles('tooling/blood.sh') }}
+
+      # The lock file has the hash of each.
+      - name: Blood packages from an earlier run
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/blood/v1/pkgs
+          key: blood-packages-${{ runner.os }}-${{ hashFiles('toporender/blood/package.lock') }}
+
+      - name: Clang, zstd and the Vulkan loader
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends clang libzstd-dev libvulkan-dev
+
+      - name: Compiler and packages
+        run: |
+          ../../tooling/blood.sh >> "$GITHUB_PATH"
+          PATH="$(../../tooling/blood.sh):$PATH" blood pkg fetch
+
+      - run: blood check
+      - run: blood lint
+
+      # All but what needs a GPU (vulkan, bench) or a browser (web.check).
+      - run: blood test topo carto linz proof foundry tool net net.write net.tool net.web netbuild watch watchbuild web app app.player --all-reaching
+
+      - name: The app's Topo library in a Java virtual machine
+        run: app/jvm/run.sh
+
+      - name: The map builders themselves
+        run: ../tools/build.sh

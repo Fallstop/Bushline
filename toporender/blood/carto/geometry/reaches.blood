@@ -1,0 +1,72 @@
+namespace carto
+
+/// Segments to a stride: a box for so many costs little to try, and little is lost where it is near.
+priv const STRIDE: u64 = 64
+
+priv const BOX_UNKNOWN: topo.Box = topo.Box { min_x: std.f64.NAN, min_y: std.f64.NAN, max_x: std.f64.NAN, max_y: std.f64.NAN }
+
+/// The boxes round some runs, each worked out when it is first wanted. A long run has the boxes round its strides too,
+/// so that what is far from a place is passed over without a look at its points. Emptied and refilled, it keeps its storage.
+priv struct Reaches {
+    boxes: Vec<topo.Box>
+    /// By run, its strides in `strides`: none for a short one.
+    long: Vec<topo.Span>
+    strides: Vec<topo.Box>
+}
+
+priv fn reaches_new() -> Reaches { Reaches { boxes: [], long: [], strides: [] } }
+
+/// Make room for so many runs, with nothing known of them.
+priv fn reaches_start(mut r: Reaches, runs: u64) {
+    r.boxes.clear()
+    r.long.clear()
+    r.strides.clear()
+    for _ in 0..runs {
+        r.boxes.push(BOX_UNKNOWN)
+        r.long.push(topo.Span { start: 0, end: 0 })
+    }
+}
+
+/// Work out the boxes of some runs, those that nobody asked for yet.
+priv fn reaches_measure(mut r: Reaches, shapes: Shapes, runs: topo.Span) {
+    for i in runs.start..runs.end {
+        if !r.boxes[i].min_x.is_nan() { continue }
+        let run = shapes.run(i)
+        if run.len() <= 2 * STRIDE {
+            r.boxes[i] = box_of(run)
+            continue
+        }
+        let from = r.strides.len()
+        let box = BOX_NONE
+        let at: u64 = 0
+        while at + 1 < run.len() {
+            // A stride's last point is the next one's first.
+            let stride = box_of(run[at..std.num.min(at + STRIDE + 1, run.len())])
+            box = box_union(box, stride)
+            r.strides.push(stride)
+            at += STRIDE
+        }
+        r.boxes[i] = box
+        r.long[i] = span_of(from, r.strides.len())
+    }
+}
+
+@inline priv fn reaches_strides(r: Reaches, run: u32) -> [topo.Box] { r.strides[r.long[run].start.to_u64()..r.long[run].end.to_u64()] }
+
+/// `first_near` of a run that has `strides`, or none.
+priv fn next_near(run: [topo.Ground], strides: [topo.Box], from: u64, box: topo.Box) -> u64 {
+    if strides.is_empty() { return first_near(run, from, box) }
+    let segments = run.len() - 1
+    // Mostly the last one found was near, and so is the next.
+    if from < segments && segment_near(run[from], run[from + 1], box) { return from }
+    let i = from
+    while i < segments {
+        let end = std.num.min((i / STRIDE + 1) * STRIDE, segments)
+        if box_touches(strides[i / STRIDE], box) {
+            let at = first_near(run[..end + 1], i, box)
+            if at < end { return at }
+        }
+        i = end
+    }
+    segments
+}

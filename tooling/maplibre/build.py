@@ -22,14 +22,14 @@ SUBMODULES = ["args", "boost", "earcut.hpp", "eternal", "rapidjson", "polylabel"
 SUBMODULES += ["maplibre-native-base/deps/" + name for name in
                ["cheap-ruler-cpp", "geojson-vt-cpp", "geometry.hpp", "jni.hpp", "pixelmatch-cpp",
                 "shelf-pack-cpp", "variant", "geojson.hpp"]]
-ABIS = {"arm64-v8a": ("aarch64", "aarch64-linux-android"), "x86_64": ("x86_64", "x86_64-linux-android")}
+ABI = "arm64-v8a"
 SOURCES = ("maplibre", "libavif", "dav1d", "libyuv")
 # Files of this recipe that replace MapLibre's own, by path in its tree.
 OVERLAYS = {"image.cpp": "platform/android/src/image.cpp", "version-script.in": "platform/android/version-script.in"}
 # Small edits to MapLibre's sources: path, the upstream text, its replacement. Neither text may contain
 # the other, so a tree is in exactly one state or is refused.
 EDITS = [
-    # The vector Topo renderer (wgpu) shares MapLibre's Vulkan device and needs Vulkan 1.1, which
+    # The vector Topo renderer shares MapLibre's Vulkan device and needs Vulkan 1.1, which
     # Android 13 guarantees.
     ("src/mln/vulkan/renderer_backend.cpp",
      '"maplibre-native", 1, "maplibre-native", 1, VK_API_VERSION_1_0)',
@@ -45,7 +45,7 @@ EDITS = [
     # Mapbox Terrain-RGB uses alpha 0 for no-data. Android's premultiplied
     # transparent black would otherwise draw a 10 km cliff at each coastline.
     # Correct it as the renderer copies the interior, before border backfill.
-    # RGBA8 is little-endian on both supported ABIs. 0 m = 100000 = 01 86 A0.
+    # RGBA8 is little-endian on arm64. 0 m = 100000 = 01 86 A0.
     ("src/mln/geometry/dem_data.cpp",
      "        memcpy(dest, source, dim * 4);",
      """        if (encoding == Tileset::RasterEncoding::Mapbox) {
@@ -64,7 +64,6 @@ EDITS = [
      "return zoomRange != other.zoomRange || bool(loaderRef) != bool(other.loaderRef);",
      "return this != &other;"),
 ]
-RECIPE = ("pins.json", "CMakeLists.txt", "image.cpp", "version-script.in", "topo_host.cpp", "build.py")
 
 
 def run(*args, **kwargs):
@@ -103,15 +102,14 @@ def verify_clean_source(source, name):
         raise RuntimeError(f"Modified cached {name} source: {sorted(unexpected)}; restore the pinned tree")
 
 
-def dav1d_build(root, source, ndk, abi, jobs):
-    arch, triple = ABIS[abi]
+def dav1d_build(root, source, ndk, jobs):
     toolchain = ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin"
-    build = root / "dav1d" / abi
-    prefix = root / "dav1d-install" / abi
-    cross = root / f"{abi}.meson"
+    build = root / "dav1d" / ABI
+    prefix = root / "dav1d-install" / ABI
+    cross = root / f"{ABI}.meson"
     cross.write_text(f"""[binaries]
-c = '{toolchain}/{triple}33-clang'
-cpp = '{toolchain}/{triple}33-clang++'
+c = '{toolchain}/aarch64-linux-android33-clang'
+cpp = '{toolchain}/aarch64-linux-android33-clang++'
 ar = '{toolchain}/llvm-ar'
 strip = '{toolchain}/llvm-strip'
 [properties]
@@ -120,8 +118,8 @@ needs_exe_wrapper = true
 c_args = ['-fPIC']
 [host_machine]
 system = 'android'
-cpu_family = '{arch}'
-cpu = '{arch}'
+cpu_family = 'aarch64'
+cpu = 'aarch64'
 endian = 'little'
 """)
     if not (build / "build.ninja").exists():
@@ -131,10 +129,6 @@ endian = 'little'
     run("ninja", "-C", build, f"-j{jobs}")
     run("meson", "install", "-C", build, "--no-rebuild")
     return prefix
-
-
-def recipe_hash():
-    return hashlib.sha256(b"".join((HERE / name).read_bytes() for name in RECIPE)).hexdigest()
 
 
 def put(source, target):
@@ -177,8 +171,8 @@ def cmake_source(root):
     return source
 
 
-def native_build(root, ndk, abi, dav1d, jobs):
-    build = root / "maplibre-build" / abi
+def native_build(root, ndk, dav1d, jobs):
+    build = root / "maplibre-build" / ABI
     source = cmake_source(root)
     cache = build / "CMakeCache.txt"
     # A build directory configured from a checkout (as this recipe once did) is configured again from
@@ -188,12 +182,11 @@ def native_build(root, ndk, abi, dav1d, jobs):
         shutil.rmtree(build / "CMakeFiles", ignore_errors=True)
     run("cmake", "-G", "Ninja", "-S", source, "-B", build,
         f"-DCMAKE_TOOLCHAIN_FILE={ndk}/build/cmake/android.toolchain.cmake",
-        f"-DANDROID_ABI={abi}", "-DANDROID_PLATFORM=android-33", "-DANDROID_STL=c++_static",
+        f"-DANDROID_ABI={ABI}", "-DANDROID_PLATFORM=android-33", "-DANDROID_STL=c++_static",
         "-DCMAKE_BUILD_TYPE=Release", f"-DBUSHLINE_SOURCES={root}/src",
         f"-DDAV1D_INCLUDE_DIR={dav1d}/include", f"-DDAV1D_LIBRARY={dav1d}/lib/libdav1d.a",
         "-DCMAKE_POLICY_VERSION_MINIMUM=3.5")
     run("cmake", "--build", build, "--target", "maplibre", "--parallel", jobs)
-    (build / "recipe.sha256").write_text(recipe_hash())
     return build / "maplibre/libmaplibre.so"
 
 
@@ -209,7 +202,7 @@ def upstream_file(root, suffix):
     return path
 
 
-def verify_renderer(aar, native, ndk):
+def verify_renderer(aar, library, ndk):
     # The upstream Java renderer creates a Vulkan surface, never an OpenGL context.
     with zipfile.ZipFile(aar) as archive:
         with zipfile.ZipFile(io.BytesIO(archive.read("classes.jar"))) as classes:
@@ -217,21 +210,20 @@ def verify_renderer(aar, native, ndk):
             if b"VulkanRendererStrategy" not in strategy or b"OpenGLRendererStrategy" in strategy:
                 raise RuntimeError("Upstream Java renderer is not the expected Vulkan backend")
     nm = ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
-    for abi, library in native.items():
-        symbols = subprocess.check_output([nm, "--defined-only", "--demangle", library], text=True)
-        if "mln::android::AndroidVulkanRendererBackend::" not in symbols or "mln::gl::Context::" in symbols:
-            raise RuntimeError(f"Native {abi} renderer does not match upstream Java Vulkan backend")
-        exported = subprocess.check_output([nm, "--defined-only", "--dynamic", library], text=True)
-        if " T bushline_topo_host_new" not in exported:
-            raise RuntimeError(f"Native {abi} library does not export the vector Topo layer host")
+    symbols = subprocess.check_output([nm, "--defined-only", "--demangle", library], text=True)
+    if "mln::android::AndroidVulkanRendererBackend::" not in symbols or "mln::gl::Context::" in symbols:
+        raise RuntimeError("Native renderer does not match upstream Java Vulkan backend")
+    exported = subprocess.check_output([nm, "--defined-only", "--dynamic", library], text=True)
+    if " T bushline_topo_host_new" not in exported:
+        raise RuntimeError("Native library does not export the vector Topo layer host")
 
 
-def package(root, native, ndk):
+def package(root, library, ndk):
     for name in SOURCES:
         verify_clean_source(root / "src" / name, name)
     verify_recipe(root / "src/maplibre")
     upstream_aar = upstream_file(root, "aar")
-    verify_renderer(upstream_aar, native, ndk)
+    verify_renderer(upstream_aar, library, ndk)
     version = PINS["artifactVersion"]
     output = REPO / "build/native-maven/nz/bushline/native/maplibre-android" / version
     output.mkdir(parents=True, exist_ok=True)
@@ -242,8 +234,7 @@ def package(root, native, ndk):
             if item.filename.startswith("jni/"):
                 continue
             new.writestr(item, old.read(item))
-        for abi, library in native.items():
-            new.write(library, f"jni/{abi}/libmaplibre.so")
+        new.write(library, f"jni/{ABI}/libmaplibre.so")
     ns = "{http://maven.apache.org/POM/4.0.0}"
     ET.register_namespace("", ns[1:-1])
     pom = ET.parse(upstream_file(root, "pom"))
@@ -261,7 +252,6 @@ def main():
     parser.add_argument("--cache", type=Path, default=Path.home() / ".cache/bushline-native-avif")
     parser.add_argument("--sdk", type=Path, default=Path(os.environ.get("ANDROID_HOME", str(Path.home() / "Android/Sdk"))))
     parser.add_argument("--jobs", type=int, default=4)
-    parser.add_argument("--abi", choices=ABIS, action="append", help="Build one ABI for iteration; packaging requires both")
     args = parser.parse_args()
     if not 1 <= args.jobs <= 4:
         parser.error("--jobs must be 1..4")
@@ -269,24 +259,15 @@ def main():
     ndk = args.sdk.resolve() / "ndk" / PINS["ndk"]
     if not (ndk / "build/cmake/android.toolchain.cmake").is_file():
         parser.error(f"Install NDK {PINS['ndk']} using sdkmanager")
-    for executable in ("git", "meson", "ninja", "cmake", "nasm"):
+    for executable in ("git", "meson", "ninja", "cmake"):
         if not shutil.which(executable):
             parser.error(f"Missing build tool: {executable}")
     sources = {name: fetch_source(root, name) for name in SOURCES}
     run("git", "-C", sources["maplibre"], "submodule", "update", "--init", "--recursive", "--force", "--depth", "1",
         "--jobs", args.jobs, "--", *["vendor/" + name for name in SUBMODULES])
     apply_recipe(sources["maplibre"])
-    for abi in args.abi or ABIS:
-        dav1d = dav1d_build(root, sources["dav1d"], ndk, abi, args.jobs)
-        native_build(root, ndk, abi, dav1d, args.jobs)
-    native = {abi: root / "maplibre-build" / abi / "maplibre/libmaplibre.so" for abi in ABIS}
-    complete = all(path.is_file() and (path.parent.parent / "recipe.sha256").is_file()
-                   and (path.parent.parent / "recipe.sha256").read_text() == recipe_hash()
-                   for path in native.values())
-    if complete:
-        package(root, native, ndk)
-    else:
-        print("ABI build complete; run both ABIs before packaging the app dependency")
+    dav1d = dav1d_build(root, sources["dav1d"], ndk, args.jobs)
+    package(root, native_build(root, ndk, dav1d, args.jobs), ndk)
 
 
 if __name__ == "__main__":

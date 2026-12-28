@@ -1,0 +1,170 @@
+namespace app
+
+/// Screens this dense draw close views without multisampling: lines are smoothed in the shader, and fill and type edges a
+/// third of a device-independent pixel wide do not show. Closer than this many metres per pixel.
+priv const SINGLE_SAMPLE_DENSITY: f32 = 2.5
+priv const SINGLE_SAMPLE_UPP: f64 = 4.0
+/// A map at rest looks for newly compiled pipelines at most this often.
+priv const LOOK_EVERY: u64 = 30_000_000_000
+
+/// The renderer on one device, with the workers that feed it.
+priv linear struct Live {
+    engine: u64
+    /// MapLibre's.
+    device: u64
+    /// Set by a trap, after which the engine answers nothing.
+    broken: bool
+    /// Whether the engine has the packs that are on the desk.
+    built: bool
+    hands: u32
+    /// Nobody without a main pack.
+    crew: Option<Crew>
+    /// When newly compiled pipelines were last looked for.
+    looked: Option<u64>
+}
+
+priv fn live_open(device: WireDevice, dir: str) -> Live needs { Renderer } fails { Refused } {
+    let engine = Renderer.open(device, dir)?
+    Live { engine, device: device.device, broken: false, built: false, hands: Renderer.hands(), crew: .None, looked: .None }
+}
+
+/// Everything goes back, and what was compiled is kept, even after a short visit. The device is alive.
+priv fn live_close(move live: Live, writing: Shared<Mutex<bool>>) needs { Around } {
+    let Live { engine, device, broken, crew, .. } = move live
+    crew_dismiss(move crew)
+    if broken {
+        // Its objects are lost to it and stay until the device goes, but none may still be in use then.
+        Renderer.rest(device)
+        return
+    }
+    engine_keep(engine, writing)
+    Renderer.close(engine)
+}
+
+/// The device has gone, and nothing can be freed on one: only the workers stop.
+priv fn live_abandon(move live: Live) needs { Renderer } {
+    let Live { crew, .. } = move live
+    crew_dismiss(move crew)
+}
+
+priv fn crew_dismiss(move crew: Option<Crew>) needs { Renderer } { match move crew { .Some(c) => crew_close(move c), .None => {} } }
+
+/// What the renderer answered, or its refusal, which breaks the engine if it was a trap.
+priv fn live_did<T>(mut live: Live, move answer: Result<T, Refused>) -> T fails { Refused } {
+    match move answer {
+        .Ok(value) => value
+        .Err(why) => {
+            if why.status == 0 { live.broken = true }
+            fail why
+        }
+    }
+}
+
+/// Start afresh with `packs`. This waits for the whole device, whose last frame may show the old cells: rare, as when a pack
+/// arrives.
+priv fn live_set_packs(mut live: Live, core: Shared<Core>, packs: LayerPacks) needs { Around } fails { Refused } {
+    crew_dismiss(std.mem.replace(mut live.crew, .None))
+    let tuning = tuning_read()
+    let options = core.with { c => draw_options(c.settings, tuning, packs, live.hands) }
+    let main = slot_box(packs.main)
+    let overview = if main == 0 { 0 } else { slot_box(packs.overview) }
+    let set = try Renderer.set_packs(live.engine, main, overview, options)
+    pack_unbox(main)
+    pack_unbox(overview)
+    live_did(mut live, move set)?
+    if main != 0 { crew_dismiss(std.mem.replace(mut live.crew, .Some(crew_hire(core, packs, live.hands)))) }
+}
+
+priv fn slot_box(slot: Option<LayerPack>) -> u64 { match slot { .Some(p) => pack_box(p.pack.share()), .None => 0 } }
+
+priv fn slot_limit(slot: Option<LayerPack>) -> f64 { match slot { .Some(p) => p.max_upp, .None => std.f64.INFINITY } }
+
+priv fn draw_options(s: Settings, t: Tuning, packs: LayerPacks, hands: u32) -> WireOptions {
+    let usual = if s.density >= SINGLE_SAMPLE_DENSITY { SINGLE_SAMPLE_UPP } else { 0.0 }
+    WireOptions {
+        tile_bytes: s.tile_bytes, cell_bytes: s.cell_bytes
+        main_max_upp: slot_limit(packs.main), overview_max_upp: slot_limit(packs.overview)
+        single_sample_upp: if t.single == 0 { usual } else { t.single.to_f64() }
+        slice: t.slice.to_u64() * 1000, urgent: t.urgent.to_u64()
+        // One waiting behind each worker, so that none is idle between frames.
+        width: crew_size(hands) * 2
+        ahead: wire_bit(t.noahead == 0), direct: wire_bit(s.direct), reserved: 0
+    }
+}
+
+/// Draw what a frame owes, with the tiles that have come, and order what it lacks. Nothing without a pack.
+priv fn live_frame(mut live: Live, frame: WireFrame, asks: u32, app: App) -> Option<WireFrameDone>
+    needs { Renderer, AppCalls } fails { Refused }
+{
+    let .Some(crew) = live.crew else { return .None }
+    while crew.made.try_recv() is .Ok(m) { Renderer.deliver(live.engine, m.order, m.sheet) }
+    let done = live_did(mut live, try Renderer.frame(live.engine, frame, asks))?
+    live_order(live, app)
+    .Some(done)
+}
+
+priv fn live_order(live: Live, app: App) needs { Renderer, AppCalls } {
+    let .Some(crew) = live.crew else { return }
+    let orders = [WireOrder.default(); 8]
+    let refused = false
+    loop {
+        let count = Renderer.orders(live.engine, mut orders)
+        for order in orders[..count] {
+            if !crew_order(crew, order) {
+                Renderer.deliver(live.engine, order, 0)
+                refused = true
+            }
+        }
+        if count < orders.len() { break }
+    }
+    // Otherwise the next frame comes with the next tile.
+    if refused { AppCalls.repaint(app) }
+    let spent = Renderer.spent(live.engine)
+    if spent != 0 { crew_free(crew, spent) }
+}
+
+/// The map has come to rest: keep what has been compiled, if it is some time since that was looked at.
+priv fn live_rest(mut live: Live, writing: Shared<Mutex<bool>>) needs { Around } {
+    let now = std.sys.Clock.now()
+    if live.looked is .Some(last) && now.saturating_sub(last) < LOOK_EVERY { return }
+    live.looked = .Some(now)
+    engine_keep(live.engine, writing)
+}
+
+/// What a writer of compiled pipelines is started with: a parcel for `topo_compiled_write`, and the stage's `writing`.
+priv linear struct Writing { parcel: u64, turn: Shared<Mutex<bool>> }
+
+/// Have newly compiled pipelines written. They are read here, as the device must not be used on another thread once this one
+/// has let it go; only the file is written elsewhere.
+priv fn engine_keep(engine: u64, writing: Shared<Mutex<bool>>) needs { Around } {
+    let again = writing.try_with_mutex({ mut failed => std.mem.replace(mut failed, false) }) ?? false
+    let parcel = Renderer.compiled(engine, again)
+    if parcel == 0 { return }
+    let handle = box_shared(Writing { parcel, turn: writing.share() }) { move w => writing_forget(move w) }
+    Starter.writer(handle) catch { why => {
+        if std.hot.try_box_into_inner<Writing>(handle) is .Some(w) { writing_forget(move w) }
+        Log.write(.Warn, "compiled pipelines not kept: ${why.message()}")
+    } }
+}
+
+priv fn writing_forget(move w: Writing) {
+    let Writing { parcel, turn } = move w
+    let _ = std.hot.try_box_drop<CompiledParcel>(parcel)
+    turn.with_mutex { mut failed => failed = true }
+    Shared.release_mutex(move turn)
+}
+
+/// The work of a writer.
+priv fn writing_run(move w: Writing) needs { Renderer, Log } {
+    let Writing { parcel, turn } = move w
+    let written = turn.with_mutex { mut failed =>
+        let written = try Renderer.compiled_write(parcel)
+        failed = written.is_err()
+        written
+    }
+    Shared.release_mutex(move turn)
+    match written {
+        .Ok(_) => Log.write(.Info, "compiled pipelines kept")
+        .Err(why) => Log.write(.Warn, "compiled pipelines not kept: ${why.text()}")
+    }
+}

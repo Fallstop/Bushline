@@ -1,5 +1,5 @@
-// Bushline's vector Topo layer, drawn inside MapLibre's own Vulkan frame. The renderer is Rust
-// (toporender/crates/topo-android); this forwards a custom layer's callbacks to it, with the
+// Bushline's vector Topo layer, drawn inside MapLibre's own Vulkan frame. The renderer is the
+// app's own library (toporender/blood/app); this forwards a custom layer's callbacks to it, with the
 // device handles and frame state the public custom-layer parameters leave out.
 // First: it configures vulkan.hpp for every header after it.
 #include <mln/vulkan/renderer_backend.hpp>
@@ -14,7 +14,7 @@
 
 extern "C" {
 
-// Keep in step with toporender/crates/topo-android/src/host.rs.
+// Keep in step with toporender/blood/app/host.blood and wire.blood.
 struct BushlineTopoDevice {
     uint64_t instance;
     uint64_t physicalDevice;
