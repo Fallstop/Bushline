@@ -11,7 +11,7 @@ pub const MAX_JUNCTIONS: u32 = 1 << 20
 pub const FOREIGN: u32 = 1 << 31
 
 /// A junction: a tile of the file and a junction of that tile.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Hash, Show)
 pub struct NodeId { pub tile: u32, pub node: u32 }
 
 @derive(Copy)

@@ -62,6 +62,7 @@ pub struct Search {
     priv ends_bits: u64
     priv best: f64
     priv finish: Finish
+    priv around: Around
     /// Junctions looked at so far.
     pub settled: u64
 }
@@ -73,7 +74,7 @@ pub fn Search.new(grid: Grid, from: Ground, to: Ground, move profile: Profile) -
     Search {
         grid, from: from.to_spot(grid), to: to.to_spot(grid), profile: move profile, rates, floor: floor.to_f64()
         snapped: false, starts: [], goals: [], wide: false, open: [], seen: [], rooms: [], ends: [], ends_bits: 0
-        best: std.f64.INFINITY, finish: .Straight, settled: 0
+        best: std.f64.INFINITY, finish: .Straight, around: around_new(), settled: 0
     }
 }
 
@@ -84,7 +85,7 @@ pub fn Search.run(mut s: Search, g: Graph) -> Outcome {
             search_snap(mut s, g) catch { NeedTiles { tiles } => return .Need(tiles) }
             search_begin(mut s, g)
         }
-        if search_walk(mut s, g) is .Some(tile) { return .Need([tile]) }
+        if search_walk(mut s, g) is .Some(tile) && !search_cut_off(mut s, g) { return .Need([tile]) }
         // The nearest line may be a stray piece that joins nothing: a spur cut off by a hut, a fragment across a
         // river. Before settling for the straight line, try again from every line within the far reach.
         if s.wide || s.settled >= s.profile.most_settled || !(s.finish is .Straight) { return .Done(search_route(s, g)) }
@@ -95,6 +96,7 @@ pub fn Search.run(mut s: Search, g: Graph) -> Outcome {
         s.rooms.clear()
         s.ends.clear()
         s.ends_bits = 0
+        s.around = around_new()
     }
 }
 
@@ -125,7 +127,7 @@ priv fn search_begin(mut s: Search, g: Graph) {
     let off = profile_off(s.profile)
     s.best = s.profile.straight.to_f64() * hypot(s.from.x - s.to.x, s.from.y - s.to.y) * s.grid.quantum
     // With nothing to reach, do not wander the network looking for it.
-    if s.goals.is_empty() { return }
+    if s.goals.is_empty() || search_over_sea(s) { return }
     s.rooms = Vec.filled<Room>(g.header.tiles.len(), Room { from: 0, len: 0 })
     let line: Vec<Place> = []
     let there: Vec<Keyed> = []
@@ -137,7 +139,10 @@ priv fn search_begin(mut s: Search, g: Graph) {
         s.ends.push(GoalEnd { id: tile.far(goal.tile, e), goal: j.to_u32(), far: true })
         there.push(snap_key(g, goal, mut line))
     }
-    for end in s.ends { s.ends_bits |= node_bit(end.id) }
+    for end in s.ends {
+        s.ends_bits |= node_bit(end.id)
+        around_note(mut s.around, end.id)
+    }
     for i in 0..s.starts.len() {
         let start = s.starts[i]
         let tile = g.tile(start.tile)

@@ -1,0 +1,25 @@
+namespace net
+
+test "each main island is on its side of Cook Strait" {
+    let north: Vec<Degrees> = [
+        Degrees { lon: 174.777, lat: -41.289 } // Wellington
+        Degrees { lon: 174.620, lat: -41.290 } // Cape Terawhiti
+        Degrees { lon: 174.880, lat: -40.860 } // Kapiti Island
+        Degrees { lon: 175.290, lat: -41.610 } // Cape Palliser
+        Degrees { lon: 173.750, lat: -39.280 } // Cape Egmont
+        Degrees { lon: 172.680, lat: -34.430 } // Cape Reinga
+        Degrees { lon: 178.550, lat: -37.690 } // East Cape
+    ]
+    let south: Vec<Degrees> = [
+        Degrees { lon: 174.005, lat: -41.291 } // Picton
+        Degrees { lon: 174.420, lat: -41.200 } // Arapaoa Island
+        Degrees { lon: 174.310, lat: -40.990 } // Cape Jackson
+        Degrees { lon: 174.000, lat: -40.670 } // Stephens Island
+        Degrees { lon: 173.030, lat: -40.510 } // Farewell Spit
+        Degrees { lon: 174.280, lat: -41.730 } // Cape Campbell
+        Degrees { lon: 173.090, lat: -43.830 } // Banks Peninsula
+        Degrees { lon: 168.130, lat: -46.900 } // Stewart Island
+    ]
+    for p in north { assert in_north_island(p.to_nztm()) }
+    for p in south { assert !in_north_island(p.to_nztm()) }
+}

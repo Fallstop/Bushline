@@ -175,6 +175,6 @@ priv fn tangle_digest(plain: bool) -> u64 fails { WriteError, net.NetError } {
 
 test "ways are the same to the bit on every machine" {
     // Another number means other ways than before, or the same ones to other digits.
-    assert tangle_digest(false)? == 6703891684948093403
+    assert tangle_digest(false)? == 2327058677443406138
     assert tangle_digest(true)? == 5453498633932062841
 }
