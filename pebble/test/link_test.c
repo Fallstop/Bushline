@@ -243,6 +243,16 @@ static void the_app_lacks_some(void) {
   over(ASK_TILES, 1000);
   SAME(came(2, 0, 8, NULL, NULL), 8);
   close("app lacks some and the script comes late");
+
+  // One that has not said that it is there is asked, though the next hello was not due for a minute.
+  late.shy = true;
+  open(late, near, true);
+  run(40000);
+  g_script.dead = false;
+  ask(ASK_TILES, 2, 0, 8);
+  over(ASK_TILES, 1500);
+  SAME(came(2, 0, 8, NULL, NULL), 8);
+  close("app lacks some and the script has said nothing");
 }
 
 // A question can cross the word on the one before it.
