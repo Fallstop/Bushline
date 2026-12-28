@@ -1,0 +1,42 @@
+namespace app
+
+test "a box is open to all until it is taken back" {
+    let handle = box_shared("tui") { move _ => () }
+    provide { Pthread } {
+        assert handle != 0
+        assert box_share<str, u64>(handle, { s => s.len() }) == .Some(3)
+        // Of another kind, never made, and gone.
+        assert box_share<u64, u64>(handle, { n => n }).is_none() && box_end<u64>(handle).is_none()
+        for none in [0u64, 12345, std.u64.MAX] {
+            assert box_share<str, u64>(none, { s => s.len() }).is_none() && box_end<str>(none).is_none()
+        }
+        assert box_end<str>(handle) == .Some("tui")
+        assert box_share<str, u64>(handle, { s => s.len() }).is_none() && box_end<str>(handle).is_none()
+        // The room is used again, under another handle.
+        let next = box_shared("kea") { move _ => () }
+        assert next != handle && box_share<str, u64>(handle, { s => s.len() }).is_none() && box_end<str>(next) == .Some("kea")
+    }
+}
+
+/// How often a box was found open.
+priv fn boxes_found(handle: u64) -> u64 needs { Pthread } {
+    let found: u64 = 0
+    for _ in 0..2000 {
+        if box_share<Shared<u64>, Shared<u64>>(handle, { s => s.share() }) is .Some(mine) {
+            Shared.release(move mine)
+            found += 1
+        }
+    }
+    found
+}
+
+test "threads that want one box wait for each other" {
+    let handle = box_shared(Shared.new(0u64)) { move s => Shared.release(move s) }
+    provide { std.tasks.PoolTasks, Pthread } {
+        scope {
+            let (a, b, c) = (fork { boxes_found(handle) }, fork { boxes_found(handle) }, fork { boxes_found(handle) })
+            assert std.tasks.Task.join_ok(move a) + std.tasks.Task.join_ok(move b) + std.tasks.Task.join_ok(move c) == 6000
+        }
+        if box_end<Shared<u64>>(handle) is .Some(s) { Shared.release(move s) } else { assert false }
+    }
+}

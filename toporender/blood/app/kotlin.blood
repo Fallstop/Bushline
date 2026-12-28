@@ -1,0 +1,117 @@
+namespace app
+
+// The app's part of a layer, played by a Kotlin object: a `nz.bushline.app.topo.TopoSink`. Its methods run on the thread that
+// asks. One that throws has answered nothing, and the exception goes no further.
+
+/// The object, held for all threads, and its methods.
+@derive(Copy)
+priv struct Sink { vm: Vm, object: u64, block: u64, reject: u64, repaint: u64, detail: u64 }
+
+/// Hold on to a `TopoSink` until `sink_release`. The handle that the other functions take, or 0 for null and for an object
+/// that lacks a method.
+pub fn sink_open(e: Env, object: u64) -> u64 needs { std.Unsafe, Jni } {
+    if object == 0 { return 0 }
+    let .Some(block) = e.method(object, c"block", c"(IIIIJI)[B") else { return 0 }
+    let .Some(reject) = e.method(object, c"reject", c"(IIII[B)V") else { return 0 }
+    let .Some(repaint) = e.method(object, c"repaint", c"()V") else { return 0 }
+    let .Some(detail) = e.method(object, c"detail", c"(I)V") else { return 0 }
+    let kept = e.keep(object)
+    if kept == 0 { return 0 }
+    box_shared(Sink { vm: e.vm(), object: kept, block, reject, repaint, detail }) { move _ => e.release(kept) }
+}
+
+/// The object and Java on this thread, or nothing if it was released or Java takes no more threads.
+priv fn sink_here(sink: u64) -> Option<(Sink, Env)> needs { std.Unsafe, Jni, Pthread } {
+    let .Some(s) = box_share<Sink, Sink>(sink) { s => s } else { return .None }
+    let .Some(e) = s.vm.join() else { return .None }
+    .Some((s, e))
+}
+
+/// As `App.block`.
+pub fn sink_block(sink: u64, tile: Tile, mut out: [u8]) -> i32 needs { std.Unsafe, Jni, Pthread } {
+    let .Some((s, e)) = sink_here(sink) else { return 0 }
+    let at = [jni_int(tile.source), jni_int(tile.level), jni_int(tile.x), jni_int(tile.y), tile.offset, jni_int(tile.len.to_i32())]
+    let array = e.call_object(s.object, s.block, at)
+    if e.threw() { return 0 }
+    if array == 0 { return MISSING }
+    let answer = if e.len(array) != out.len() { BAD_CALL } else if e.read_bytes(array, mut out) { DONE } else { 0 }
+    e.forget(array)
+    answer
+}
+
+pub fn sink_reject(sink: u64, tile: Tile, block: [u8]) needs { std.Unsafe, Jni, Pthread } {
+    let .Some((s, e)) = sink_here(sink) else { return }
+    let array = e.new_bytes(block)
+    if array == 0 { return }
+    e.call(s.object, s.reject, [jni_int(tile.source), jni_int(tile.level), jni_int(tile.x), jni_int(tile.y), array])
+    let _ = e.threw()
+    e.forget(array)
+}
+
+pub fn sink_repaint(sink: u64) needs { std.Unsafe, Jni, Pthread } {
+    let .Some((s, e)) = sink_here(sink) else { return }
+    e.call(s.object, s.repaint, [])
+    let _ = e.threw()
+}
+
+pub fn sink_detail(sink: u64, detail: u32) needs { std.Unsafe, Jni, Pthread } {
+    let .Some((s, e)) = sink_here(sink) else { return }
+    e.call(s.object, s.detail, [jni_int(detail.to_i32())])
+    let _ = e.threw()
+}
+
+/// The calling thread, one of this library's own, is about to end.
+pub fn sink_leave(sink: u64) needs { std.Unsafe, Jni, Pthread } {
+    if box_share<Sink, Vm>(sink, { s => s.vm }) is .Some(vm) { vm.leave() }
+}
+
+/// Let go of the object, on whichever thread was the last to need it.
+pub fn sink_release(sink: u64) needs { std.Unsafe, Jni, Pthread } {
+    let .Some(s) = box_end<Sink>(sink) else { return }
+    if s.vm.here() is .Some(e) {
+        e.release(s.object)
+        return
+    }
+    let .Some(e) = s.vm.join() else { return }
+    e.release(s.object)
+    s.vm.leave()
+}
+
+priv shareable extern service SinkCalls {
+    @c_symbol("topo_sink_block") fn block() -> std.ffi.CFn<u64>
+    @c_symbol("topo_sink_reject") fn reject() -> std.ffi.CFn<u64>
+    @c_symbol("topo_sink_repaint") fn repaint() -> std.ffi.CFn<u64>
+    @c_symbol("topo_sink_detail") fn detail() -> std.ffi.CFn<u64>
+    @c_symbol("topo_sink_leave") fn leave() -> std.ffi.CFn<u64>
+    @c_symbol("topo_sink_release") fn release() -> std.ffi.CFn<u64>
+}
+
+/// What a layer is opened with, over the handle of a sink.
+priv fn sink_app(sink: u64) -> App needs { SinkCalls } {
+    App {
+        user: sink, block: SinkCalls.block().raw(), reject: SinkCalls.reject().raw(), repaint: SinkCalls.repaint().raw()
+        detail: SinkCalls.detail().raw(), leave: SinkCalls.leave().raw(), release: SinkCalls.release().raw()
+    }
+}
+
+@c_fn("topo_sink_block")
+pub fn topo_sink_block(sink: u64, tile: Tile, mut out: [u8]) -> i32 {
+    provide { std.Unsafe } { provide { Jni, Pthread } { sink_block(sink, tile, mut out) } }
+}
+
+@c_fn("topo_sink_reject")
+pub fn topo_sink_reject(sink: u64, tile: Tile, block: [u8]) {
+    provide { std.Unsafe } { provide { Jni, Pthread } { sink_reject(sink, tile, block) } }
+}
+
+@c_fn("topo_sink_repaint")
+pub fn topo_sink_repaint(sink: u64) { provide { std.Unsafe } { provide { Jni, Pthread } { sink_repaint(sink) } } }
+
+@c_fn("topo_sink_detail")
+pub fn topo_sink_detail(sink: u64, detail: u32) { provide { std.Unsafe } { provide { Jni, Pthread } { sink_detail(sink, detail) } } }
+
+@c_fn("topo_sink_leave")
+pub fn topo_sink_leave(sink: u64) { provide { std.Unsafe } { provide { Jni, Pthread } { sink_leave(sink) } } }
+
+@c_fn("topo_sink_release")
+pub fn topo_sink_release(sink: u64) { provide { std.Unsafe } { provide { Jni, Pthread } { sink_release(sink) } } }

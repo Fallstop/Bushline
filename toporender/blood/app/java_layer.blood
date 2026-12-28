@@ -1,0 +1,63 @@
+namespace app
+
+// `nz.bushline.app.topo.TopoNative`: the layer. A handle that is 0 or destroyed means nothing, in every call.
+
+/// `sink` is the app's `TopoSink`, the budgets are GPU bytes for the tiles of each pack and for drawn cells, and compiled
+/// pipelines are kept in `folder` unless it is null. A handle, or 0.
+@export("Java_nz_bushline_app_topo_TopoNative_create")
+pub fn java_create(env: u64, _object: u64, sink: u64, tile_bytes: i64, cell_bytes: i64, density: f32, _sdk: i32, folder: u64) -> u64 {
+    provide { std.Unsafe } { provide { Jni, SinkCalls } {
+        let e = Env { raw: env }
+        let held = sink_open(e, sink)
+        if held == 0 { return 0 }
+        let dir = e.text(folder) ?? ""
+        topo_layer_open(sink_app(held), java_budget(tile_bytes), java_budget(cell_bytes), density, std.bytes.of_str(dir))
+    } }
+}
+
+priv fn java_budget(bytes: i64) -> u64 { std.num.max(bytes, 0).to_u64() }
+
+/// A host for one of MapLibre's `CustomLayer`s, which then owns it, or 0 if this MapLibre cannot take one.
+@export("Java_nz_bushline_app_topo_TopoNative_newHost")
+pub fn java_new_host(_env: u64, _object: u64, layer: u64) -> u64 { topo_layer_maplibre_host(layer) }
+
+/// Draw a pack, from the start of its file, in slot 0, or in 1 as the overview. Null clears the slot. False if `head` is not
+/// a pack's header.
+@export("Java_nz_bushline_app_topo_TopoNative_setPack")
+pub fn java_set_pack(env: u64, _object: u64, layer: u64, slot: i32, source: i32, head: u64, max_upp: f64) -> u8 {
+    if head == 0 { return java_bool(topo_layer_clear_pack(layer, slot.to_u32()) == DONE) }
+    let read = provide { std.Unsafe } { provide { Jni } { Env { raw: env }.bytes(head) } }
+    let .Some(bytes) = read else { return JNI_FALSE }
+    java_bool(topo_layer_set_pack(layer, slot.to_u32(), source, bytes, max_upp) == DONE)
+}
+
+@export("Java_nz_bushline_app_topo_TopoNative_setMoving")
+pub fn java_set_moving(_env: u64, _object: u64, layer: u64, moving: u8) { topo_layer_set_moving(layer, moving.to_u32()) }
+
+@export("Java_nz_bushline_app_topo_TopoNative_setOffline")
+pub fn java_set_offline(_env: u64, _object: u64, layer: u64, offline: u8) { topo_layer_set_offline(layer, offline.to_u32()) }
+
+@export("Java_nz_bushline_app_topo_TopoNative_retry")
+pub fn java_retry(_env: u64, _object: u64, layer: u64) { topo_layer_retry(layer) }
+
+/// The numbers in the order that Kotlin's `TopoStats` has them, or null.
+@export("Java_nz_bushline_app_topo_TopoNative_stats")
+pub fn java_stats(env: u64, _object: u64, layer: u64) -> u64 {
+    let s = LayerStats.default()
+    if topo_layer_stats(layer, mut s) != DONE { return 0 }
+    let numbers = [
+        s.frames.to_f64(), s.cells.to_f64(), s.prepare_ms, s.worst_prepare_ms, s.quads.to_f64(), s.missing.to_f64()
+        s.tile_bytes.to_f64(), s.cell_bytes.to_f64(), s.overview.to_f64(), s.too_wide.to_f64(), s.failed.to_f64()
+    ]
+    provide { std.Unsafe } { provide { Jni } { Env { raw: env }.new_doubles(numbers) } }
+}
+
+/// Let go of the layer. Hosts that MapLibre still has keep it until they go.
+@export("Java_nz_bushline_app_topo_TopoNative_destroy")
+pub fn java_destroy(_env: u64, _object: u64, layer: u64) { topo_layer_close(layer) }
+
+/// Whether `debug.bushline.topo.log` asks for timings in the log.
+@export("Java_nz_bushline_app_topo_TopoNative_logging")
+pub fn java_logging(_env: u64, _object: u64) -> u8 {
+    provide { std.Unsafe } { provide { Linker, PropertyCalls, Property.System } { java_bool(debug_logs()) } }
+}

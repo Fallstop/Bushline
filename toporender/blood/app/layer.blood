@@ -131,47 +131,11 @@ priv fn core_release(move core: Shared<Core>) needs { AppCalls } {
     Shared.release_with(move core) { move c => AppCalls.release(c.app) }
 }
 
-/// The handle of a box that any thread may open, or 0 when there is no room for one, and then `spare` disposes of the value.
-priv fn box_shared<T: std.Portable + std.Storable + ?Discard>(move value: T, spare: |move T| -> ()) -> u64 {
-    match std.hot.try_box_new_shared(move value) {
-        .Ok(handle) => handle
-        .Err(back) => {
-            spare(move back)
-            0
-        }
-    }
-}
-
-/// The layer of a handle, or nothing for one that is gone. Another thread may hold the box for as long as it takes to share
-/// what is in it: that is waited for, not mistaken for a handle that is gone.
-priv fn layer_of(handle: u64) -> Option<Layer> needs { Pthread } {
-    loop {
-        match std.hot.try_box_lease<Layer>(handle, std.hot.box_key<Layer>()) {
-            .Claimed((lease, held)) => {
-                let mine = layer_share(held)
-                std.hot.box_restore(move lease, move held)
-                return .Some(move mine)
-            }
-            .Invalid => return .None
-            .Busy => { let _ = Pthread.yield_now() }
-        }
-    }
-}
+/// The layer of a handle, or nothing for one that is gone.
+priv fn layer_of(handle: u64) -> Option<Layer> needs { Pthread } { box_share<Layer, Layer>(handle) { l => layer_share(l) } }
 
 /// Take a handle back. Nothing happens for one that is gone.
-priv fn layer_close(handle: u64) needs { Around } {
-    loop {
-        match std.hot.try_box_lease<Layer>(handle, std.hot.box_key<Layer>()) {
-            .Claimed((lease, held)) => {
-                std.hot.box_retire(move lease)
-                layer_release(move held)
-                return
-            }
-            .Invalid => return
-            .Busy => { let _ = Pthread.yield_now() }
-        }
-    }
-}
+priv fn layer_close(handle: u64) needs { Around } { if box_end<Layer>(handle) is .Some(l) { layer_release(move l) } }
 
 priv fn layer_app(l: Layer) -> App { l.core.with { c => c.app } }
 
