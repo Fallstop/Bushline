@@ -1,8 +1,9 @@
 #!/bin/sh
 # Builds a browser module and copies its JavaScript, into a folder. `web/build.sh` and `net/web/build.sh` call it, here:
 #   sh tools/browser-module.sh PACKAGE NAME FOLDER      (web topo_web out/pkg)
-# Needs blood, node, and clang and wasm-ld of LLVM 18 or newer. It takes the newest there are, Rust's wasm-ld too: with
-# clang 22 the map's module is 1% smaller to download than with clang 20, and a tile takes 2% fewer instructions.
+# Needs blood, node, and clang and wasm-ld of LLVM 18 or newer. It takes the newest there are, or those that BLOOD_CC and
+# BLOOD_WASM_LD name: with clang 22 the map's module is 1% smaller to download than with clang 20, and a tile takes 2% fewer
+# instructions.
 set -eu
 from="$(echo "$1" | tr . /)" module="$1.module" name="$2" pkg="$3"
 work="$PWD/out/$name"
@@ -24,8 +25,8 @@ newest() {
   done
   [ -n "$found" ] && command -v "$found"
 }
-linker="$(newest 99 wasm-ld $(seq -f wasm-ld-%g 18 40) "$(rustc --print target-libdir 2>/dev/null)/../bin/gcc-ld/wasm-ld")" ||
-  { echo "Needs wasm-ld 18 or newer, from LLVM's lld" >&2; exit 1; }
+linker="$(newest 99 ${BLOOD_WASM_LD:-wasm-ld $(seq -f wasm-ld-%g 18 40)})" ||
+  { echo "Needs wasm-ld 18 or newer, which comes with LLVM's linker lld" >&2; exit 1; }
 # A linker cannot read what a newer clang writes.
 cc="$(newest "$(major "$linker")" ${BLOOD_CC:-clang $(seq -f clang-%g 18 40)})" ||
   { echo "Needs clang 18 or newer, and no newer than $linker" >&2; exit 1; }
