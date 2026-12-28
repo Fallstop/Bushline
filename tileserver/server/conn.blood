@@ -77,6 +77,16 @@ pub fn Answer.rest(a: Answer, verb: Verb) -> Rest {
     }
 }
 
+/// A connection that is quiet does not keep an output buffer that grew beyond this.
+priv const KEPT_OUTPUT: u64 = 16 * 1024
+
+/// Give back a large output buffer if all that is in it has been sent.
+pub fn Conn.shrink(mut c: Conn) {
+    if c.sent < c.tx.len() || c.tx.cap() <= KEPT_OUTPUT { return }
+    c.tx = std.bytes.Bytes.new()
+    c.sent = 0
+}
+
 /// Count `n` bytes as sent, of `offered` that were ready.
 pub fn Conn.advance(mut c: Conn, n: u64, offered: u64, now: i64) {
     c.since = now

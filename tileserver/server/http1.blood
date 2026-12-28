@@ -4,8 +4,6 @@ namespace tiles
 
 /// Read from a socket at most this much at once.
 priv const RECEIVE: u64 = 64 * 1024
-/// An output buffer that grew beyond this for a client that took a tile slowly is not kept.
-priv const KEPT_OUTPUT: u64 = 16 * 1024
 /// Requests of one connection answered in one turn before the others get theirs.
 priv const MOST_IN_A_TURN: u64 = 16
 /// Jobs one request may wait for: snapshot, archive, two leaves and the tile, and once more for a store that
@@ -274,7 +272,6 @@ priv fn Server.is_cached(s: Server, file: u32, at: u64, length: u64) -> bool nee
 priv fn Server.sent(mut s: Server, i: u64) -> bool needs { std.sys.Net, std.sys.Fs, std.sys.Poll } {
     s.release_part(s.conns[i].rest)
     s.conns[i].rest = .Nothing
-    if s.conns[i].tx.cap() > KEPT_OUTPUT { s.conns[i].tx = std.bytes.Bytes.new() }
     if !s.conns[i].closes && !s.stopping {
         s.conns[i].phase = .Reading
         s.conns[i].since = s.now

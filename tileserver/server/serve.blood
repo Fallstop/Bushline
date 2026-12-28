@@ -228,6 +228,7 @@ priv fn Server.sweep(mut s: Server) needs { std.sys.Net, std.sys.Fs } {
             .Framing => if c.link[0].streams.is_empty() { IDLE } else { STALL },
             .Leaving => LEAVE,
         }
-        if s.now - c.since > limit { s.drop(i) }
+        let quiet = s.now - c.since
+        if quiet > limit { s.drop(i) } else if quiet > SECOND { s.conns[i].shrink() }
     }
 }
