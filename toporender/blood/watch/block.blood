@@ -159,10 +159,10 @@ priv fn block_spots(mut line: Vec<Spot>, scene: topo.Scene, points: topo.Span, f
 
 priv fn block_town(mut town: Town, mut line: Vec<Spot>, scene: topo.Scene, shape: topo.Shape, from: Frame) {
     let .Fill { polygons, .. } = shape else { return }
-    for polygon in scene.polygons[polygons.start..polygons.end] {
-        for ring in scene.rings[polygon.start..polygon.end] {
+    for i in polygons.start..polygons.end {
+        for ring in scene.rings[scene.polygons[i].start..scene.polygons[i].end] {
             block_spots(mut line, scene, ring, from)
-            town_add(mut town, line)
+            town_add(mut town, i, line)
         }
     }
 }

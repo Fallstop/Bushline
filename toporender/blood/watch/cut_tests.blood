@@ -35,9 +35,9 @@ test "the parts of a line on neighbouring tiles make up the line" {
 
 test "a line is parted where it enters and leaves a town" {
     let (town, parts) = (town_new(), parts_new())
-    town_add(mut town, cut_box(10.0, 10.0, 50.0, 40.0))
+    town_add(mut town, 0, cut_box(10.0, 10.0, 50.0, 40.0))
     // A park in it.
-    town_add(mut town, cut_box(20.0, 18.0, 30.0, 34.0))
+    town_add(mut town, 0, cut_box(20.0, 18.0, 30.0, 34.0))
     town_done(mut town, 64.0)
     for (x, inside) in [(5.0f64, false), (15.0, true), (25.0, false), (35.0, true)] {
         assert town_holds(town, Spot { x, y: 20.0 }) == inside
@@ -49,11 +49,23 @@ test "a line is parted where it enters and leaves a town" {
     for i in 0u64..5 { assert (parts.all[i].start - want[i].0).abs() < 1e-9 && parts.all[i].town == want[i].1 }
 }
 
+test "where two built-up areas overlap is still a town" {
+    let (town, parts) = (town_new(), parts_new())
+    town_add(mut town, 4, cut_box(10.0, 10.0, 40.0, 40.0))
+    town_add(mut town, 5, cut_box(30.0, 5.0, 50.0, 30.0))
+    town_done(mut town, 64.0)
+    let room: Vec<f64> = []
+    town_split(town, [Spot { x: 0.0, y: 20.0 }, Spot { x: 60.0, y: 20.0 }], 0.0, mut room, mut parts)
+    let want: [(f64, bool); 3] = [(0.0, false), (10.0, true), (50.0, false)]
+    assert parts.all.len() == 3
+    for i in 0u64..3 { assert (parts.all[i].start - want[i].0).abs() < 1e-9 && parts.all[i].town == want[i].1 }
+}
+
 test "parts of a wandering line are in or out of the town along all their length" {
     let (rng, town, parts, room) = (std.rand.seeded(21), town_new(), parts_new(), Vec.new<f64>())
     let ring: Vec<Spot> = []
     for _ in 0..12 { ring.push(Spot { x: rng.below(6400).to_f64() / 100.0, y: rng.below(6400).to_f64() / 100.0 }) }
-    town_add(mut town, ring)
+    town_add(mut town, 0, ring)
     town_done(mut town, 64.0)
     for _ in 0..60 {
         let line = line_walk(mut rng, 12, 160)
