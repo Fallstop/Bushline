@@ -16,9 +16,9 @@ pub enum Command {
     Serve {
         @cli.Command(env: "BUSHLINE_LISTEN", default: "127.0.0.1:8088")
         listen: str
-        /// Processes that answer. One that crashes is started again.
-        @cli.Command(env: "BUSHLINE_WORKERS", default: "2")
-        workers: u64
+        /// Processes that answer. Without it, one for every 6 processors, from 2 to 4.
+        @cli.Command(env: "BUSHLINE_WORKERS")
+        workers: Option<u64>
     }
     /// Make a release from tile archives and data files, and make it the current one.
     Assemble {
@@ -86,7 +86,7 @@ priv fn read_command() -> Program needs { std.sys.Env } fails { cli.Usage } {
 }
 
 /// Keep workers running, or be one of them.
-priv fn run_server(store: str, listen: str, workers: u64)
+priv fn run_server(store: str, listen: str, workers: Option<u64>)
     needs {
         std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Threads, std.sys.Process,
         std.sys.ProcSys, std.os.Libc, Kernel,
@@ -97,7 +97,7 @@ priv fn run_server(store: str, listen: str, workers: u64)
         raise_open_files()
         let listener = listen_on(listen)?
         defer std.sys.Net.close_quiet(move listener)
-        supervise(listener, std.num.max(workers, 1))?
+        supervise(listener, std.num.max(workers ?? std.num.clamp(std.os.cpu_count() / 6, 2, 4), 1))?
         return
     }
     let listener = std.os.from_raw(std.num.parse_i32(given) ?? fail std.sys.io(.Invalid, LISTENER_VARIABLE))
