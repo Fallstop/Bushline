@@ -97,7 +97,8 @@ priv fn font_table(file: [u8], tag: str) -> topo.Span fails { FontError } {
     fail .Missing
 }
 
-/// The `len` bytes from `start`, which must lie in the file.
+/// The `len` bytes from `start`, which must lie in the file. Whoever adds an offset from the file to a place does so with
+/// saturation, so that one too far is outside and not back at the front.
 priv fn font_span(file: [u8], start: u32, len: u32) -> topo.Span fails { FontError } {
     if start.to_u64() + len.to_u64() > file.len() { fail .Damaged }
     topo.Span { start, end: start + len }

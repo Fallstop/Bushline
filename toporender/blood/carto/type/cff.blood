@@ -21,7 +21,7 @@ priv fn cff_index(file: [u8], at: u32) -> (CffIndex, u32) fails { FontError } {
     // Offsets count from the byte before the first string.
     let base = offsets + (count + 1) * offset_size - 1
     let index = CffIndex { count, offsets, offset_size, base }
-    (index, base + cff_offset(index, file, count)?)
+    (index, base.saturating_add(cff_offset(index, file, count)?))
 }
 
 priv fn cff_offset(x: CffIndex, file: [u8], i: u32) -> u32 fails { FontError } {
@@ -37,7 +37,7 @@ priv fn cff_get(x: CffIndex, file: [u8], i: u32) -> topo.Span fails { FontError 
     let start = cff_offset(x, file, i)?
     let end = cff_offset(x, file, i + 1)?
     if end < start { fail .Damaged }
-    font_span(file, x.base + start, end - start)?
+    font_span(file, x.base.saturating_add(start), end - start)?
 }
 
 /// What a charstring adds to a subroutine's number to call it.
@@ -63,11 +63,11 @@ priv fn cff_outlines(file: [u8], cff: topo.Span) -> CffOutlines fails { FontErro
     let top = cff_get(top_dicts, file, 0)?
     if cff_find(file, top, CFF_ROS)?.is_some() { fail .Unsupported }
     let .Some((_, glyphs)) = cff_find(file, top, CFF_CHARSTRINGS)? else { fail .Damaged }
-    let (charstrings, _) = cff_index(file, cff.start + glyphs)?
+    let (charstrings, _) = cff_index(file, cff.start.saturating_add(glyphs))?
     let .Some((size, at)) = cff_find(file, top, CFF_PRIVATE)? else { fail .Damaged }
-    let private = font_span(file, cff.start + at, size)?
+    let private = font_span(file, cff.start.saturating_add(at), size)?
     let subroutines = match cff_find(file, private, CFF_SUBROUTINES)? {
-        .Some((_, offset)) => cff_index(file, private.start + offset)?.0
+        .Some((_, offset)) => cff_index(file, private.start.saturating_add(offset))?.0
         .None => CffIndex { count: 0, offsets: 0, offset_size: 0, base: 0 }
     }
     CffOutlines { charstrings, shared, private: subroutines }
