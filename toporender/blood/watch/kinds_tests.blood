@@ -27,6 +27,10 @@ priv fn kinds_shown(z: i32, shape: topo.Shape) -> Option<Kind> {
     kinds_mark(kinds, topo.Mark { z, blend: .Overprint, shape }, [])
 }
 
+test "the colours are those that the style prints, as crates/topo-pack/tests/marks.rs has them" {
+    assert [NATIVE, LAKE, BLUE, ORANGE, HIGHWAY, WHITE, BLACK] == [0xe1ebc3u32, 0xd1e7f5, 0x008bca, 0xf19100, 0xea6300, 0xffffff, 0]
+}
+
 test "areas are known by place, and by colour or pattern" {
     let none = topo.Span { start: 0, end: 0 }
     let fills: [(i32, u32, Option<Kind>); 10] = [
@@ -59,7 +63,8 @@ test "lines are known by place, colour, width and dashes" {
     assert kinds_line(512, ORANGE, 255, 0.4, [3.0, 1.0]) == .None
     assert kinds_line(510, WHITE, 255, 0.4, []) == .Some(.Unsealed) && kinds_line(510, BLACK, 255, 0.4, []) == .None
     assert kinds_line(514, HIGHWAY, 255, 0.55, []) == .Some(.Highway)
-    assert kinds_line(250, BLACK, 255, 0.09, []) == .Some(.Cliff)
+    // A cliff and a slip.
+    assert kinds_line(250, BLACK, 255, 0.09, []) == .Some(.Cliff) && kinds_line(250, BLACK, 255, 0.1, []) == .Some(.Cliff)
     assert kinds_line(310, BLUE, 255, 0.26, []) == .Some(.Shore) && kinds_line(320, BLUE, 255, 0.26, []) == .Some(.Coast)
     assert kinds_line(481, BLACK, 255, 0.16, []) == .Some(.Building)
     // The edges of a cutting and of a waterfall, and a drain.

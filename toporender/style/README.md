@@ -136,8 +136,8 @@ and two patterns whose dots are listed last to first. A pack that says them is
 *told*. The watch relies on what follows, and
 `../crates/topo-pack/tests/told.rs` holds it: change the two together, or not at
 all. The watch knows what does print by its z, colour, dashes and width in
-`topo50/`. `../blood/watch/kinds.blood` lists them, and has to follow a change to
-any of those.
+`topo50/`. `../crates/topo-pack/tests/marks.rs` holds those, and
+`../blood/watch/kinds.blood` has to follow a change to any of them.
 
 **Whether a pack is told.** The pattern with a tile of 2.5191 mm is twice in the
 style block, and in one of them the first item lies further down than the last.
