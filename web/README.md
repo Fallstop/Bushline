@@ -88,8 +88,8 @@ Pushes to `main` that touch the site, the renderer, the Blood pin or the glyphs 
 
 ### Going back
 
-- **To a version still on Cloudflare**, here in `web/`: `pnpm exec wrangler versions list` shows the last ten, and `pnpm exec wrangler rollback VERSION_ID` serves one of them again at once.
-- **To an earlier commit:** check it out and run `pnpm install --frozen-lockfile` and `pnpm deploy` there. `c307eef` is the last commit that can also build the site with the earlier renderer and router, which were written in Rust. Its README says how.
+- **To a version still on Cloudflare**, here in `web/`: `pnpm exec wrangler versions list` shows the last ten, and `pnpm exec wrangler rollback VERSION_ID` serves one of them again at once. Set `CLOUDFLARE_ACCOUNT_ID` for them if the login has several accounts.
+- **To an earlier commit:** check it out and run `pnpm install --frozen-lockfile` and `pnpm deploy` there. `c307eef` is the last commit that can also build the site with the earlier renderer, which was written in Rust. Its README says how.
 
 Either lasts until the next deploy from `main`, so revert the cause there too. Maps saved for offline use work through the change: a saved copy of the site keeps its own renderer until the map is saved again.
 

@@ -4,8 +4,8 @@ The original loading and rendering experiments follow. For the later local-first
 
 How fast the web app (`web/`) loads and moves, how that is measured, and what each change bought.
 Started 2026-11-24. Everything before [The Blood renderer](#the-blood-renderer) was measured with the renderer
-the site had until 2026-12-24, which was written in Rust and is no longer in the tree. Its own first
-measurements (2026-11-16/17) are in the git history of `web/` and `toporender/crates`.
+the site had until 2026-12-24, which was written in Rust. Its browser module is no longer in the tree. Its own
+first measurements (2026-11-16/17) are in the git history of `web/` and `toporender/crates`.
 
 ## Measuring
 
