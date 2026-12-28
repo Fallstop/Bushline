@@ -1,0 +1,186 @@
+namespace linz
+
+// A contour can run half the length of an island, and every tile along it asks for it. To work out the metres of all its
+// points each time is most of what a tile in the mountains costs, and room for them most of its memory. So it is worked
+// out once where the stretches of long lines lie, and a tile then reads those near it.
+
+/// Segments to a stretch; the last of a line may have up to twice as many, less one.
+priv const STRETCH: u64 = 64
+
+/// Rows of fewer bytes are as quick to read whole.
+priv const LONG_LEAST: u64 = 4096
+
+/// A feature made of lines, but for its points.
+pub struct LongLine {
+    values: Vec<carto.Value>
+    parts: Vec<LongPart>
+    stretches: Vec<StretchBox>
+    row: RowCell
+    /// The pages that hold what does not lie at `row.at`.
+    pages: Vec<u32>
+}
+
+/// A line: from where in the record its points lie, how many, how many bytes each takes, and its span of stretches.
+@derive(Copy)
+priv struct LongPart { at: u64, count: u64, step: u64, little: bool, stretches: topo.Span }
+
+/// A box in NZTM metres that a stretch does not leave.
+@derive(Copy)
+priv struct StretchBox { west: f32, south: f32, east: f32, north: f32 }
+
+/// What is worth remembering of a row, or none if it is not made of lines.
+priv fn long_line_of(pages: Pages, layer: Layer, row: RowCell, bytes: [u8]) -> Option<LongLine> needs { Libm } fails { GpkgError } {
+    let line = LongLine { values: [], parts: [], stretches: [], row, pages: [] }
+    let .Some((from, to)) = gpkg_values(layer, row.id, bytes, mut line.values)? else { return .None }
+    let made_of_lines = long_parts(bytes[from..to], from, mut line.parts) catch { e => fail .Geometry(e) }
+    if !made_of_lines { return .None }
+    for i in 0..line.parts.len() {
+        let part = line.parts[i]
+        let first = line.stretches.len()
+        for k in 0..stretch_count(part.count) {
+            let (a, b) = stretch_points(part.count, k)
+            let run = WkbRun { bytes: bytes[part.at + a * part.step..part.at + b * part.step], at: 0, step: part.step, little: part.little }
+            let box = BOX_NONE
+            for p in 0..b - a { box = box_with(box, wkb_point(run, p)) }
+            line.stretches.push(stretch_box(box, layer.geographic))
+        }
+        line.parts[i].stretches = topo.Span { start: first.to_u32(), end: line.stretches.len().to_u32() }
+    }
+    let next = row.next
+    for _ in 0..(row.len - row.near + pages.usable - 5) / (pages.usable - 4) {
+        let at = page_at(pages, next) catch { e => fail .Sqlite(e) }
+        line.pages.push(next)
+        next = std.bytes.load_u32_be(pages.bytes, at)
+    }
+    .Some(line)
+}
+
+/// Find the lines of a geometry that starts at `from` in its record. False if there is anything else in it.
+priv fn long_parts(blob: [u8], from: u64, mut parts: Vec<LongPart>) -> bool fails { GeometryError } {
+    let .Some(w) = wkb_start(blob)? else { return false }
+    let (kind, step) = wkb_kind(mut w)?
+    let lines: u32 = 1
+    if kind == 5 { lines = wkb_u32(mut w)? } else if kind != 2 { return false }
+    for _ in 0..lines {
+        if kind == 5 {
+            let (own, size) = wkb_kind(mut w)?
+            if own != 2 { return false }
+            step = size
+        }
+        let run = wkb_ring(mut w, step)?
+        let count = run.bytes.len() / step
+        if count > 1 { parts.push(LongPart { at: from + run.at, count, step, little: w.little, stretches: topo.Span { start: 0, end: 0 } }) }
+    }
+    true
+}
+
+priv fn stretch_count(points: u64) -> u64 { std.num.max((points - 1) / STRETCH, 1) }
+
+/// The points of stretch `k`. Its last is the first of the next.
+priv fn stretch_points(points: u64, k: u64) -> (u64, u64) {
+    (k * STRETCH, if k + 1 == stretch_count(points) { points } else { (k + 1) * STRETCH + 1 })
+}
+
+/// The box in metres of a stretch whose points, as the file has them, lie in `b`.
+priv fn stretch_box(b: topo.Box, geographic: bool) -> StretchBox needs { Libm } {
+    // `f32` is out by up to half a metre so far from the origin of NZTM.
+    let (metres, spare) = (b, 2.0f64)
+    if geographic {
+        metres = BOX_NONE
+        for x in [b.min_x, b.max_x] { for y in [b.min_y, b.max_y] { metres = box_with(metres, nztm_point(topo.Ground { x, y })) } }
+        // Between corners, a parallel sags by up to 122 m for the square of each degree, and a meridian by less.
+        let (w, h) = (b.max_x - b.min_x, b.max_y - b.min_y)
+        spare += 400.0 * (w * w + h * h)
+    }
+    StretchBox {
+        west: (metres.min_x - spare).to_f32(), south: (metres.min_y - spare).to_f32()
+        east: (metres.max_x + spare).to_f32(), north: (metres.max_y + spare).to_f32()
+    }
+}
+
+/// The sides of `area` that all of a stretch lies beyond, a bit each: none if it may touch the area.
+@inline(always) priv fn stretch_beyond(s: StretchBox, area: topo.Box) -> u32 {
+    let x: u32 = if s.east.to_f64() < area.min_x { 1 } else if s.west.to_f64() > area.max_x { 2 } else { 0 }
+    let y: u32 = if s.north.to_f64() < area.min_y { 4 } else if s.south.to_f64() > area.max_y { 8 } else { 0 }
+    x | y
+}
+
+/// The middle of what two stretches share, which is no less than the point where one goes over into the other.
+priv fn stretch_middle(a: StretchBox, b: StretchBox) -> topo.Ground {
+    let (west, east) = (std.num.max(a.west.to_f64(), b.west.to_f64()), std.num.min(a.east.to_f64(), b.east.to_f64()))
+    let (south, north) = (std.num.max(a.south.to_f64(), b.south.to_f64()), std.num.min(a.north.to_f64(), b.north.to_f64()))
+    topo.Ground { x: (west + east) / 2.0, y: (south + north) / 2.0 }
+}
+
+/// Add a row of what `carto.Features.near` asks of a long line, unless none of it comes near.
+priv fn long_line_near(
+    pages: Pages, line: LongLine, area: topo.Box, geographic: bool, mut spare: std.bytes.Bytes, mut out: carto.Table
+) needs { Libm } fails { SqliteError } {
+    let first = out.shapes.runs.len()
+    for part in line.parts {
+        let from = out.shapes.points.len()
+        if long_part_near(pages, line, part, area, geographic, mut spare, mut out.shapes.points)? {
+            out.shapes.end_run(from)
+        } else { out.shapes.points.truncate(from) }
+    }
+    if out.shapes.runs.len() == first { return }
+    out.rows.push(wkb_row(.Lines, first, out.shapes.runs.len()))
+    for v in line.values { out.values.push(v.clone()) }
+}
+
+/// Add the points of a line, and answer whether any of it may touch the area.
+priv fn long_part_near(
+    pages: Pages, line: LongLine, part: LongPart, area: topo.Box, geographic: bool, mut spare: std.bytes.Bytes, mut points: Vec<topo.Ground>
+) -> bool needs { Libm } fails { SqliteError } {
+    let stretches = line.stretches.view_of()[part.stretches.start.to_u64()..part.stretches.end.to_u64()]
+    let count = stretches.len()
+    let (near, was_near) = (false, false)
+    let i: u64 = 0
+    while i < count {
+        let start = i
+        let beyond = stretch_beyond(stretches[i], area)
+        if beyond == 0 {
+            while i < count && stretch_beyond(stretches[i], area) == 0 { i += 1 }
+            let (a, b) = (stretch_points(part.count, start).0, stretch_points(part.count, i - 1).1)
+            let run = WkbRun { bytes: long_bytes(pages, line, part.at + a * part.step, (b - a) * part.step, mut spare)?, at: 0, step: part.step, little: part.little }
+            points.reserve(b - a)
+            for k in 0..b - a {
+                let p = wkb_point(run, k)
+                points.push(if geographic { nztm_point(p) } else { p })
+            }
+            near = true
+            was_near = true
+            continue
+        }
+        // While stretches stay beyond one side, a straight line from the first's start to the last's end does too.
+        if !was_near { points.push(stretch_middle(stretches[if i == 0 { 0 } else { i - 1 }], stretches[i])) }
+        while i < count && stretch_beyond(stretches[i], area) & beyond != 0 {
+            beyond &= stretch_beyond(stretches[i], area)
+            i += 1
+        }
+        if i == count { points.push(stretch_middle(stretches[i - 1], stretches[i - 1])) }
+        was_near = false
+    }
+    near
+}
+
+/// Bytes of a row's record, which are gathered in `spare`.
+priv fn long_bytes(p: Pages, line: LongLine, from: u64, len: u64, mut spare: std.bytes.Bytes) -> [u8] from { spare } fails { SqliteError } {
+    spare.clear()
+    spare.reserve(len)
+    let (at, end) = (from, from + len)
+    if at < line.row.near {
+        let to = std.num.min(end, line.row.near)
+        spare.push_bytes(p.bytes[line.row.at + at..line.row.at + to])
+        at = to
+    }
+    let room = p.usable - 4
+    while at < end {
+        let (page, skip) = ((at - line.row.near) / room, (at - line.row.near) % room)
+        let n = std.num.min(end - at, room - skip)
+        let start = page_at(p, line.pages[page])? + 4 + skip
+        spare.push_bytes(p.bytes[start..start + n])
+        at += n
+    }
+    spare.view_of()
+}

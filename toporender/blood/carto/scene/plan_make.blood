@@ -23,6 +23,7 @@ priv fn plan_of(sheet: StyleSheet, symbols: [Symbol], inks: topo.Inks) -> (Plan,
         classes.push("${r.id}/raster")
     }
     plan_ranks(mut p)
+    plan_near(mut p)
     (p, classes)
 }
 

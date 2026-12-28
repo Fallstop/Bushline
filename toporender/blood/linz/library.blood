@@ -51,6 +51,26 @@ priv fn library_file(l: Library, database: str) -> u64 fails { carto.SourceError
     i
 }
 
+/// The keys of a table's rows that touch any of `areas`, ascending.
+pub fn Library.near_ids(l: Library, database: str, table: str, areas: [topo.Box]) -> Vec<i64> needs { Libm } fails { carto.SourceError } {
+    let i = library_file(l, database)?
+    l.files[i].near_ids(table, areas) catch { e => fail library_trouble(database, table, e) }
+}
+
+/// The attributes that a table's rows have.
+pub fn Library.columns(l: Library, database: str, table: str) -> Vec<str> fails { carto.SourceError } {
+    let i = library_file(l, database)?
+    l.files[i].columns(table) catch { e => fail library_trouble(database, table, e) }
+}
+
+/// The lines among the rows with these keys, which are to ascend, that are long and that scenes ask for only in part.
+pub fn Library.long_lines(
+    l: Library, wanted: carto.NearTable, kit: carto.Kit, ids: [i64], mut reader: Reader
+) -> Vec<(i64, LongLine)> needs { Libm } fails { carto.SourceError } {
+    let i = library_file(l, wanted.database)?
+    l.files[i].long_lines(wanted, kit, ids, mut reader) catch { e => fail library_trouble(wanted.database, wanted.table, e) }
+}
+
 /// Answers a scene from a library.
 pub layer FromLibrary(l: Library): carto.Features needs { Libm } {
     fn query(db: str, table: str, area: topo.Box, mut out: carto.Table) fails { carto.SourceError } {
@@ -58,13 +78,17 @@ pub layer FromLibrary(l: Library): carto.Features needs { Libm } {
     }
 }
 
-/// The same answers, sooner where many scenes lie side by side: all workers share the shelves of `open_shelves`.
-pub layer FromShelves(l: Library, shelves: Vec<Mutex<Shelf>>): carto.Features needs { Libm } {
+/// The same, but the stretches of long lines that a scene does not come near are left out where that will do: sooner by
+/// half in the mountains, with an index that was built over what the library reads.
+pub layer FromIndex(l: Library, index: LineIndex): carto.Features needs { Libm } {
     fn query(db: str, table: str, area: topo.Box, mut out: carto.Table) fails { carto.SourceError } {
+        l.read(db, table, .Some(area), mut Reader.new(), mut out)?
+    }
+
+    fn near(db: str, table: str, area: topo.Box, mut out: carto.Table) fails { carto.SourceError } {
+        let .Some(lines) = index_lines(index, db, table) else { return l.read(db, table, .Some(area), mut Reader.new(), mut out)? }
         let i = library_file(l, db)?
-        l.files[i].read_with(shelves, i, table, .Some(area), mut Reader.new(), mut out) catch {
-            e => fail library_trouble(db, table, e)
-        }
+        l.files[i].read_near(lines, table, area, mut Reader.new(), mut out) catch { e => fail library_trouble(db, table, e) }
     }
 }
 

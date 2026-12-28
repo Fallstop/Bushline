@@ -35,6 +35,10 @@ pub struct SourceError { pub why: str }
 pub service Features {
     /// Fill `out` with every feature whose box meets `area`, in the order of the table's primary key.
     fn query(db: str, table: str, area: topo.Box, mut out: Table) fails { SourceError }
+    /// The same, but the lines that `NearTable.draws_near` picks out may lack what does not come near: where one keeps to
+    /// one side of `area` for a while it may run straight instead, on that side, and one that never touches `area` may be
+    /// missing. Every point and segment in `area` is there as `query` has it.
+    fn near(db: str, table: str, area: topo.Box, mut out: Table) fails { SourceError } { Features.query(db, table, area, mut out)? }
 }
 
 /// Grey samples laid on the ground: `corner` is the north-west corner of the first, `pixel` its side in metres.

@@ -1,0 +1,77 @@
+namespace linz
+
+/// Where the long lines of some tables run, found once for all workers. It takes about a hundredth of the room that the
+/// lines take in their files.
+pub struct LineIndex { priv tables: Vec<IndexedTable> }
+
+/// Long lines by the keys of their rows.
+priv struct IndexedTable { database: str, table: str, lines: Map<i64, LongLine> }
+
+/// Rows for a worker to look through: those with these keys, of the table at this place.
+priv struct IndexPiece { table: u64, ids: Vec<i64> }
+
+/// Few enough that no worker is left behind with the longest lines.
+priv const INDEX_PIECE: u64 = 64
+
+/// Look for the long lines that scenes of `areas`, NZTM metres, may ask for. `databases` are paths below `folder`.
+pub fn LineIndex.build(
+    folder: str, databases: [carto.Named<str>], kit: carto.Kit, areas: [topo.Box], workers: u64
+) -> LineIndex needs { std.sys.Fs, std.tasks.Tasks, Libm } fails { carto.SourceError, carto.StyleError } {
+    let wanted = kit.near_tables()
+    let pieces = index_pieces(folder, databases, kit, mut wanted, areas)?
+    let next = Atomic<u64>.new(0)
+    let crew = std.num.max(std.num.min(workers, pieces.len()), 1)
+    let shares = std.tasks.run_workers(crew, { _ => try { index_share(folder, databases, kit, wanted, pieces, next)? } })
+    let tables = [IndexedTable { database: w.database.clone(), table: w.table.clone(), lines: Map.new() } for w in wanted]
+    for share in move shares {
+        match move share {
+            .Ok(found) => for (table, id, line) in move found { tables[table].lines.insert(id, move line) }
+            .Err(e) => fail e
+        }
+    }
+    LineIndex { tables }
+}
+
+/// The long lines of a table, if it was looked through.
+priv fn index_lines(index: LineIndex, database: str, table: str) -> Option<view Map<i64, LongLine>> from { index } {
+    for t in index.tables { if t.table == table && t.database == database { return .Some(t.lines) } }
+    .None
+}
+
+priv fn index_pieces(
+    folder: str, databases: [carto.Named<str>], kit: carto.Kit, mut wanted: Vec<carto.NearTable>, areas: [topo.Box]
+) -> Vec<IndexPiece> needs { std.sys.Fs, Libm } fails { carto.SourceError, carto.StyleError } {
+    let library = Library.open(folder, databases)?
+    defer Library.close(move library)
+    let pieces: Vec<IndexPiece> = []
+    for table in 0..wanted.len() {
+        let columns = library.columns(wanted[table].database, wanted[table].table)?
+        wanted[table].find_columns(kit, columns)?
+        let w: view carto.NearTable = wanted[table]
+        let grown = [a.grown(w.margin, w.margin) for a in areas]
+        let ids = library.near_ids(w.database, w.table, grown[..])?
+        let at: u64 = 0
+        while at < ids.len() {
+            let end = std.num.min(at + INDEX_PIECE, ids.len())
+            pieces.push(IndexPiece { table, ids: ids[at..end].to_vec() })
+            at = end
+        }
+    }
+    pieces
+}
+
+priv fn index_share(
+    folder: str, databases: [carto.Named<str>], kit: carto.Kit, wanted: [carto.NearTable], pieces: Vec<IndexPiece>, next: Atomic<u64>
+) -> Vec<(u64, i64, LongLine)> needs { std.sys.Fs, Libm } fails { carto.SourceError } {
+    let library = Library.open(folder, databases)?
+    defer Library.close(move library)
+    let (reader, found) = (Reader.new(), Vec<(u64, i64, LongLine)>.new())
+    loop {
+        let at = next.fetch_add(1, .Relaxed)
+        if at >= pieces.len() { return found }
+        let piece: view IndexPiece = pieces[at]
+        let w: view carto.NearTable = wanted[piece.table]
+        let lines = library.long_lines(w, kit, piece.ids[..], mut reader)?
+        for (id, line) in move lines { found.push((piece.table, id, line)) }
+    }
+}

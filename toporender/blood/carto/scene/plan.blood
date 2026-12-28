@@ -26,7 +26,13 @@ priv struct Plan {
 
 /// A table that is read once for a scene, however many layers, masks and joins ask for it. `reach` is how many mm
 /// beyond the scene's usual margin.
-priv struct Reading { db: str, table: str, reach: f64 }
+priv struct Reading {
+    db: str
+    table: str
+    reach: f64
+    /// Whether only layers read it, and none that measures its lines or looks for the nearest: `Features.near` will do.
+    near: bool = false
+}
 
 priv struct LayerPlan {
     id: str

@@ -54,7 +54,7 @@ priv fn square(x: f64, y: f64, side: f64) -> Vec<(f64, f64)> { [(x, y), (x + sid
 /// Lines and polygons as lists of points, to compare.
 priv fn told(blob: [u8], near: Option<topo.Box>) -> (Option<(carto.Kind, u32, u32)>, Vec<Vec<topo.Ground>>, Vec<topo.Span>, u64) fails { GeometryError } {
     let out = carto.Shapes.new()
-    let row = wkb_read(blob, near, mut out, mut [])?
+    let row = wkb_read(blob, near, mut out)?
     (row_told(row), [out.run(i.to_u32()).to_vec() for i in 0..out.runs.len()], out.polygons.clone(), out.points.len())
 }
 
@@ -103,15 +103,15 @@ test "points, lines and what is empty" {
     }
     let out = carto.Shapes.new()
     out.points.push(topo.Ground { x: 0.0, y: 0.0 })
-    assert row_told(wkb_read(several[..], .None, mut out, mut [])?) == .Some((.Points, 1, 3))
+    assert row_told(wkb_read(several[..], .None, mut out)?) == .Some((.Points, 1, 3))
     assert out.points[1..].to_vec() == pts([(5.0, 6.0), (7.0, 8.0)])
     let empty: Vec<u8> = []
     put_package(mut empty, 0, 0)
     empty[3] = 0x11
-    assert wkb_read(empty[..], .None, mut out, mut [])?.is_none()
+    assert wkb_read(empty[..], .None, mut out)?.is_none()
     empty[3] = 1
     put_line(mut empty, WKB_PLAIN, [])
-    assert row_told(wkb_read(empty[..], .None, mut carto.Shapes.new(), mut [])?) == .Some((.Lines, 0, 1))
+    assert row_told(wkb_read(empty[..], .None, mut carto.Shapes.new())?) == .Some((.Lines, 0, 1))
 }
 
 test "far parts are left out, but never a feature's only one" {

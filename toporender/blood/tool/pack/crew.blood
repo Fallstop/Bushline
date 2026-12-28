@@ -29,6 +29,20 @@ pub fn Work.of(move plan: PackPlan, move folder: WorkFolder, began: u64) -> Work
 /// How many tiles of full detail there are to make.
 pub fn Work.tiles(w: Work) -> u64 { w.jobs.len() }
 
+/// For each block to make, a box round the ground of its tiles.
+pub fn Work.grounds(w: Work) -> Vec<topo.Box> {
+    let grounds: Vec<topo.Box> = []
+    for i in w.pending {
+        let tiles = [carto.tile_ground(w.plan.grid(0), key.x, key.y) for key in w.plan.blocks[i].tiles]
+        let all = tiles[0]
+        for t in tiles {
+            for corner in [topo.Ground { x: t.min_x, y: t.min_y }, topo.Ground { x: t.max_x, y: t.max_y }] { all = all.including(corner) }
+        }
+        grounds.push(all)
+    }
+    grounds
+}
+
 /// The blocks to make, for all workers together. End them with `close_blocks`.
 pub fn Work.open_blocks(w: Work) -> Vec<Mutex<OpenBlock>> {
     let blocks = Vec.new_linear<Mutex<OpenBlock>>()

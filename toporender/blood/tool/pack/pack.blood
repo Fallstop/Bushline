@@ -5,7 +5,7 @@ namespace tool
 /// goes on from there.
 priv fn run_pack(args: PackArgs, common: Common)
 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, linz.Libm, carto.Compressor }
-fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, carto.BlockError, Trouble }
+fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.BlockError, Trouble }
 {
     let began = std.sys.Clock.now()
     let session = Session.open(common)?
@@ -23,7 +23,7 @@ fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, c
     let work = Work.of(move plan, move folder, began)?
     let whole = "${coverage.areas.len()} sheets, ${work.plan.count()} tiles of ${fixed(args.tile_size / 1000.0, 0)} km in ${work.plan.blocks.len()} blocks"
     say("$whole; ${work.pending.len()} blocks (${work.tiles()} tiles) to build, $workers workers, work dir $path")
-    if build_blocks(session, args.layers, work, workers) is .Some(why) {
+    if build_blocks(session, args.layers, work, workers)? is .Some(why) {
         fail Trouble { why: "$why\nFinished blocks are kept in $path; run the same command again to go on from them" }
     }
     let files = [work.folder.block(b) for b in work.plan.blocks]
@@ -45,25 +45,22 @@ fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, c
 
 /// Make the blocks that are not there yet, and answer what went wrong, if anything did.
 priv fn build_blocks(session: Session, layers: [str], work: Work, workers: u64) -> Option<str>
-needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, linz.Libm, carto.Compressor }
+needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, linz.Libm, carto.Compressor } fails { carto.SourceError, carto.StyleError }
 {
-    let shelves = linz.open_shelves(SHELF_BYTES)
-    defer linz.close_shelves(move shelves)
+    let areas = [g.grown(TILE_MARGIN, TILE_MARGIN) for g in work.grounds()]
+    let index = linz.LineIndex.build(session.folders.data, session.style.databases, session.kit, areas[..], workers)?
     let blocks = work.open_blocks()
     defer close_blocks(move blocks)
-    let troubles = std.tasks.run_workers(workers, { _ => pack_worker(session, layers, work, shelves, blocks) })
+    let troubles = std.tasks.run_workers(workers, { _ => pack_worker(session, layers, work, index, blocks) })
     for t in move troubles { if move t is .Some(why) { return .Some(why) } }
     .None
 }
 
-/// Room for the long lines that many tiles ask for: the contours of the Southern Alps.
-priv const SHELF_BYTES: u64 = 1 << 30
-
 /// One worker: a library cannot be shared, so each opens its own.
-priv fn pack_worker(session: Session, layers: [str], work: Work, shelves: Vec<Mutex<linz.Shelf>>, blocks: Vec<Mutex<OpenBlock>>) -> Option<str>
+priv fn pack_worker(session: Session, layers: [str], work: Work, index: linz.LineIndex, blocks: Vec<Mutex<OpenBlock>>) -> Option<str>
 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, linz.Libm, carto.Compressor }
 {
     let library = session.library() catch { e => return .Some(e.why) }
     defer linz.Library.close(move library)
-    provide { linz.FromShelves(library, shelves), linz.FromRelief(session.relief) } { work.share(session.kit, layers, blocks) }
+    provide { linz.FromIndex(library, index), linz.FromRelief(session.relief) } { work.share(session.kit, layers, blocks) }
 }
