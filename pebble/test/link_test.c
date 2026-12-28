@@ -44,8 +44,9 @@ static void the_app_too(void) {
 
   open(SCRIPT, NONE, true);
   first = eight(ASK_TILES, 0, BY_SCRIPT, 3500);
-  CHECK(first > HOPE && !persist_read_int(KEY_ANSWERS), "it is hoped for once: %d ms", first);
+  CHECK(first > HOPE, "it is hoped for: %d ms", first);
   close("app gone since");
+  CHECK(!persist_read_int(KEY_ANSWERS), "and not again");
 
   Side slow = APP;
   slow.ready = 1500;
@@ -54,6 +55,14 @@ static void the_app_too(void) {
   run(2000);
   eight(ASK_TILES, 100, BY_THE_APP, 1000);
   close("app for the first time");
+
+  slow.ready = 4000;
+  open(SCRIPT, slow, true);
+  int writes = g_flash.writes;
+  run(6000);
+  CHECK(link_by_app(ASK_TILES), "it is late, and there");
+  close("app is late");
+  CHECK(g_flash.writes == writes && persist_read_int(KEY_ANSWERS) == DRAWS, "nothing is written of that");
 
   open(NONE, APP, false);
   link_send(ASK_LIST, "a", 1);
@@ -64,6 +73,39 @@ static void the_app_too(void) {
   run(1000);
   SAME(s_took[ASK_LIST], 1);
   close("no script");
+
+  open(NONE, APP, false);
+  run(3000);
+  int told = s_changes;
+  phone_connect(false);
+  CHECK(link_state() == LINK_AWAY && s_changes == told + 1, "that nobody is there is told");
+  close("no script, and then no phone");
+
+  // The word of the script that it is ready was lost, and the hello is due while the app is asked.
+  Side unheard = SCRIPT;
+  unheard.shy = true;
+  open(unheard, APP, true);
+  link_send(ASK_LIST, "a", 1);
+  run(HELLO_AFTER - 10);
+  ask(ASK_TILES, 2, 0, 8);
+  run(1000);
+  SAME(s_took[ASK_LIST], 1);
+  close("the hello crosses a question");
+}
+
+// A message that nobody heard goes out again, though a position comes meanwhile.
+static void a_lost_message(void) {
+  open(SCRIPT, NONE, false);
+  run(1000);
+  g_script.dead = true;
+  link_send(ASK_WHERE, "a", 1);
+  phone_says(&g_script, 50, TELL_FIX, "a", 1);
+  run(1000);
+  g_script.dead = false;
+  run(12000);
+  SAME(g_script.asked[ASK_WHERE], 1);
+  CHECK(!link_waits(ASK_WHERE), "and once");
+  close("a lost message");
 }
 
 // --- The app goes, while tiles are owed
@@ -139,6 +181,21 @@ static void a_silent_app(void) {
   over(ASK_TILES, 6000);
   CHECK(came(2, 100, 8, NULL, NULL) == 8 && !g_script.asked[ASK_TILES], "the app again, and only it");
   close("the phone goes and comes");
+}
+
+// Each screen of new ground is a new question, and an app that is gone answers none of them.
+static void dragging(void) {
+  open(SCRIPT, APP, true);
+  eight(ASK_TILES, 0, BY_THE_APP, 2000);
+  g_app.ack = 60;
+  phone_dies(&g_app);
+  int from = g_now, first = 100;
+  while (!g_script.tiles && g_now - from < 60000) {
+    ask(ASK_TILES, 2, first += 100, 8);
+    run(2000);
+  }
+  CHECK(g_now - from <= SILENT + 2000, "the script is asked only after %d ms", g_now - from);
+  close("app dies as the map is dragged");
 }
 
 // --- The app lacks some
@@ -277,8 +334,10 @@ static void golden_messages(void) {
 int main(void) {
   the_script_alone();
   the_app_too();
+  a_lost_message();
   the_app_dies();
   a_silent_app();
+  dragging();
   the_app_lacks_some();
   crossing();
   golden_messages();

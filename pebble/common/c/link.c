@@ -33,6 +33,7 @@ static LinkState s_state;  // of the script
 static enum { APP_AWAY, APP_HOPED, APP_THERE } s_app;
 static uint32_t s_answers;  // what the app answers when it is there, a bit for each type
 static uint8_t s_doubts;
+static bool s_owes;  // the app has been asked something, and has not said anything since
 static LinkTake s_take;
 static void (*s_change)(void);
 static AppTimer *s_timer, *s_silence;
@@ -90,7 +91,10 @@ static void wait(uint32_t ms) {
 }
 
 static void greet(void) {
-  if (busy() || s_hellos == HELLOS) return;
+  if (s_hellos == HELLOS) return;
+  // What is on its way to the app says nothing of the script, which is still to be asked.
+  if (with_app(s_sending)) wait(200);
+  if (busy()) return;
   uint8_t hello = PROTOCOL;
   send(ASK_HELLO, &hello, 1);
   wait(PATIENCE << s_hellos++);
@@ -165,6 +169,7 @@ static void ask_again(uint8_t by) {
 
 static void app_gone(void) {
   s_app = APP_AWAY;
+  s_owes = false;
   s_failures = 0;
   ask_again(BY_APP);
   s_change();
@@ -174,9 +179,9 @@ static void app_gone(void) {
 
 static void on_silence(void *context) {
   s_silence = NULL;
-  bool owes = s_app == APP_HOPED;
-  // It is no longer to be counted on.
-  if (owes) persist_delete(KEY_ANSWERS);
+  bool owes = s_app == APP_HOPED || s_owes;
+  // It is no longer to be counted on, unless it was only late.
+  if (s_app == APP_HOPED) s_answers = 0;
   for (Waiting *w = s_waiting; w < s_waiting + WAITING; w++) owes |= w->heard && w->went & BY_APP;
   if (!owes) return;
   s_doubts++;
@@ -192,7 +197,7 @@ static void expect_app(void) {
 static void hope(void) {
   s_answers = persist_read_int(KEY_ANSWERS);
   s_app = s_answers ? APP_HOPED : APP_AWAY;
-  s_doubts = 0;
+  s_doubts = s_owes = 0;
   if (s_silence) app_timer_cancel(s_silence);
   s_silence = NULL;
   ask_again(BY_APP);
@@ -213,6 +218,7 @@ static bool app_said(uint8_t type, const uint8_t *body, int length) {
   }
   // If it was only slow, it is asked again from now on.
   s_app = APP_THERE;
+  s_owes = false;
   expect_app();
   if (type != TELL_SORRY) return true;
   Waiting *w = length ? find(body[0]) : NULL;
@@ -236,7 +242,8 @@ static bool script_said(uint8_t type, const uint8_t *body, int length) {
   Waiting *w = find(about);
   bool asked = w && w->went == about;
   // An answer is as good as the word that the question was heard, which a refusal of the app's can hide.
-  if (asked) clear(w);
+  // But positions come all the time, and not to say that another rate was heard.
+  if (asked && (w->heard || about != ASK_WHERE)) clear(w);
   // It cannot get some tiles, but the question has since gone to the app, or they have come.
   return asked || !in_parts(about);
 }
@@ -256,7 +263,11 @@ static void on_sent(DictionaryIterator *out, void *context) {
     // If it has been passed on since, the one that it is for now has not heard it.
     else w->heard = w->went == (for_app(w) ? w->type | BY_APP : w->type);
   }
-  if (with_app(s_sending)) expect_app();
+  // One question in the place of another gives it no more time.
+  if (with_app(s_sending) && !s_owes) {
+    s_owes = true;
+    expect_app();
+  }
   s_sending = 0;
   s_failures = 0;
   pump();
@@ -307,8 +318,11 @@ static void on_received(DictionaryIterator *in, void *context) {
 }
 
 static void on_connection(bool connected) {
+  bool alone = s_state == LINK_AWAY && link_state() == LINK_THERE;
   s_hellos = 0;
   if (FOR_APP) hope();
+  // Of the app alone nothing else tells.
+  if (alone) s_change();
   if (connected) wait(HELLO_AFTER);
   else set_state(LINK_AWAY);
 }
@@ -332,5 +346,6 @@ void link_close(void) {
   app_message_deregister_callbacks();
   if (s_timer) app_timer_cancel(s_timer);
   if (FOR_APP && s_silence) app_timer_cancel(s_silence);
+  if (FOR_APP && !s_answers && persist_read_int(KEY_ANSWERS)) persist_delete(KEY_ANSWERS);
   for (Waiting *w = s_waiting; w < s_waiting + WAITING; w++) clear(w);
 }
