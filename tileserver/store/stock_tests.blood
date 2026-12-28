@@ -155,7 +155,7 @@ priv fn Guide.file(g: Guide, dir: str, home: str) -> DatasetFile needs { std.sys
 }
 
 /// A folder for a test's store. Memory file systems, as /tmp often is, cannot tell what is in the page cache, so it is on disk.
-priv fn stock_folder() -> str needs { std.os.Libc } fails { std.os.Errno } { std.os.temp_dir("/var/tmp", "bushline-tiles")? }
+pub fn stock_folder() -> str needs { std.os.Libc } fails { std.os.Errno } { std.os.temp_dir("/var/tmp", "bushline-tiles")? }
 
 test "the stock is a release the app takes" {
     provide { std.sys.Host, std.os.Libc } {

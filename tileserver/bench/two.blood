@@ -1,0 +1,79 @@
+namespace tiles.bench
+
+/// A request under way on the HTTP/2 connection.
+@derive(Copy)
+priv struct Flight { stream: u32, class: u32, began: u64, status: u16 = 0, bytes: u64 = 0 }
+
+/// Make requests as streams of one HTTP/2 connection, `concurrency` at a time. If the connection fails, what is
+/// left counts as failed.
+pub fn ask_as_streams(work: Work, concurrency: u64) -> Tally needs { std.sys.Net, std.sys.Clock } {
+    let t = Tally {}
+    try {
+        let fd = std.sys.Net.connect(work.origin, .None)?
+        defer std.sys.Net.close_quiet(move fd)
+        ask_streams(fd, work, concurrency, mut t)?
+    } catch {
+        std.sys.IoError { .. } | http.H2Error { .. } => { t.errors = work.total.load(.Relaxed) - t.samples.len() },
+    }
+    t
+}
+
+priv fn ask_streams(fd: std.os.Fd, work: Work, concurrency: u64, mut t: Tally) needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError, http.H2Error } {
+    let tx = std.bytes.Bytes.new()
+    let h2 = http.H2Conn.open(.Client, http.H2Config { max_streams: concurrency.to_u32(), ..http.H2Config.streaming() }, mut tx)
+    let rx = std.bytes.Bytes.with_capacity(READ_BYTES)
+    let flights: Vec<Flight> = []
+    let more = true
+    // The server's settings come first: how many streams it takes is one of them.
+    let settled = false
+    loop {
+        while settled && more && flights.len() < concurrency {
+            let .Some(n) = work.take() else {
+                more = false
+                break
+            }
+            let target = work.target(n)
+            let began = std.sys.Clock.now()
+            let head: Vec<http.H2Field> = [
+                http.H2Field.new(b":method", b"GET"), http.H2Field.new(b":scheme", b"http"), http.H2Field.new(b":authority", b"tiles"),
+                http.H2Field.new(b":path", target.path),
+            ]
+            flights.push(Flight { stream: h2.open_stream(move head, true, mut tx)?, class: target.class, began })
+        }
+        if !more && flights.is_empty() { return }
+        if !tx.is_empty() {
+            std.sys.Net.send(fd, tx)?
+            tx.clear()
+        }
+        rx.clear()
+        if std.sys.Net.recv_upto(fd, mut rx, READ_BYTES)? == 0 { fail std.sys.io(.UnexpectedEof, "the connection") }
+        settled = true
+        let at: u64 = 0
+        while at < rx.len() {
+            match move h2.receive_stream(rx, mut at, mut tx)? {
+                .Some(.Headers { stream, headers, end_stream }) => {
+                    let i = flights.find_index({ f => f.stream == stream }) ?? continue
+                    for h in headers { if h.named(":status") { flights[i].status = std.num.parse_u16(std.bytes.to_str(h.value) ?? "") ?? 0 } }
+                    if end_stream { flight_done(mut flights, i, mut t) }
+                },
+                .Some(.Data { stream, bytes, end_stream }) => {
+                    let i = flights.find_index({ f => f.stream == stream }) ?? continue
+                    flights[i].bytes += bytes.len()
+                    if end_stream { flight_done(mut flights, i, mut t) } else { h2.release_stream_capacity(stream, bytes.len(), mut tx)? }
+                },
+                .Some(.Reset { stream, .. }) => {
+                    let i = flights.find_index({ f => f.stream == stream }) ?? continue
+                    let _ = flights.swap_remove(i) ?? continue
+                    t.errors += 1
+                },
+                .Some(.GoAway { .. }) => fail std.sys.io(.UnexpectedEof, "the connection"),
+                _ => {},
+            }
+        }
+    }
+}
+
+priv fn flight_done(mut flights: Vec<Flight>, i: u64, mut t: Tally) needs { std.sys.Clock } {
+    let f = flights.swap_remove(i) ?? return
+    t.samples.push(Sample { class: f.class, status: f.status, bytes: f.bytes, ns: std.sys.Clock.now() - f.began })
+}

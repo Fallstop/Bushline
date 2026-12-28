@@ -1,0 +1,45 @@
+namespace tiles.bench
+
+/// What a server has used, with the processes it started.
+@derive(Copy)
+pub struct Usage {
+    /// Processor time in hundredths of a second, in which Linux counts it.
+    ticks: u64 = 0
+    resident_kib: u64 = 0
+    /// The most each process ever had, added up.
+    peak_kib: u64 = 0
+}
+
+/// What the process `pid` and those below it have used so far, or none if it is not there.
+pub fn usage_of(pid: u32) -> Option<Usage> needs { std.sys.Fs } {
+    let stat = std.sys.Fs.read_text("/proc/$pid/stat") ?? return .None
+    let memory = std.sys.Fs.read_text("/proc/$pid/status") ?? return .None
+    let u = Usage { ticks: usage_ticks(stat), resident_kib: usage_kib(memory, "VmRSS:"), peak_kib: usage_kib(memory, "VmHWM:") }
+    for child in (std.sys.Fs.read_text("/proc/$pid/task/$pid/children") ?? "").split(" ") {
+        let id = std.num.parse_u32(child) ?? continue
+        let .Some(c) = usage_of(id) else { continue }
+        u.ticks += c.ticks
+        u.resident_kib += c.resident_kib
+        u.peak_kib += c.peak_kib
+    }
+    .Some(u)
+}
+
+/// User and system time in a line of /proc/PID/stat. The second field, a name in brackets, may hold anything.
+priv fn usage_ticks(stat: str) -> u64 {
+    let end = stat.rfind(")") ?? return 0
+    let fields = stat[end + 1..].trim().split(" ")
+    if fields.len() < 13 { return 0 }
+    (std.num.parse_u64(fields[11]) ?? 0) + (std.num.parse_u64(fields[12]) ?? 0)
+}
+
+priv fn usage_kib(status: str, key: str) -> u64 {
+    for line in status.lines() {
+        if line.starts_with(key) {
+            // As in `VmRSS:     5012 kB`.
+            let number: str = line[key.len()..line.len() - 3]
+            return std.num.parse_u64(number.trim()) ?? 0
+        }
+    }
+    0
+}
