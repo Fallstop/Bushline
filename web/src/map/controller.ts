@@ -299,6 +299,10 @@ let starting: Promise<void> | null = null;
 if (opensOnVector()) {
   // Already under way where index.html could start it.
   openTopo();
+} else {
+  // MapLibre's own worker draws what is on screen: its script downloads while the app draws itself,
+  // not once the map is made.
+  maplibregl.prewarm();
 }
 
 // Start on import. If a layer fails, retain other verified metadata and the
@@ -349,6 +353,8 @@ export function start(container: HTMLElement) {
 /** Preserve the requested place, open pages, draft and recording on retry. */
 export function retryMap() {
   if (!host || !useMap.getState().error || map) return;
+  // Its script may have failed with the rest.
+  maplibregl.clearPrewarmedResources();
   useMap.setState(edition ? {error:null} : {error:null,availability:{doc:'loading', 'doc-guide':'loading', places:'loading'}});
   host.replaceChildren();
   starting = build(host,catalogue());

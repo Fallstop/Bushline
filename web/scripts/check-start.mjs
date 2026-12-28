@@ -31,3 +31,45 @@ export async function checkStart({ page, site, shot, errors }) {
     console.log(`PASS opened on Topo250 when ${what}: another map at once, Topo50 close in`);
   }
 }
+
+/** Open the site as a first visit does, on the whole country, which MapLibre draws from OpenStreetMap's tiles. */
+export async function checkFirstVisit({ page, site, errors }) {
+  await page.addInitScript(() => { if (location.protocol !== 'about:') localStorage.clear(); });
+  const worker = '**/assets/maplibre-gl-worker-*.js', release = '**/v1/release';
+  const open = async () => {
+    await page.goto('about:blank');
+    await page.goto(site);
+  };
+  const drawn = () => page.waitForFunction(() => window.__map?.loaded() && window.__map.queryRenderedFeatures().some((f) => f.source === 'vector'));
+
+  // Megabytes that only pages and search need, and that a slow link would share with the map.
+  const later = new Set();
+  page.on('request', (request) => {
+    const name = /\/datasets\/(places|doc-guide)\.json$/.exec(request.url())?.[1];
+    if (name) later.add(name);
+  });
+  let go;
+  const held = new Promise((resolve) => { go = resolve; });
+  await page.route(worker, async (route) => { await held; await route.fallback(); });
+  await open();
+  await page.waitForFunction(() => window.__map);
+  await page.waitForTimeout(1500);
+  assert.deepEqual([...later], [], 'asked for before the map was drawn');
+  go();
+  await drawn();
+  for (let i = 0; later.size < 2 && i < 50; i++) await page.waitForTimeout(100);
+  assert.equal(later.size, 2);
+  await page.unroute(worker);
+  console.log('PASS first visit: place names and the guide follow the map');
+
+  // The network goes once the app's code is in: nothing that failed then is used again.
+  for (const url of [worker, release]) await page.route(url, (route) => route.abort());
+  await open();
+  const retry = page.getByRole('button', { name: 'Retry', exact: true });
+  await retry.waitFor();
+  for (const url of [worker, release]) await page.unroute(url);
+  await retry.click();
+  await drawn();
+  for (const e of errors.splice(0)) assert.match(e, /^Failed to load resource: net::ERR_FAILED|Worker failed to load/);
+  console.log('PASS first visit: the map is drawn after a retry');
+}
