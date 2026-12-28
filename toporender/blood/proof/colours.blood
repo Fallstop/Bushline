@@ -34,6 +34,12 @@ priv fn colours_halved_rows(mut c: ColourCache, mixer: Mixer, canvas: Canvas, ro
     for y in 0..rows / 2 {
         for x in 0..w / 2 {
             let at = 2 * y * w + 2 * x
+            // Most fours are of a kind.
+            let plates = canvas.cells[at]
+            if canvas.cells[at + 1] == plates && canvas.cells[at + w] == plates && canvas.cells[at + w + 1] == plates {
+                push_rgb(mut out, colours_at(mut c, mixer, plates))
+                continue
+            }
             // Red and blue of the four in one sum, green in another: each has ten bits to itself.
             let red_blue: u32 = 0x0002_0002
             let green: u32 = 0x0000_0200

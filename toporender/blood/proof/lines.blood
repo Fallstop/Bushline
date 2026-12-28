@@ -5,20 +5,20 @@ namespace proof
 priv fn drawer_line(mut d: Drawer, mut plan: Plan, points: [topo.Ground], closed: bool, f: Frame, reach: f64, offset: f64, ink: Ink) {
     let count = points.len()
     if count < 2 { return }
-    let ways = if closed { count } else { count - 1 }
     let dashed = !d.dashes.is_empty()
-    let hidden = first_hidden(points, ways, f, reach)
-    let whole = closed && hidden == ways
     // A ring is begun beyond a stretch that is out of sight, so that every corner in sight is joined. Dashes are
     // counted from where the ring begins, so those are joined there at the end.
-    let first = if closed && !dashed && !whole { hidden } else { 0 }
+    let first = if closed && !dashed { first_hidden(points, f, reach) } else { 0 }
+    let whole = first == count
     d.run.clear()
     outline_clear(mut d.outline)
     let distance: f64 = 0.0
     let began: f64 = 0.0
-    let from = frame_place(f, points[first])
-    for i in first..first + ways {
-        let to = frame_place(f, points[(i + 1) % count])
+    let at = first % count
+    let from = frame_place(f, points[at])
+    for _ in 0..if closed { count } else { count - 1 } {
+        at = if at + 1 == count { 0 } else { at + 1 }
+        let to = frame_place(f, points[at])
         if in_sight(from, to, f, reach) {
             if d.run.is_empty() {
                 d.run.push(from)
@@ -38,19 +38,20 @@ priv fn drawer_line(mut d: Drawer, mut plan: Plan, points: [topo.Ground], closed
     }
 }
 
-/// The first of a line's straight ways that cannot be seen, or how many there are.
-priv fn first_hidden(points: [topo.Ground], ways: u64, f: Frame, reach: f64) -> u64 {
+/// The first of a ring's straight ways that cannot be seen, or how many there are.
+priv fn first_hidden(points: [topo.Ground], f: Frame, reach: f64) -> u64 {
     let from = frame_place(f, points[0])
-    for i in 0..ways {
-        let to = frame_place(f, points[(i + 1) % points.len()])
+    for i in 0..points.len() {
+        let to = frame_place(f, points[if i + 1 == points.len() { 0 } else { i + 1 }])
         if !in_sight(from, to, f, reach) { return i }
         from = to
     }
-    ways
+    points.len()
 }
 
 @inline priv fn in_sight(a: carto.Spot, b: carto.Spot, f: Frame, reach: f64) -> bool {
-    a.x.max(b.x) >= -reach && a.x.min(b.x) <= f.width + reach && a.y.max(b.y) >= -reach && a.y.min(b.y) <= f.height + reach
+    let (right, bottom) = (f.width + reach, f.height + reach)
+    (a.x >= -reach || b.x >= -reach) && (a.x <= right || b.x <= right) && (a.y >= -reach || b.y >= -reach) && (a.y <= bottom || b.y <= bottom)
 }
 
 /// Draw the run at hand, of a ring where `closed` and all of it where `whole`. The dashes of a ring are only cut, as its

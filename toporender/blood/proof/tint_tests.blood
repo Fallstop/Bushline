@@ -41,3 +41,19 @@ test "a tint blends between the middles of its samples" (seed: u64) {
         }
     }
 }
+
+test "a tint may knock out what lies there, or take its own ink away" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let samples = carto.Samples { corner: topo.Ground { x: 0.0, y: 10.0 }, pixel: 10.0, width: 1, height: 1, data: [155] }
+    let t = carto.Tint { samples: move samples, plate: 1 }
+    let f = Frame { origin: topo.Ground { x: 0.0, y: 10.0 }, scale: 1.0, width: 12.0, height: 8.0, px_per_mm: 1.0 }
+    let before = any_canvas(mut rng, 12, 8)
+    for blend in [topo.Blend.KnockOut, topo.Blend.Erase] {
+        let c = before.clone()
+        tinter_print(mut tinter_new(), mut c, f, 0, t, blend)
+        for i in 0..96 {
+            let wanted = if i % 12 >= 10 { before.cells[i] } else if blend is .KnockOut { 100 << 8 } else { before.cells[i] & ~plate_mask(1) }
+            assert c.cells[i] == wanted
+        }
+    }
+}

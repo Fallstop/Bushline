@@ -33,9 +33,9 @@ test "a ring that leaves the picture comes back as one run through its first poi
 test "a ring with one way out of sight is not closed" {
     // A square round the picture's middle, and one with a corner far off, of which the two ways there are partly seen.
     let near = [topo.Ground { x: 10.0, y: 10.0 }, topo.Ground { x: 50.0, y: 10.0 }, topo.Ground { x: 50.0, y: 50.0 }, topo.Ground { x: 10.0, y: 50.0 }]
-    assert first_hidden(near, 4, small_frame(), 11.0) == 4
+    assert first_hidden(near, small_frame(), 11.0) == 4
     let far = [near[0], near[1], near[2], topo.Ground { x: 50.0, y: 5000.0 }, topo.Ground { x: 10.0, y: 5000.0 }]
-    assert first_hidden(far, 5, small_frame(), 11.0) == 3
+    assert first_hidden(far, small_frame(), 11.0) == 3
     let got = drawn_run(far, true, [], 11.0)
     assert runs_of(got) == 1
     assert covered(got, 60, 60, 60) == covered(drawn_run(far, true, [], 1e6), 60, 60, 60)
