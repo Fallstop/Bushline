@@ -35,9 +35,24 @@ test "a track has its name, category, closure and shape" {
     }
 }
 
+test "a record that lacks its properties or its shape is still one" {
+    let line = "{\"type\":\"LineString\",\"coordinates\":[[175.5,-39.25],[175.625,-39.25]]}"
+    let features = [
+        "{}", "{\"geometry\":$line}", "{\"properties\":null,\"geometry\":$line}", "{\"properties\":{\"name\":\"Hut Track\"}}"
+        // Several shapes in one, which have no coordinates of their own.
+        "{\"properties\":{},\"geometry\":{\"type\":\"GeometryCollection\",\"geometries\":[$line]}}"
+    ]
+    provide { linz.Libm } {
+        let tracks = read_records(features.to_vec())?
+        assert [t.name.clone() for t in tracks] == ["", "", "", "Hut Track", ""]
+        assert [t.parts.len() for t in tracks] == [0u64, 1, 1, 0, 0]
+        assert tracks.all { t => t.category == 2 && !t.closed }
+    }
+}
+
 test "what is not a file of tracks is refused" {
     provide { linz.Libm } {
-        for json in ["", "[]", "{\"features\":[{}]}", "{\"features\":[", "{\"features\":[{\"properties\":{\"name\":1}}]}"] {
+        for json in ["", "[]", "{}", "{\"features\":[", "{\"features\":[{\"properties\":{\"name\":1}}]}"] {
             assert (try read_tracks(std.bytes.of_str(json))) is .Err(_)
         }
         for coordinates in ["[[175.5]]", "[[\"175.5\",\"-39\"],[1,2]]", "[[1e400,-39],[1,2]]", "175.5", "null"] {

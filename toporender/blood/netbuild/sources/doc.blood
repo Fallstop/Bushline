@@ -12,31 +12,36 @@ pub fn read_tracks(json: [u8]) -> Vec<Track> needs { linz.Libm } fails { carto.S
     }
 }
 
+/// A feature may lack its properties, its shape or both, and its shape may be of a kind that is no way to walk.
 priv fn track_of(feature: std.json.Cursor) -> Track needs { linz.Libm } fails { std.json.Bad } {
-    let about = feature.field("properties")?
-    let says = about.opt_field("characteristics")?
-    let category: u8 = match characteristic(says, "WEB_CATEGORY_TRACK")? ?? "Tramping track" {
-        "Route" => 3
-        "Tramping track" => 2
-        _ => 1
+    let track = Track { name: "", category: 2, closed: false, parts: [] }
+    if feature.opt_field("properties")? is .Some(about) {
+        track.name = trimmed(about.opt_str("name")? ?? "").to_owned()
+        if about.opt_field("characteristics")? is .Some(says) {
+            track.category = match characteristic(says, "WEB_CATEGORY_TRACK")? ?? "Tramping track" {
+                "Route" => 3
+                "Tramping track" => 2
+                _ => 1
+            }
+            track.closed = characteristic(says, "USER_STATUS")? == .Some("CLSD")
+        }
     }
-    let closed = characteristic(says, "USER_STATUS")? == .Some("CLSD")
-    let parts: Vec<Vec<net.Ground>> = []
     if feature.opt_field("geometry")? is .Some(shape) {
-        let lines = shape.field("coordinates")?
         match shape.field("type")?.as_str()? {
-            "LineString" => add_part(move lines, mut parts)?
-            "MultiLineString" => while lines.next_elem()? is .Some(line) { add_part(move line, mut parts)? }
+            "LineString" => add_part(shape.field("coordinates")?, mut track.parts)?
+            "MultiLineString" => {
+                let lines = shape.field("coordinates")?
+                while lines.next_elem()? is .Some(line) { add_part(move line, mut track.parts)? }
+            }
             _ => {}
         }
     }
-    Track { name: trimmed(about.opt_str("name")? ?? "").to_owned(), category, closed, parts }
+    track
 }
 
 /// DOC keeps a list for each characteristic, whose first entry is what it says; often that is null.
-priv fn characteristic(says: Option<std.json.Cursor>, key: str) -> Option<str> fails { std.json.Bad } {
-    let .Some(all) = says else { return .None }
-    let .Some(list) = all.opt_field(key)? else { return .None }
+priv fn characteristic(says: std.json.Cursor, key: str) -> Option<str> fails { std.json.Bad } {
+    let .Some(list) = says.opt_field(key)? else { return .None }
     let .Some(first) = list.next_elem()? else { return .None }
     if first.kind()? == .Null { .None } else { .Some(first.as_str()?) }
 }
@@ -47,7 +52,7 @@ priv fn add_part(move line: std.json.Cursor, mut parts: Vec<Vec<net.Ground>>) ne
     while line.next_elem()? is .Some(at) {
         let g = linz.to_nztm(topo.LngLat { lng: coordinate(at, 0)?, lat: coordinate(at, 1)? })
         let p = net.Ground { x: g.x, y: g.y }
-        if part.is_empty() || part[part.len() - 1] != p { part.push(p) }
+        add_place(mut part, p)
     }
     if part.len() >= 2 { parts.push(part) }
 }

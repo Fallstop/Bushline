@@ -27,10 +27,8 @@ priv fn title_of(name: str) -> str {
 }
 
 priv fn add_title(word: str, mut out: str) {
-    let letters: u64 = 0
-    for _ in word.chars() { letters += 1 }
     let at: u64 = 0
-    if letters > 3 && std.text.ascii_upper(word.byte(0)) == 'M' && std.text.ascii_upper(word.byte(1)) == 'C' {
+    if std.text.char_count(word) > 3 && std.text.ascii_upper(word.byte(0)) == 'M' && std.text.ascii_upper(word.byte(1)) == 'C' {
         out.push("Mc")
         at = 2
     }

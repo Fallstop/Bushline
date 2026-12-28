@@ -39,7 +39,8 @@ priv fn link_dead_ends(mut p: Pieces) -> u64 {
                 let .Some(there) = cells.get_view(GapCell { x, y }) else { continue }
                 for other in there {
                     let d = distance(p.at[n.to_u64()], p.at[other.to_u64()])
-                    if other == n || d > GAP || d == 0.0 { continue }
+                    // `n` itself is no distance away.
+                    if d == 0.0 || d > GAP { continue }
                     if d < least || (d == least && best is .Some(b) && other < b) {
                         least = d
                         best = .Some(other)
