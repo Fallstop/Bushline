@@ -281,8 +281,6 @@ priv fn lines_add(mut l: Lines, mut r: Sorter, town: Town, kind: Kind, place: Pl
     town_split(town, parts_of(r.cut, i), part.start, mut r.meets, mut r.split)
     for k in 0..r.split.all.len() {
         let piece = r.split.all[k]
-        // Nor does a town have contours, where it matters to them.
-        if piece.town && (kind == .Contour || kind == .Index) { continue }
         let line = Line { kind, town: piece.town, bridge, place, ..LINE_NONE }
         lines_thin(mut l, mut r.thinner, line, parts_of(r.split, k), piece.start)
     }

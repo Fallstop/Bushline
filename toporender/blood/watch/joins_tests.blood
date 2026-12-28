@@ -33,6 +33,24 @@ test "nothing joins roads of two kinds, on one side of a bridge, or across it" {
     assert joins_over(JOINS_BRIDGE, [(.Sealed, west.clone()), (.Sealed, move north)]).made.is_empty()
     let (above, below) = (joins_road((50.0, 200.0), (50.0, 5.0)), joins_road((50.0, -200.0), (50.0, -5.0)))
     assert joins_over(JOINS_BRIDGE, [(.Foot, move above), (.Foot, move below)]).made.is_empty()
+    // Under one so short that both of its ends are near.
+    let (above, below) = (joins_road((10.0, 200.0), (10.0, 30.0)), joins_road((10.0, -200.0), (10.0, -30.0)))
+    let short = [Spot { x: 0.0, y: 0.0 }, Spot { x: 20.0, y: 0.0 }]
+    assert joins_over(short, [(.Foot, move above), (.Foot, move below)]).made.is_empty()
+}
+
+test "a road takes the bridge only if it comes along it, and to the road most in line" {
+    let (west, east) = (joins_road((-200.0, 0.0), (0.0, 0.0)), joins_road((300.0, 0.0), (100.0, 0.0)))
+    let turned = joins_road((-5.0, -200.0), (-5.0, 0.0))
+    assert joins_over(JOINS_BRIDGE, [(.Sealed, move turned), (.Sealed, east.clone())]).made.is_empty()
+    let made = joins_over(JOINS_BRIDGE, [(.Sealed, move west), (.Sealed, joins_road((200.0, 120.0), (100.0, 20.0))), (.Sealed, move east)])
+    assert made.made.len() == 1 && made.spots == [Spot { x: 0.0, y: 0.0 }, Spot { x: 100.0, y: 0.0 }]
+}
+
+test "a road that goes some way onto a bridge does not turn back to where the bridge starts" {
+    let bridge = [Spot { x: 0.0, y: 0.0 }, Spot { x: 10.0, y: 0.0 }, Spot { x: 100.0, y: 0.0 }]
+    let (west, east) = (joins_road((-200.0, 0.0), (30.0, 0.0)), joins_road((300.0, 0.0), (100.0, 0.0)))
+    assert joins_over(bridge, [(.Foot, move west), (.Foot, move east)]).spots.len() == 2
 }
 
 test "a road that goes on by itself does not take a bridge" {

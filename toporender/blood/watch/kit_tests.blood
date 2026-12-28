@@ -211,6 +211,26 @@ test "a bridge between two pack tiles is drawn from both, on either's side" {
     assert kit.needs(x, y).is_empty() && kit.tile(x, y)
     let row = ((NORTH - KIT_Y.to_i64() + 900) / 4 - y.to_i64() * 128).to_u64()
     for column in 0u64..128 { assert kit.pixels()[row * 128 + column] == ROAD }
+    // Each bridge is joined once, however often it is drawn.
+    let laid = kit.blocks[0].joins.all.len() + kit.blocks[1].joins.all.len()
+    assert kit.tile(x, y) && kit.blocks[0].joins.all.len() + kit.blocks[1].joins.all.len() == laid
+}
+
+test "a bridge near the edge of a pack tile waits for the road that starts on the next" {
+    let y = KIT_Y - 900.0
+    let (left, right) = (made_scene(KIT_PLACES[0]), made_scene(KIT_PLACES[1]))
+    made_line(mut left, 512, made_colour(ORANGE, 255), 0.4, [(KIT_X - 1500.0, y), (KIT_X - 520.0, y)])
+    made_line(mut left, 520, made_colour(BLACK, 255), 0.3, [(KIT_X - 520.0, y), (KIT_X - 20.0, y)])
+    made_line(mut right, 512, made_colour(ORANGE, 255), 0.4, [(KIT_X + 5.0, y), (KIT_X + 900.0, y)])
+    let kit = made_kit(KIT_PLACES)
+    // It ends 320 m west of the next pack tile.
+    let (tx, ty) = (((KIT_X - 520.0).to_i64() / 512).to_u32(), ((NORTH - KIT_Y.to_i64() + 900) / 512).to_u32())
+    made_take(mut kit, KIT_PLACES[0], move left)
+    assert kit.needs(tx, ty) == [KIT_PLACES[1]]
+    made_take(mut kit, KIT_PLACES[1], move right)
+    assert kit.needs(tx, ty).is_empty() && kit.tile(tx, ty)
+    let row = ((NORTH - KIT_Y.to_i64() + 900) / 4 - ty.to_i64() * 128).to_u64()
+    assert kit.pixels()[row * 128 + 127] == ROAD
 }
 
 test "a kit keeps a dozen blocks, and forgetting changes nothing" {
@@ -232,10 +252,21 @@ test "a kit keeps a dozen blocks, and forgetting changes nothing" {
     assert kit.tile(x, y) && kit.code() == first
 }
 
+test "a kit takes all that a large window needs" {
+    let places: Vec<Place> = []
+    for y in 700i32..704 { for x in 200i32..204 { places.push(Place { x, y }) } }
+    let kit = made_kit(places)
+    assert kit.begin(2)
+    let (gx, gy) = (1_606_000i64 / 16, -5_626_000i64 / 16)
+    assert kit.needs_for(gx, gy, 1280, 1280).len() == 16
+    for p in places { made_take(mut kit, p, made_scene(p)) }
+    assert kit.needs_for(gx, gy, 1280, 1280).is_empty() && kit.draw(gx, gy, 1280, 1280)
+}
+
 test "numbers that no message could have are refused" {
     let kit = made_kit([KIT_PLACES[0]])
     assert !kit.begin(3) && !kit.begin(std.u64.MAX)
-    assert !kit.tile(65536, 0) && !kit.tile(0, std.u32.MAX) && kit.needs(std.u32.MAX, 5).is_empty()
+    assert !kit.tile(65536, 0) && !kit.tile(0, 65536) && !kit.tile(0, std.u32.MAX) && kit.needs(std.u32.MAX, 5).is_empty()
     assert !kit.draw(0, 0, 0, 128) && !kit.draw(0, 0, 4096, 4096) && !kit.draw(std.i64.MIN + 1, 0, 128, 128)
     assert kit.needs_for(0, std.i64.MAX, 128, 128).is_empty()
     // Not in the pack, so its bytes are not looked at.
