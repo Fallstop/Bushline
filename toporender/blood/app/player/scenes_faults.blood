@@ -39,7 +39,8 @@ priv fn one_bad_ink(mut s: Stage, p: Placed) needs { Around } fails { PlayerErro
     s.check("and the layer goes on without a gap", s.detail() == NORMAL && p.layer.stats()?.failed == 0)
 }
 
-/// Compiled pipelines are kept from one launch to the next, in a folder that may not be there, unless the file is damaged.
+/// Compiled pipelines are kept from one launch to the next, in a folder that may not be there, unless the file is damaged. That
+/// is done when the map first rests, since an app may end without a word, and when the layer goes, since it may not rest.
 priv fn scene_pipelines(mut s: Stage, still: [u8]) needs { Around } fails { PlayerError, std.sys.IoError } {
     let dir = std.path.join(s.out, "cache")
     std.sys.Fs.remove_tree(dir)?
@@ -48,14 +49,29 @@ priv fn scene_pipelines(mut s: Stage, still: [u8]) needs { Around } fails { Play
         let p = s.place(dir)?
         let opened = ms_since(began)
         s.check("launch $launch opens in ${fixed(opened, 1)} ms", s.shows(p.host, still)?)
+        let kept = pipelines_kept(dir)?
+        let bytes = if kept.len() == 1 { kept[0].1 } else { 0 }
+        s.check("at rest its pipelines are in one file of $bytes bytes", bytes > 8)
         p.remove()
-        sleep_ms(300)
-        let files = std.sys.Fs.list(dir)?
-        let sizes: Vec<u64> = []
-        for f in files { sizes.push(std.sys.Fs.stat(std.path.join(dir, f.name))?.len) }
-        s.check("pipelines are in one file ($sizes bytes)", sizes.len() == 1 && sizes[0] > 8)
-        if launch == 1 { std.sys.Fs.write_atomic(std.path.join(dir, files[0].name), Vec.filled(sizes[0] / 2, 7u8))? }
+        if launch == 1 && bytes > 0 { std.sys.Fs.write_atomic(kept[0].0, Vec.filled(bytes / 2, 7u8))? }
     }
+    std.sys.Fs.remove_tree(dir)?
+    let p = s.place(dir)?
+    s.frame([p.host], NEAR)?
+    p.remove()
+    s.check("a visit of one frame leaves them as well", pipelines_kept(dir)?.len() == 1)
+}
+
+/// The files in `dir` and their bytes, after the time that a writer may take.
+priv fn pipelines_kept(dir: str) -> Vec<(str, u64)> needs { Around } fails { std.sys.IoError } {
+    sleep_ms(300)
+    let kept: Vec<(str, u64)> = []
+    if !std.sys.Fs.exists(dir)? { return kept }
+    for f in std.sys.Fs.list(dir)? {
+        let file = std.path.join(dir, f.name)
+        kept.push((file, std.sys.Fs.stat(file)?.len))
+    }
+    kept
 }
 
 /// No memory on the device for a while.
