@@ -112,7 +112,7 @@ const fixture = createServer(async (req,res) => {
 });
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN,
-  args: process.env.BUSHLINE_VULKAN ? ['--use-angle=vulkan','--enable-gpu','--ignore-gpu-blocklist','--enable-unsafe-webgpu']
+  args: process.env.BUSHLINE_VULKAN ? ['--use-angle=vulkan','--enable-gpu','--ignore-gpu-blocklist']
     : ['--enable-unsafe-swiftshader','--use-angle=swiftshader','--ignore-gpu-blocklist'] });
 const context = await browser.newContext({ viewport: mobile ? {width:390,height:844} : { width: 1180, height: 790 },
   hasTouch:mobile, isMobile:mobile, reducedMotion: 'reduce' });

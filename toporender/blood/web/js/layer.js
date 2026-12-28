@@ -21,8 +21,7 @@ Object.assign(imports.env, {
   page_now: () => performance.now(),
   page_send(side, worker, level, x, y, offset, len) {
     if (on.ordered) return;
-    const crew = on.crews[side];
-    crew.workers[worker].postMessage({ key: [level, x, y], url: crew.url, offset, len: len >>> 0, slot: side });
+    on.workers[worker].postMessage({ key: [level, x, y], url: on.urls[side], offset, len: len >>> 0, slot: side });
   },
   page_parcel_len: (parcel) => on.stage.parcels.get(parcel).length,
   page_parcel_front(parcel) {
@@ -37,28 +36,12 @@ Object.assign(imports.env, {
 
 export class TopoLayer {
   /**
-   * A layer that draws into the WebGL2 context of `canvas`, the map's. `head` is the start of a pack, at least its
-   * header, `url` where the pack is, and `workers` run the tile worker and have been given the module and `head`.
-   * `onTile` is called whenever another frame would show more.
+   * A layer that has no canvas yet. `expect` gets its first tiles on their way, and `attach` completes it. `head` is the
+   * start of a pack, at least its header, `url` where the pack is, and `workers` run the tile worker and are given the
+   * module, `head` and any overview's header.
    */
-  static async create(canvas, head, url, workers, onTile, webgpu = false) {
-    if (webgpu) throw Error('This build of the Topo renderer has no WebGPU path');
-    const layer = TopoLayer.ahead(head, url, workers);
-    try {
-      layer.attach(canvas, onTile);
-      return layer;
-    } catch (err) {
-      layer.free();
-      throw err;
-    }
-  }
-
-  /** A layer before there is a canvas. `expect` gets its first tiles on their way, and `attach` completes it. */
-  static ahead(head, url, workers) { return new TopoLayer(ask('web_layer_new', head, workers.length), url, workers); }
-
-  /** Use `create` or `ahead`. */
-  constructor(handle, url, workers) {
-    this.handle = handle;
+  constructor(head, url, workers) {
+    this.handle = ask('web_layer_new', head, workers.length);
     /** A trap ends the module's instance, and with it every layer in it. */
     this.home = instance();
     this.stage = new Stage();
@@ -69,14 +52,19 @@ export class TopoLayer {
     this.preparing = false;
     this.awaited = false;
     this.ordered = false;
-    this.crews = [];
+    /** Where the packs are, by slot: the main one, then the overview. */
+    this.urls = [url];
+    this.workers = workers;
+    workers.forEach((w, i) => { w.onmessage = ({ data }) => this.#receive(i, data); });
     this.wantsAnother = false;
     this.failure = undefined;
     this.wishes = { overview: false, localLevels: false, loadAhead: true, maxUpp: 0, singleSampleUpp: 0 };
-    this.#hire(url, workers);
   }
 
-  /** Draw into `canvas`, and begin what that takes. The page may do so as soon as it has one, and give `onTile` later. */
+  /**
+   * Draw into the WebGL2 context of `canvas`, the map's, and begin what that takes. `onTile` is called whenever another
+   * frame would show more. The page may do this as soon as it has a canvas, and give `onTile` later.
+   */
   attach(canvas, onTile) {
     if (onTile) this.onTile = onTile;
     if (this.stage.gl || !this.home) return;
@@ -87,7 +75,7 @@ export class TopoLayer {
   }
 
   /**
-   * Order the tiles of a view, given as to `render`, before it can be drawn. With `ordered`, another layer has sent
+   * Order the tiles of a view, given as to `draw`, before it can be drawn. With `ordered`, another layer has sent
    * those orders to the same workers, and this one only counts on the answers.
    */
   expect(width, height, camera, ordered = false) {
@@ -99,16 +87,12 @@ export class TopoLayer {
     this.#prepare();
   }
 
-  /**
-   * A second pack, drawn when `set_overview` asks. `workers` are its own, or the main pack's, which then serve both:
-   * each has been given this header in slot 1.
-   */
-  add_overview(head, url, workers) {
-    if (this.crews.length > 1) throw Error('The Topo layer already has an overview');
+  /** A second pack, drawn when `set_overview` asks. The workers have been given its header in slot 1. */
+  add_overview(head, url) {
+    if (this.urls.length > 1) throw Error('The Topo layer already has an overview');
     if (!this.#here()) return;
-    const shared = workers === this.crews[0].workers;
-    ask('web_layer_add_overview', this.handle, head, shared ? 0 : workers.length);
-    this.#hire(url, workers);
+    ask('web_layer_add_overview', this.handle, head);
+    this.urls.push(url);
   }
 
   set_overview(on) { this.#wish({ overview: !!on }); }
@@ -123,18 +107,11 @@ export class TopoLayer {
 
   drew_overview() { return this.#here() && !!call('web_layer_drew_overview', this.handle); }
 
-  /** `draw`, then `show`. */
-  render(width, height, camera, scale) {
-    const bits = this.draw(width, height, camera, scale);
-    if (bits & 1) this.show();
-    return this.failure === undefined ? bits : FAILED;
-  }
-
   /**
    * Draw a frame, to be shown by `show`. It binds framebuffers of its own, so it is best done before the map's.
    * `camera` maps Web Mercator world units to pixels: x = c0 mx + c1 my + c2, y = c3 mx + c4 my + c5. `scale` is the
-   * plates' resolution, less than 1 while the map moves. The result is bits: 1 drew, 2 tiles still loading, 4 too wide
-   * to draw, 8 for `show` to put in place, 16 failed (see `error`).
+   * plates' resolution, less than 1 while the map moves. The result is bits: 1 drew, which leaves `show` to be called,
+   * 2 tiles still loading, 4 too wide to draw, 16 failed (see `error`).
    */
   draw(width, height, camera, scale) {
     if (this.expected && this.preparing) {
@@ -190,7 +167,7 @@ export class TopoLayer {
   free() {
     if (this.#here()) call('web_layer_drop', this.handle);
     this.home = undefined;
-    for (const { workers } of this.crews) for (const w of workers) w.onmessage = null;
+    for (const w of this.workers) w.onmessage = null;
     this.stage.close();
   }
 
@@ -264,22 +241,15 @@ export class TopoLayer {
     if (this.#here()) call('web_layer_configure', this.handle, w.overview, w.localLevels, w.loadAhead, w.maxUpp, w.singleSampleUpp);
   }
 
-  #hire(url, workers) {
-    const side = this.crews.length;
-    this.crews.push({ url, workers });
-    // Workers of both packs say whose tile it is.
-    workers.forEach((w, i) => { w.onmessage = ({ data }) => this.#receive(data.slot ?? side, i, data); });
-  }
-
-  #receive(side, worker, { key, data, error, net }) {
+  #receive(worker, { key, data, error, net, slot }) {
     // Whoever orders ahead for a view may do so for a second pack that this layer has given up on, or not got yet.
-    if (!this.crews[side] || !this.#here()) return;
+    if (!this.urls[slot] || !this.#here()) return;
     try {
-      if (typeof net?.bytes === 'number') call('web_layer_downloaded', this.handle, side, net.bytes, !!net.cached);
+      if (typeof net?.bytes === 'number') call('web_layer_downloaded', this.handle, slot, net.bytes, !!net.cached);
       let ticket = 0;
-      if (data instanceof Uint8Array) this.stage.hold(ticket = ++tickets, data, this.crews[side].workers[worker]);
+      if (data instanceof Uint8Array) this.stage.hold(ticket = ++tickets, data, this.workers[worker]);
       else console.warn(`tile ${key.join('/')}: ${error}`);
-      call('web_layer_receive', this.handle, side, worker, ...key, ticket);
+      call('web_layer_receive', this.handle, slot, worker, ...key, ticket);
       if (this.expected) {
         call('web_layer_expect', this.handle, ...this.expected);
         this.#prepare();

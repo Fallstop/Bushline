@@ -4,7 +4,7 @@ namespace web
 pub shareable extern service Page {
     /// Milliseconds from some fixed point.
     fn now() -> f64 = "page_now";
-    /// Send a worker of pack `side` for a tile. The tile comes back through `web_layer_receive`.
+    /// Send a worker for a tile of pack `side`. The tile comes back through `web_layer_receive`.
     fn send(side: u32, worker: u32, level: u32, x: i32, y: i32, offset: f64, len: u32) = "page_send";
     /// Bytes of a parcel in all, and before its arrays.
     fn parcel_len(parcel: u32) -> u32 = "page_parcel_len";

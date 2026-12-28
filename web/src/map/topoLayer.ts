@@ -8,9 +8,8 @@ import type { CustomLayerInterface, Map as MlMap } from 'maplibre-gl';
 import init, { TopoLayer, valid_index } from '../topo/pkg/topo_web.js';
 import { discardIndex } from './packIndex';
 import { keepOnlyPacks } from './packCache';
-import { blitter } from './topoBlit';
 import { cameraAffine } from './topoCamera';
-import { bootTopo, MAIN_ABOVE, OVERVIEW_BELOW, OVERVIEW_MAX_UPP, stopTopoWorkers, takeAhead, tileWorker, watchWorker, type TopoAhead, type TopoPointer } from './topoBoot';
+import { bootTopo, MAIN_ABOVE, OVERVIEW_BELOW, OVERVIEW_MAX_UPP, stopTopoWorkers, takeAhead, watchWorker, type TopoAhead, type TopoPointer } from './topoBoot';
 import { topoFaults } from './topoFaults';
 import { statusReporter, type TopoStatus } from './topoStatus';
 
@@ -23,7 +22,7 @@ export interface TopoInfo {
   extent: [number, number, number, number];
 }
 
-const RENDER_DREW = 1, RENDER_TOO_WIDE = 4, RENDER_SHARED = 8;
+const RENDER_DREW = 1, RENDER_TOO_WIDE = 4;
 /**
  * Ink plate resolution while the map moves, as the native viewer does: about
  * half the multisampled pixels to fill, which on a 3x phone screen is most
@@ -44,7 +43,6 @@ const SINGLE_SAMPLE_DPR = 2.5, SINGLE_SAMPLE_UPP = 4;
 interface FrameStat {
   t: number;
   render: number;
-  copy: number;
   flags: number;
   uploads: number;
   uploadMs: number;
@@ -55,10 +53,7 @@ interface FrameStat {
   drawMs: number;
   finishMs: number;
 }
-/** Whether the main pack's workers can serve the overview pack too, as a module that makes layers ahead has them do. */
-const SHARED_WORKERS = !!TopoLayer.ahead;
-/** Else the overview pack has workers of its own: its tiles are few and large. */
-const OVERVIEW_WORKERS = 2;
+
 /** The overview pack loads this long after the layer starts, whatever the main pack's first view is doing. */
 const OVERVIEW_WAIT_MS = 6000;
 
@@ -81,64 +76,39 @@ export async function createTopoLayer(
   const tiles = { shown: 0, loading: 0, failed: 0, unavailable: 0, reduced: false };
   report({ state: 'starting', tiles });
   performance.mark('topo-start');
-  // toporender draws inside MapLibre's WebGL2 context; only the opt-in WebGPU
-  // path draws onto a canvas of its own, which `render` then copies in.
-  let webgpu = new URLSearchParams(location.search).get('gpu') === 'webgpu';
-  let fallback: string | undefined;
-  let topo: TopoLayer, canvas: HTMLCanvasElement, pointer: TopoPointer;
-  let compiled: WebAssembly.Module;
-  let early: TopoAhead | undefined;
+  let topo: TopoLayer, pointer: TopoPointer, early: TopoAhead | undefined;
   // Usually started already, by the page (controller.ts), while the map was still being made.
   const boot = bootTopo(map.getZoom() < OVERVIEW_BELOW);
   const { workers } = boot.crew;
   try {
     const [module, main] = await Promise.all([boot.module, boot.main]);
     signal.throwIfAborted();
-    const head = main.head;
     pointer = main.pointer;
-    compiled = module;
     performance.mark('topo-compiled');
     await init({ module_or_path: module });
     signal.throwIfAborted();
-    const create = (c: HTMLCanvasElement, gpu: boolean) =>
-      TopoLayer.create(c, head, pointer.url, workers, () => map.triggerRepaint(), gpu);
-    canvas = webgpu ? document.createElement('canvas') : map.getCanvas();
     early = await takeAhead(boot);
-    if (webgpu) {
-      early?.layer.free();
-      early = undefined;
-    }
-    signal.throwIfAborted();
+    let made = early?.layer;
     try {
-      early?.layer.attach!(canvas, () => map.triggerRepaint());
-      topo = early?.layer ?? await create(canvas, webgpu);
+      signal.throwIfAborted();
+      made ??= new TopoLayer(main.head, pointer.url, workers);
+      made.attach(map.getCanvas(), () => map.triggerRepaint());
     } catch (e) {
-      if (!valid_index(head)) {
-        await discardIndex(pointer,head);
-        throw e;
-      }
-      if (!webgpu) throw e;
-      fallback = `WebGPU unavailable (${(e as Error)?.message ?? e}); drawing with WebGL2`;
-      console.warn(`vector Topo: ${fallback}`);
-      webgpu = false;
-      canvas = map.getCanvas();
-      topo = await create(canvas, false);
+      made?.free();
+      if (!valid_index(main.head)) await discardIndex(pointer,main.head);
+      throw e;
     }
+    topo = made;
   } catch (e) {
     signal.throwIfAborted();
     stopTopoWorkers();
     report({ state: 'failed', reason: String((e as Error)?.message ?? e), tiles });
     throw e;
   }
-  if (signal.aborted) {
-    topo.free();
-    throw signal.reason;
-  }
   // Controllers keep the layer while basemaps change, but discard its GPU
   // resources on graphics context loss or a deliberate full renderer retry.
-  let overviewWorkers: Worker[] = [];
   signal.addEventListener('abort', () => {
-    for (const w of [...workers, ...overviewWorkers]) {
+    for (const w of workers) {
       w.onmessage = null;
       w.terminate();
     }
@@ -152,8 +122,7 @@ export async function createTopoLayer(
     console.warn(`vector Topo: ${failure}`);
     report({ state: 'failed', reason: failure, backend, tiles });
   };
-  const watch = (w: Worker) => watchWorker(w, () => fail('A Topo tile worker stopped'), signal);
-  workers.forEach(watch);
+  for (const w of workers) watchWorker(w, () => fail('A Topo tile worker stopped'), signal);
   topo.set_single_sample_upp(devicePixelRatio >= SINGLE_SAMPLE_DPR ? SINGLE_SAMPLE_UPP : 0);
   let overview: TopoPointer | null = null;
   let overviewOn = false;
@@ -208,15 +177,8 @@ export async function createTopoLayer(
         // With both pointers known, the ranges kept of packs since replaced can go.
         void keepOnlyPacks(o ? [pointer.url, o.pointer.url] : [pointer.url]);
         if (!o) return;
-        const own = SHARED_WORKERS ? [] : Array.from({ length: OVERVIEW_WORKERS }, () => {
-          const w = tileWorker();
-          watch(w);
-          w.postMessage({ type: 'init', module: compiled, head: o.head });
-          return w;
-        });
         try {
-          overviewWorkers = own;
-          if (!early?.overview) topo.add_overview(o.head, o.pointer.url, SHARED_WORKERS ? workers : own);
+          if (!early?.overview) topo.add_overview(o.head, o.pointer.url);
           // The pack says how far out its style is designed for, less the levels still being fixed.
           topo.set_max_upp(Math.min(o.pointer.maxUpp ?? Infinity, OVERVIEW_MAX_UPP));
           overview = o.pointer;
@@ -225,7 +187,6 @@ export async function createTopoLayer(
         } catch (e) {
           if (!valid_index(o.head)) void discardIndex(o.pointer,o.head);
           console.warn('vector Topo250 unavailable:', e);
-          own.forEach((w) => w.terminate());
         }
       }, (e) => console.warn('vector Topo250 unavailable:', e))
       .then(overviewOverdue));
@@ -269,7 +230,7 @@ export async function createTopoLayer(
     // Too wide for the main pack alone, but not for the overview pack on its way.
     const coming = code === 1 && !overview && overviewDue && map.getZoom() < OVERVIEW_BELOW && upp <= OVERVIEW_MAX_UPP;
     if (coming) void loadOverview();
-    return { state: coming ? 'loading' : code === 1 ? 'too-wide' : 'outside', reason: fallback, backend, tiles, upp, widestUpp };
+    return { state: coming ? 'loading' : code === 1 ? 'too-wide' : 'outside', backend, tiles, upp, widestUpp };
   };
   let lastLook = -Infinity, tooWide = false;
   /** Whether a camera test is due now: always once the map stops, a few times a second while it moves. */
@@ -289,7 +250,7 @@ export async function createTopoLayer(
     if (view) report(view);
     // Off the map (the page shows another basemap when this one cannot draw):
     // say it would load once it is back.
-    else report({ state: drawn ? 'loading' : 'starting', reason: fallback, backend, tiles });
+    else report({ state: drawn ? 'loading' : 'starting', backend, tiles });
   };
   retest = onMove;
   map.on('move', onMove);
@@ -307,10 +268,8 @@ export async function createTopoLayer(
   // stops draws at full resolution again.
   const sharpen = () => map.triggerRepaint();
   let painted = 0;
-  /** Whether a frame is drawn in two steps, the first before the map's framebuffer is bound. */
-  const inSteps = !!topo.draw && !webgpu;
   const faults = topoFaults(topo, fail, () => map.triggerRepaint(), signal);
-  /** Draw a frame, whole or up to `show`: `painted` are its flags, and stays 0 once the layer has failed. */
+  /** Draw a frame, all but its last step: `painted` are its flags, and stays 0 once the layer has failed. */
   const paint = (g: WebGL2RenderingContext) => {
     painted = 0;
     if (failure || signal.aborted) return;
@@ -321,8 +280,7 @@ export async function createTopoLayer(
     choosePack();
     let flags;
     try {
-      const camera = cameraAffine(map, scale), plates = map.isMoving() ? MOVING_PLATES : 1;
-      flags = inSteps ? topo.draw!(w, h, camera, plates) : topo.render(w, h, camera, plates);
+      flags = topo.draw(w, h, cameraAffine(map, scale), map.isMoving() ? MOVING_PLATES : 1);
     } catch (e) {
       return fail(`drawing failed: ${(e as Error)?.message ?? e}`);
     }
@@ -330,7 +288,7 @@ export async function createTopoLayer(
     if (!faults.fine(g, !!(flags & RENDER_DREW))) return;
     painted = flags;
     const [uploads, uploadMs, missing, decodes, decodeMs, updateMs, drawMs, finishMs] = topo.stats();
-    if (stats) stats.push({ t: t0, render: t1 - t0, copy: 0, flags: painted, uploads, uploadMs, missing, decodes, decodeMs, updateMs, drawMs, finishMs });
+    if (stats) stats.push({ t: t0, render: t1 - t0, flags: painted, uploads, uploadMs, missing, decodes, decodeMs, updateMs, drawMs, finishMs });
     counts();
     while (frameTimes.length && frameTimes[0] < t0 - 1000) frameTimes.shift();
     frameTimes.push(t0);
@@ -347,22 +305,16 @@ export async function createTopoLayer(
       // Only a view showing no tile can be outside the pack.
       const state = missing > 0 ? 'loading' : tiles.shown > 0 ? 'drawing' : (look()?.state ?? 'drawing');
       const pack = overview && topo.drew_overview() ? 'Topo250' : 'Topo50';
-      report({ state, reason: fallback, backend, tiles, frame: { cpuMs: t1 - t0, uploadMs, fps: frameTimes.length }, net, area, pack }, true);
+      report({ state, backend, tiles, frame: { cpuMs: t1 - t0, uploadMs, fps: frameTimes.length }, net, area, pack }, true);
     }
   };
-  /** The rest of a frame that drew: `topo.show`, from a module that has it, or a copy of the layer's own canvas. */
-  const show = (g: WebGL2RenderingContext, flags: number) => {
+  /** Put the frame drawn into the map's framebuffer. */
+  const show = (g: WebGL2RenderingContext) => {
     const start = performance.now();
-    if (inSteps) topo.show!();
+    topo.show();
     if (stats) stats[stats.length - 1].render += performance.now() - start;
-    if (!faults.fine(g, true)) return;
-    if (!(flags & (RENDER_TOO_WIDE | RENDER_SHARED))) {
-      blit?.copy(canvas);
-      if (stats) stats[stats.length - 1].copy = performance.now() - start;
-    }
-    faults.end(g);
+    if (faults.fine(g, true)) faults.end(g);
   };
-  let blit: ReturnType<typeof blitter> | undefined;
   return {
     id,
     retry() {
@@ -372,22 +324,20 @@ export async function createTopoLayer(
     },
     type: 'custom',
     renderingMode: '2d',
-    onAdd(_map, gl) {
+    onAdd() {
       map.on('moveend', sharpen);
-      if (webgpu) blit = blitter(gl as WebGL2RenderingContext);
     },
     onRemove() {
       map.off('moveend', sharpen);
-      blit?.free();
-      blit = undefined;
     },
-    ...(inSteps ? { prerender: (gl: WebGL2RenderingContext | WebGLRenderingContext) => paint(gl as WebGL2RenderingContext) } : {}),
+    // Drawing binds framebuffers of its own, so it comes before the map's is bound.
+    prerender(gl) {
+      paint(gl as WebGL2RenderingContext);
+    },
     render(gl) {
-      const g = gl as WebGL2RenderingContext;
-      if (!inSteps) paint(g);
-      const flags = painted;
+      const drew = painted & RENDER_DREW;
       painted = 0;
-      if (flags & RENDER_DREW) show(g, flags);
+      if (drew) show(gl as WebGL2RenderingContext);
     },
   };
 }
