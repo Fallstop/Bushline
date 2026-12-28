@@ -2,7 +2,7 @@
 # Builds the browser module and its JavaScript into a folder that stands in for wasm-bindgen's output:
 #   sh web/build.sh [FOLDER]      (out/pkg)
 # Needs blood, node, and clang and wasm-ld of LLVM 18 or newer. It takes the newest wasm-ld there is, that of Rust too, as
-# newer ones make a faster module: with 22's a tile takes 2% fewer instructions than with 20's.
+# newer ones make a faster module: with 22's a tile takes 3% fewer instructions than with 20's.
 set -eu
 cd "$(dirname "$0")/.."
 pkg="${1:-out/pkg}"
@@ -32,11 +32,11 @@ echo "clang $(major "$cc") and wasm-ld $(major "$linker")"
 printf '#!/bin/sh\nexec "%s" "$@" --strip-all --allow-undefined-file="%s"\n' "$linker" "$imports" > out/wasm-ld.sh
 chmod +x out/wasm-ld.sh
 
-# How Blood splits its work, and with that the bytes it makes, can depend on what the store was used for before. An empty
-# one gives the same module each time, and takes only seconds.
+# With --lto full a tile takes 3% fewer instructions than with thin, and no small function of a hot loop stays a call
+# because the compiler put it in another unit. An empty store, as what was built from it before can change the bytes.
 rm -rf out/store
-BLOOD_CC="$cc" BLOOD_WASM_LD="$PWD/out/wasm-ld.sh" blood --db out/store build web.module --release --target wasm32-unknown-unknown \
-  --emit cdylib -o "$pkg/topo_web_bg.wasm"
+BLOOD_CC="$cc" BLOOD_WASM_LD="$PWD/out/wasm-ld.sh" blood --db out/store build web.module --release --lto full \
+  --target wasm32-unknown-unknown --emit cdylib -o "$pkg/topo_web_bg.wasm"
 cp -f web/js/*.js "$pkg/"
 
 node -e '
