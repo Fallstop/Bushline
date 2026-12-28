@@ -101,14 +101,24 @@ pub fn Search.run(mut s: Search, g: Graph) -> Outcome {
 /// Puts both points on the network, or says every tile that takes.
 priv fn search_snap(mut s: Search, g: Graph) fails { NeedTiles } {
     let need: Vec<u32> = []
-    s.starts = snaps(g, s.profile, s.from, s.wide) catch { NeedTiles { tiles } => { need.append_copy(tiles); [] } }
-    s.goals = snaps(g, s.profile, s.to, s.wide) catch { NeedTiles { tiles } => { need.append_copy(tiles); [] } }
-    if !need.is_empty() {
-        need.sort()
-        need.dedup()
-        fail NeedTiles { tiles: move need }
-    }
+    s.starts = snaps(g, s.profile, s.from, s.wide) catch { NeedTiles { tiles } => { need_add(mut need, tiles); [] } }
+    s.goals = snaps(g, s.profile, s.to, s.wide) catch { NeedTiles { tiles } => { need_add(mut need, tiles); [] } }
+    if !need.is_empty() { fail NeedTiles { tiles: move need } }
     s.snapped = true
+}
+
+/// Adds tiles to a list that stays in order and has each once.
+priv fn need_add(mut need: Vec<u32>, tiles: [u32]) {
+    for tile in tiles {
+        if need.contains(tile) { continue }
+        let at = need.len()
+        need.push(tile)
+        while at > 0 && need[at - 1] > tile {
+            need[at] = need[at - 1]
+            at -= 1
+        }
+        need[at] = tile
+    }
 }
 
 priv fn search_begin(mut s: Search, g: Graph) {

@@ -112,12 +112,16 @@ priv fn snaps_within(g: Graph, profile: Profile, p: Spot, reach: f64, most: u64)
             }
         }
     }
-    found.sort_by { a, b => a.dist.cmp(b.dist) }
-    // An edge between two tiles is in both; one copy is enough.
     let kept: Vec<Snap> = []
     let keys: Vec<EdgeKey> = []
-    for s in found {
-        if kept.len() == most { break }
+    while kept.len() < most && !found.is_empty() {
+        // The nearest left, and of equals the one found first. So few are wanted that sorting them all is no quicker.
+        let next: u64 = 0
+        for i in 1..found.len() { if found[i].dist < found[next].dist { next = i } }
+        let s = found[next]
+        if s.dist == std.f64.INFINITY { break }
+        found[next].dist = std.f64.INFINITY
+        // An edge between two tiles is in both; one copy is enough.
         let key = snap_key(g, s, mut line).key
         if keys.contains(key) { continue }
         keys.push(key)
