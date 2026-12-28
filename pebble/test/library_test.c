@@ -257,10 +257,23 @@ static void again_from_flash(void) {
   READS(followed(), "Rakiura Track");
 }
 
+// Bushline was there last time, and now there is no phone.
+static void no_phone(void) {
+  g_app_hears = NULL;
+  persist_write_int(98, 1 << ASK_LINE | 1 << (16 + LIST_YOURS));
+  phone_open(NONE, NONE);
+  init();
+  routes_push();
+  run(1000);
+  READS(seen(), "Looking");
+  run(8000);
+  READS(seen(), "This needs the phone");
+}
+
 int main(void) {
   g_free = 1 << 24;
   s_left = mmap(NULL, KEYS * sizeof *s_left, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-  void (*const CASES[])(void) = { the_script_alone, both, nothing_yet, bushline_goes, no_room, shown, shown_and_planned, again_from_flash };
+  void (*const CASES[])(void) = { the_script_alone, both, nothing_yet, bushline_goes, no_room, shown, shown_and_planned, again_from_flash, no_phone };
   for (unsigned i = 0; i < ARRAY_LENGTH(CASES); i++) {
     if (CASES[i] != again_from_flash) memset(s_left, 0, KEYS * sizeof *s_left);
     opens(CASES[i]);

@@ -192,11 +192,14 @@ static void write_kept(void *context) {
 }
 
 // The places of one, and what the other has beside them, if there is room for that.
-static bool take(Near *l, const uint8_t *body, int length, const uint8_t *more, int beside) {
-  if (length < 1 || beside < 0) return false;
+static void take(Near *l, const uint8_t *body, int length, const uint8_t *more, int beside) {
+  if (length < 1 || beside < 0) return;
   uint8_t *own = malloc(length + beside);
   if (!own && length > 1) own = malloc(length), beside = 0;
-  if (!own) return false;
+  if (!own) {
+    l->trouble = "No room for the list";
+    return;
+  }
   memcpy(own, body, length);
   memcpy(own + length, more, beside);
   // Who has moved down a list stays where they are in it. The nearest is always the first.
@@ -214,7 +217,6 @@ static bool take(Near *l, const uint8_t *body, int length, const uint8_t *more, 
     if (l->write) app_timer_cancel(l->write);
     l->write = app_timer_register(KEEP_MS, write_kept, l);
   }
-  return true;
 }
 
 static void reload(Near *l) {
@@ -228,18 +230,17 @@ static void reload(Near *l) {
 static void look(Near *l);
 
 // What the script has sent goes beside what Bushline has, if it is here.
-static bool take_script(Near *l, const uint8_t *body, int length) {
+static void take_script(Near *l, const uint8_t *body, int length) {
   bool with = l->both && l->body;
-  return take(l, with ? l->body : body, with ? l->theirs : 1, body + 1, length - 1);
+  take(l, with ? l->body : body, with ? l->theirs : 1, body + 1, length - 1);
 }
 
 static void answered(void *context, const uint8_t *body, int length, const char *trouble) {
   Near *l = context;
   l->asking &= ~BY_SCRIPT;
   if (trouble) l->trouble = trouble;
-  // The answer to an earlier question can cross this one on its way.
-  if (!trouble && *body != l->what) look(l);
-  else if (!trouble && !take_script(l, body, length)) l->trouble = "No room for the list";
+  else if (*body != l->what) look(l);  // the answer to an earlier question can cross this one on its way
+  else take_script(l, body, length);
   reload(l);
 }
 
@@ -263,13 +264,13 @@ static void library(void *context, const uint8_t *body, int length, const char *
   Near *l = context;
   l->asking &= ~BY_APP;
   if (trouble) {
-    // All that the script has, then.
+    // All that the script has, then. With no phone at all it would only be waited for anew.
     l->both = false;
-    l->trouble = NULL;
+    l->trouble = link_state() == LINK_AWAY ? trouble : NULL;
     l->app = link_by_app(LIBRARY);
-    ask_for(l, BY_SCRIPT);
-  } else if (!take(l, body, length, l->body ? l->body + l->theirs : body, l->length - l->theirs)) {
-    l->trouble = "No room for the list";
+    if (!l->trouble) ask_for(l, BY_SCRIPT);
+  } else {
+    take(l, body, length, l->body ? l->body + l->theirs : body, l->length - l->theirs);
   }
   reload(l);
 }
