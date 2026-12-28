@@ -1,8 +1,20 @@
 # Self-hosted tile server
 
-`tileserver/` is a standalone Cargo workspace with the `bushline-tiles` binary and a library used by its integration tests. It implements [tile API v1](tile-api.md); the Android client and the server coordinate through that committed contract. No remote host or deployment is configured.
+`tileserver/` is one program in [Blood](https://github.com/anomalyco/blood), `bushline-tiles`: it serves a store of map releases, makes releases and sweeps what none of them needs. It implements [tile API v1](tile-api.md); the clients and the server coordinate through that committed contract. No remote host or deployment is configured.
 
-The reader/writer follows the [PMTiles v3 specification](https://github.com/protomaps/PMTiles/blob/main/spec/v3/spec.md). Direct dependency versions are exact and Cargo.lock pins transitive versions. Tokio/Axum supply h1/h2c; serde handles bounded JSON; SHA-256 identifies bytes; flate2 decodes internal gzip directories/metadata only; lru bounds handle/directory retention; tokio-util streams archives; clap and tracing provide CLI/configuration and JSON request logs. There is no image codec or tile compressor dependency.
+Archives follow the [PMTiles v3 specification](https://github.com/protomaps/PMTiles/blob/main/spec/v3/spec.md). `tileserver/package.lock` pins the only package beside the standard library, Blood's own `http`, by its hash; the server takes the HTTP/2 framing from it. There is no image codec and no tile compressor. Blood and its packages are under the MIT licence, and so is musl, which the image's program is linked with.
+
+| Folder | What is in it |
+| --- | --- |
+| `server/` | processes, connections, HTTP/1.1 and HTTP/2, the request log |
+| `wire/` | requests and answers: heads, targets, ranges, conditions, dates |
+| `store/` | what the server knows of the store: verified metadata, open archives, address pages |
+| `pmtiles/` | archives: headers, directories, tile numbers |
+| `publish/` | `assemble` and `gc` |
+| `bench/` | `tiles-bench`, which measures a server ([tile-server-performance.md](tile-server-performance.md)) |
+| `scripts/` | builds, fixtures, checks and benchmarks |
+
+Tests are in the `*_tests.blood` files beside the code.
 
 ## Run locally
 
@@ -10,25 +22,28 @@ The reader/writer follows the [PMTiles v3 specification](https://github.com/prot
 export BUSHLINE_DATA_DIR="$HOME/.local/share/bushline/tiles"
 export BUSHLINE_FIXTURE_ROOT=/path/to/main-checkout
 ./tileserver/scripts/fixture.sh
-cargo run --locked --release --manifest-path tileserver/Cargo.toml -- serve
+"$(tileserver/scripts/build.sh)" serve
 ```
 
-The fixture script reads only the three existing archives under the supplied checkout's `data/`. It writes objects and metadata into `BUSHLINE_DATA_DIR`, which otherwise defaults to `~/.local/share/bushline/tiles`. It never reads `.env`. Python 3 is needed only by the development scripts. Generated objects are never committed. The fixture is **partial development coverage**, not nationwide data or a navigation-ready offline pack.
+`scripts/build.sh` builds the program into `build/tileserver/` and prints its path. It needs Linux on x86-64, Clang 16 or newer, lld and git. `tooling/blood.sh` fetches the pinned compiler if it is not installed.
 
-`BUSHLINE_LISTEN` defaults to `127.0.0.1:8088`; `serve --listen` overrides it. `--data-dir` is a global CLI option, before the subcommand. `RUST_LOG` controls structured JSON logs; the default is `info`, including method, path, status and elapsed microseconds for each request. `/healthz` is outside `/v1`: GET/HEAD return 200 with JSON `{}` only when metadata can be loaded consistently; otherwise 503. Health does not scan every object's contents.
+The fixture script reads only the three existing archives under the supplied checkout's `data/`. It writes objects and metadata into `BUSHLINE_DATA_DIR`, which otherwise defaults to `~/.local/share/bushline/tiles`. It never reads `.env`. The scripts run Python through [uv](https://docs.astral.sh/uv/). Generated objects are never committed. The fixture is **partial development coverage**, not nationwide data or a navigation-ready offline pack.
+
+`BUSHLINE_LISTEN` defaults to `127.0.0.1:8088`; `serve --listen` overrides it. `--data-dir` comes before the command and overrides `BUSHLINE_DATA_DIR`. `--workers` or `BUSHLINE_WORKERS` sets the number of processes that answer; the default is one for every six processors, from two to four. The log is a line of JSON for each request, with method, path, status and elapsed microseconds. `BUSHLINE_LOG`, or `RUST_LOG` as deployments already set it, filters it by level: `info` is the default, `warn` leaves the requests out, and `target=level` works too. `/healthz` is outside `/v1`: GET/HEAD return 200 with JSON `{}` only when metadata can be loaded consistently; otherwise 503. Health does not scan every object's contents.
 
 The server accepts HTTP/1.1 and HTTP/2 prior-knowledge h2c. TLS and HTTP/3 belong at a reverse proxy. Preserve validators, ranges, identity archive bytes and `no-transform`; do not add HTTP compression to archive responses. No rate limiter or browser CORS policy is installed.
 
 For Docker:
 
 ```sh
-docker build -t bushline-tiles:local tileserver
-BUSHLINE_DATA_DIR="$HOME/.local/share/bushline/tiles" ./tileserver/scripts/docker-smoke.sh
-# From tileserver/, after assembling the fixture:
-docker compose up --build
+docker build -f tileserver/Dockerfile -t bushline-tiles:local .
+tileserver/scripts/docker-smoke.sh
+docker compose -f tileserver/compose.yaml up --build
 ```
 
-Compose mounts data read-only and binds the published port to loopback. The container runs as UID/GID 65534, with a read-only root filesystem and no capabilities. Ensure directory traversal and file-read permissions permit that UID. The image is the statically linked binary alone on `scratch` (10 MB; it was 122 MB on `debian:bookworm-slim`), so there is no shell to `docker exec`, and `BUSHLINE_LISTEN` must be a numeric address: a static binary cannot resolve host names. `serve` stops on SIGTERM as well as SIGINT, closing idle connections and giving requests in flight eight seconds to finish before it exits regardless; before, as PID 1 it ignored SIGTERM and every `docker stop` waited ten seconds to kill it. Connections are accepted with `TCP_NODELAY`: with Nagle's algorithm, one small HTTP/2 response in a hundred waited 40 ms for the client's delayed ACK. All reads are positional (`pread`, Linux `preadv2`). This implementation is Linux-only.
+The image is built from the root of a checkout, because `tooling/` brings the compiler; `tileserver/Dockerfile.dockerignore` keeps everything else out. The smoke test has the image assemble a tiny release and then checks it run the way Compose runs it. With `BUSHLINE_DATA_DIR` set it checks the image over that store instead, which it only reads.
+
+Compose mounts data read-only and binds the published port to loopback. The container runs as UID/GID 65534, with a read-only root filesystem and no capabilities. Ensure directory traversal and file-read permissions permit that UID. The image is the statically linked program alone on `scratch` (3.9 MB, 1.3 MB to pull), so there is no shell to `docker exec`. `BUSHLINE_LISTEN` is a numeric address or `localhost`; other names are not looked up. `serve` stops on SIGTERM as well as SIGINT, closing idle connections and giving requests in flight eight seconds to finish before it exits regardless. Connections have `TCP_NODELAY`: with Nagle's algorithm, one small HTTP/2 response in a hundred waited 40 ms for the client's delayed ACK. The server is for Linux only.
 
 `compose.yaml` also carries the static file server for `/topo/` (vector Topo packs and the walking network, with their JSON pointers) behind the `topo` profile, configured by `tileserver/Caddyfile`: content-named `.tpk` and `.tnk` files are immutable and read by range, and every `.json` pointer is `no-cache`. It also runs as UID/GID 65534, so the pack directory must be readable by that user. A reverse proxy routes `/topo/` to it and everything else to `tiles`.
 
@@ -40,9 +55,15 @@ Compose mounts data read-only and binds the published port to loopback. The cont
 BUSHLINE_FIXTURE_ROOT="$PWD" BUSHLINE_RELEASE=2026.11-nz1 ./tileserver/scripts/dev-release.sh
 ```
 
-A long-lived development server runs as its own Docker Compose project kept **outside the repository**, because it names a personal hostname and tunnel: the `tiles` service (built from `tileserver/`, data mounted read-only, published on `127.0.0.1:8088`) and a pinned `cloudflare/cloudflared` service with a dedicated named tunnel, both `restart: unless-stopped`. Create the tunnel with its own config file. `cloudflared tunnel route dns` honours a `tunnel:` key in `~/.cloudflared/config.yml` over its argument, so pass an explicit `--config` and the new tunnel's UUID, and check the logged tunnel ID.
+A long-lived development server runs as its own Docker Compose project kept **outside the repository**, because it names a personal hostname and tunnel: the `tiles` service (built with the root of a checkout as context and `tileserver/Dockerfile`, data mounted read-only, published on `127.0.0.1:8088`) and a pinned `cloudflare/cloudflared` service with a dedicated named tunnel, both `restart: unless-stopped`. Create the tunnel with its own config file. `cloudflared tunnel route dns` honours a `tunnel:` key in `~/.cloudflared/config.yml` over its argument, so pass an explicit `--config` and the new tunnel's UUID, and check the logged tunnel ID.
 
 Verified through the tunnel: metadata hashes, `206`/`If-Range`/`416` archive ranges with strong ETags intact, `304` on the release, `204` outside coverage, and `Content-Encoding: gzip` MVT for clients that accept gzip (Cloudflare decompresses for clients that do not; archives are never encoded). Point a debug build at it with `-Pbushline.apiOrigin=<origin>`; keep the origin in the ignored `.env` as `BUSHLINE_API_ORIGIN`.
+
+### Changing the running version, and going back
+
+Keep the image that runs now under a tag of its own (`docker tag bushline-tiles:dev bushline-tiles:prev`) before the new one takes its tag. Run the new image beside it on a spare loopback port over the same store, compare the two with [`compare.py`](tile-server-performance.md#method), then start it with `docker compose up -d --no-build tiles`. To go back, give the kept image its old tag again and run the same command. A store made or changed by either version is served by the other.
+
+Until the end of 2026 the server was another program, in Rust. The last commit that has it is `3889b8b`: `git archive 3889b8b tileserver` gives its sources, and there the image is built with `docker build tileserver`. Its answers differ from those of this one in the bytes and ETags of gzip JSON, and the names of dataset objects change once with the first release this one publishes, as gzip packs them differently. Clients then fetch those files again.
 
 ## Store layout and publication
 
@@ -65,26 +86,39 @@ Dataset objects and media objects have their own directories so a `gc` built bef
 
 `current.json` contains the exact `/v1/release` JSON bytes. A release's immutable `release.json` preserves its original publication record. Only the current pointer's `retained` list determines access to older releases; older pointers' own retained lists are not followed recursively. Object access uses the union of references from that set of releases. Unlisted files remain inaccessible even if they exist on disk.
 
-Each request stats the current pointer and obtains one `Arc` snapshot containing all verified layer/index metadata and the object allowlist. Publication renames a new pointer into place, which changes its inode, so a pointer change is detected on the next request, without a timer or restart. Snapshot construction verifies metadata SHA-256, byte sizes, limits, IDs, URLs, index order/uniqueness and coordinate/zoom bounds before installing it. While the store is consistent, at most once a second (`store::RECHECK`) a request also re-reads the pointer and compares every metadata file's inode, size and times with the verified ones; any difference rebuilds the snapshot. Metadata routes serve the bytes verified at load, never the disk's, so an edit in place to a published file (which a store never needs) cannot be served: within that second the verified copy still is, after it requests fail closed with 503. While the store is inconsistent every request rebuilds and fails, as before, so recovery is seen by the next request. An invalid new pointer fails closed with 503 instead of silently continuing to serve the old current release. In-flight requests keep their existing snapshot through completion.
+Each request stats the current pointer and is answered from one snapshot: all metadata of the served releases, verified, and the list of their objects. Publication renames a new pointer into place, which changes its inode, so a new release is seen by the next request, without a timer or restart. Building a snapshot verifies metadata SHA-256, byte sizes, limits, IDs, URLs, index order and uniqueness, and coordinate and zoom bounds. While the store is consistent, at most once a second (`RECHECK_NS`) a request also compares every metadata file's inode, size and times with the verified ones; any difference rebuilds the snapshot. Metadata routes send the bytes verified at load, never the disk's, so an edit in place to a published file (which a store never needs) cannot be served: within that second the verified copy still is, after it requests fail closed with 503. While the store is inconsistent every request looks again and fails, so recovery is seen by the next request. An invalid new pointer gives 503 instead of silently continuing to serve the old release. Answers under way finish from the files they began with.
 
-`assemble` writes content-addressed objects, fsyncs them, stages and fsyncs metadata, renames the immutable release directory, validates the candidate, and finally fsyncs and atomically renames `current.json`. Publication should have one writer; the serving process needs only read access. Never edit published files in place. An interrupted build can leave unreferenced objects or `.stage-*`/temporary files; they are never served. Remove abandoned staging files before retrying within the same long-running library process. Existing release IDs are rejected.
+`assemble` writes content-addressed objects, fsyncs them, stages and fsyncs metadata, renames the immutable release directory, reads the whole release back as the server will, and finally fsyncs and atomically renames `current.json`. An object the store already has is not written again. `assemble` and `gc` hold a lock on `.writer.lock` in the store, so a second one waits until the first is done, also if it is the version in Rust. The serving process needs only read access. Never edit published files in place. An interrupted build can leave unreferenced objects, temporary files or `releases/.stage`; they are never served, the next `assemble` starts its staging folder afresh, and `gc --delete` removes what is left among the objects and releases. Existing release IDs are rejected.
 
-Keep dropped objects and release directories until in-flight reads have drained. No automatic garbage collector deletes them. `--retain` specifies the **complete** retained set for the new pointer, not an incremental addition. Without it, all older releases immediately become inaccessible to new requests. To roll back, atomically restore a previously verified pointer whose metadata/objects remain present.
+Keep dropped objects and release directories until in-flight reads have drained. Nothing deletes them until somebody runs `gc --delete`. `--retain` specifies the **complete** retained set for the new pointer, not an incremental addition. Without it, all older releases immediately become inaccessible to new requests. To roll back, atomically restore a previously verified pointer whose metadata/objects remain present.
 
-Tile requests look up PMTiles cumulative Hilbert IDs through root/leaf directories and send the stored bytes with positional reads. Archives the server opens for this (`Archive::open_for_tiles`) are marked `POSIX_FADV_RANDOM`: with readahead a cold request list read nearly twice the bytes it served from disk. `assemble` and the other build tools copy archives front to back and keep readahead. There is no tile decode or re-encode, and no tile-payload cache. The archive-handle cache holds 512 parsed archives in 16 independently locked LRU shards; each archive caches its root and up to 24 decoded leaves of at most 256 KiB each (a national aerial cell has 22). Larger leaves are read without retention. A cached handle is checked with `fstat` on each use: an object whose link count reached zero (deleted or renamed over) or whose size changed is reopened by path, and a missing one fails. An object deleted from `objects/` while another hard link to it exists keeps being served from the open handle until it is evicted; nothing in the pipeline hard-links objects.
+### How requests are answered
 
-Memory and descriptors are bounded: the roots the writer produces are uncompressed and at most 16 KiB encoded (about 128 KiB decoded) per open archive, decoded leaves across all archives share a 256 MiB budget (`archive::LEAF_BUDGET`) past which leaves are decoded per lookup and not kept, and the national store's largest archives decode to 175 KiB in total. The caches keep up to 576 files open, so `serve` raises its soft `RLIMIT_NOFILE` to the hard limit (at most 65,536) at start; containers commonly start at 1,024. A separate LRU holds 64 handles for streaming full/ranged objects of every kind, validated the same way. Outstanding requests can keep evicted handles alive.
+The process that is started serves nothing itself. It opens the port and starts the workers, which share it, and starts another when one ends. A worker that dies takes its own connections along and nobody else's. `SIGTERM` closes the port for all of them, and they finish as described above.
 
-A request is answered on the async worker that received it when everything it needs is in memory: the snapshot, the open archive, its directory, and the tile's pages in the OS page cache (`preadv2` with `RWF_NOWAIT`, tiles up to 1 MiB). Anything that would wait for disk (a snapshot recheck, an archive not yet open, a directory leaf or tile not cached) runs in Tokio's blocking pool instead.
+A worker is one thread that owns its connections (HTTP/1.1 or HTTP/2, at most 10,000) and all it has cached, so nothing in it is locked, and 16 threads that wait for the disk and compress. The thread answers a request at once when everything for it is in memory: the snapshot, the open archive, its directory and the tile's pages in the page cache (`preadv2` with `RWF_NOWAIT`, for tiles up to 1 MiB). Whatever would have to wait for the disk goes to the other threads, and requests for the same thing wait for it together. On a file system that cannot tell what is cached, such as tmpfs or overlayfs, every first read goes that way.
 
-Whole objects under `/v1/o/` are one table of kinds in `routes.rs` (suffix, store directory, media type, and the snapshot's allowlist), served through one handle cache (`Store::file`), so a new kind of object is a new row. Bodies stream in chunks of up to 256 KiB (`stream::RangeReader`) by positional reads on the shared handle, so concurrent ranges of one object cannot disturb each other: pages already in the page cache are copied on the async worker, which is given back to other requests after each chunk, and the rest are read on the blocking pool. A client that stops reading holds one chunk plus what the HTTP layer has queued for its socket, about 0.7 MiB in all (it was about 64 KiB when chunks were 4 KiB), and there is no rate limit between downloads and tiles. The JSON routes can also be sent gzip-encoded ([tile-api.md](tile-api.md#json-content-coding)); a representation is compressed by the first request that asks for it and kept for the life of the snapshot. Measurements are in [tile-server-performance.md](tile-server-performance.md).
+A tile is found by its number along the Hilbert curve in the archive's root and leaf directories, and its stored bytes are sent. It is never decoded, packed or kept in memory by the server. Its ETag is the SHA-256 of its bytes, so the first request for a tile reads and hashes it. The worker remembers 65,536 of these hashes (5 MiB); a tile whose hash it knows goes from the page cache to the socket with `sendfile`. Archives opened for tiles are marked `POSIX_FADV_RANDOM`: with readahead a cold list of requests read nearly twice the bytes it served from disk.
 
-Directory/PMTiles metadata decoding is capped at 16 MiB (including decoded entry storage); tile buffers are sized to the requested tile. Release and layer JSON are capped at 256 KiB; cell indexes at 8 MiB. A listed archive missing from storage returns 404 on the object route, matching the backend contract; a tile requiring it returns 503. Missing/invalid publication metadata and object size mismatches return 503. All errors are bodyless and `no-store`.
+Each worker keeps:
+
+| What | At most |
+| --- | --- |
+| open archives with their root directories | 512, the one used longest ago goes first |
+| decoded leaf directories | 24 of an archive, each up to 256 KiB, and 256 MiB of all; others are decoded for the one lookup |
+| open files for whole objects | 64 |
+| address pages | 512, and 8 being built at a time |
+
+An open file is checked with `fstat` on each use: an object that was deleted, replaced or changed in size is opened again by its path, and a missing one fails. An object deleted from `objects/` while another hard link to it exists keeps being served until its file is closed; nothing in the pipeline hard-links objects. The root directories the publisher writes have at most 16 KiB. `serve` raises its soft limit of open files to the hard one (at most 65,536), as containers commonly start at 1,024.
+
+Whole objects of every kind under `/v1/o/` go out with `sendfile`, at most 256 KiB before the next connection gets its turn, and only what the page cache has; the rest is read by the other threads first. A client that stops reading holds up nobody and is let go after ten minutes. There is no rate limit between downloads and tiles. The JSON routes can also be sent gzip-encoded ([tile-api.md](tile-api.md#json-content-coding)); the first request for a file's gzip form makes it, and it is kept for the life of the snapshot. Measurements are in [tile-server-performance.md](tile-server-performance.md).
+
+Directories and archive metadata are capped at 16 MiB, decoded; a tile at 32 MiB. Release and layer JSON are capped at 256 KiB; cell indexes at 8 MiB. A listed archive missing from storage returns 404 on the object route, matching the backend contract; a tile requiring it returns 503. Missing/invalid publication metadata and object size mismatches return 503. All errors are bodyless and `no-store`.
 
 ## Assemble configuration
 
 ```sh
-cargo run --locked --release --manifest-path tileserver/Cargo.toml -- assemble \
+"$(tileserver/scripts/build.sh)" assemble \
   --release 2026.11-dev2 --published 2026-11-01T00:00:00Z \
   --config /path/to/osm.json --config /path/to/aerial.json \
   --retain 2026.11-dev1
@@ -113,7 +147,7 @@ Instead of `input`, a config may give `"cells": "/path/to/manifest.json"` (exact
 
 Repeat `--dataset /path/to/dataset.json` to publish datasets with the release ([tile-api.md](tile-api.md#datasets)). The config rejects unknown fields: `{"id", "name", "snapshotDate", "attribution", "sources", "files": [{"id", "path"}], "media": {"dir"}}`, where the optional `media.dir` holds the AVIF objects the files link to, each named by its SHA-256. Assemble parses each GeoJSON file (a FeatureCollection with unique string feature IDs, at most 64 MiB), gzips it at the best level with a zero timestamp so identical input gives an identical object, and checks the descriptor against the client's rules. `tooling/maps/doc_national.py` writes the DOC config; see [doc-national.md](doc-national.md).
 
-`bushline-tiles gc` lists objects, dataset objects and media objects that no current or retained release references; `gc --delete` removes them. It refuses to run within 10 minutes of a `current.json` change so in-flight reads of the previous pointer can drain. Release directories are left in place.
+`bushline-tiles gc` lists objects, dataset objects and media objects that no current or retained release references; `gc --delete` removes them. It refuses to run within 10 minutes of a `current.json` change so in-flight reads of the previous pointer can drain. The folders of releases that are neither current nor retained go too, so a release cannot be retained again after that.
 
 Before publishing, cross-check a store with the app's own parsers: `BUSHLINE_RELEASE_STORE=<data dir> [BUSHLINE_RELEASE=<id>] ./gradlew :shared:jvmTest --tests '*ReleaseStoreTest'`. It verifies every layer JSON and cell index hash and size, parses them with the shared tile API rules, and checks every referenced object's size and SHA-256.
 
@@ -131,27 +165,30 @@ Attribution/licence/source facts were copied from the two source manifests and c
 
 The source manifests and provenance remain development inputs in the main checkout. Fixture layer descriptions retain partial-coverage and readiness caveats. This server does not provide a MapLibre style, glyphs, sprites, routing or elevation data and does not make an offline navigation-readiness claim.
 
-## Validation and measured results
-
-Run:
+## Tests and checks
 
 ```sh
-cargo fmt --manifest-path tileserver/Cargo.toml --check
-cargo clippy --locked --manifest-path tileserver/Cargo.toml --all-targets -- -D warnings
-cargo test --locked --manifest-path tileserver/Cargo.toml
-BUSHLINE_FIXTURE_ROOT=/path/to/main-checkout \
-  cargo test --locked --manifest-path tileserver/Cargo.toml -- --include-ignored --nocapture
+PATH="$(tooling/blood.sh):$PATH"
+cd tileserver
+blood pkg fetch
+blood check
+blood lint
+blood test
 ```
 
-The normal CI suite uses generated tiny PMTiles inputs and real ephemeral TCP listeners. The opt-in fixture test requires ignored local data and is run separately, not skipped as evidence of correctness. Both were run successfully during implementation. It checks every one of the 72 OSM, 183 PNG and 750 AVIF input tiles against assembled archives and actual HTTP responses: **1,005 tiles**, with **12 byte-deterministic object hashes** across two releases. Synthetic tests also check distinct cell maxzoom, immutable IDs, leaf directories with 20,000 entries and concurrent positional readers.
+The tests make small stores and run real servers on loopback ports. They keep their files in `/var/tmp`, which has to be on a disk, as the tests also check what is answered from the page cache. They cover the publisher, the store's rules and damaged stores, conditions, ranges, HTTP/1.1 and HTTP/2, releases that change under a running server, and clients that do not read. CI runs them, builds the image and runs the smoke test.
 
-Archive HTTP tests port the removed Worker's 27 parameterized cases to `/v1/o/*`, including its 100,003-byte transport fixture and an empty-object edge case. Coverage includes clamping, suffix/open/one-byte ranges, oversized decimal offsets, malformed/inverted/multiple/long ranges, ignored date conditions, strong/weak/list/star validators, If-Match precedence, If-Range mismatch before unsatisfiable-range handling, HEAD, bodyless 304 without Content-Length, resume reconstruction, headers, size mismatch and unpublished/missing artifacts. Other tests cover 200/204/404/405/503, exact gzip bytes, metadata conditions, h2c, pointer swaps under requests, retained/dropped releases and objects, corrupt/oversized/missing metadata, paths, encoded paths and queries.
+With the fixture's archives at hand, compare every tile a server gives with the archive it came from:
 
-Docker was built locally and the non-root/read-only container smoke test verifies health, release, all three layers, full archive SHA-256, byte ranges and live tiles.
+```sh
+export BUSHLINE_FIXTURE_ROOT=/path/to/main-checkout BUSHLINE_DATA_DIR=/path/to/empty-folder
+./tileserver/scripts/fixture.sh
+"$(tileserver/scripts/build.sh)" serve &
+checker="$PWD/tileserver/scripts/check-tiles.py"
+(cd "$BUSHLINE_FIXTURE_ROOT" && uv run --no-project "$checker" http://127.0.0.1:8088 tileserver/fixtures/{osm,topo50,aerial}.json)
+```
 
-Measured on 2026-11-01: **48,132 requests/s**, **p50 0.259 ms**, **p99 1.482 ms**, **zero errors** across **320,000 requests** at concurrency **16** in **6.648 s**, after 100 warmup requests. The request was the 852-byte aerial z18/257097/163806 tile, with warm OS page cache and directory/handle caches. Raw results and context: [warm-aerial.json](../tileserver/benchmarks/warm-aerial.json).
-
-Machine: AMD Ryzen 9 5900X (12 cores / 24 logical CPUs), 62 GiB visible RAM, x86_64 Linux 7.2.9-1-MANJARO, Rust 1.98.1 release build. The native Linux server and Rust client shared the machine; HTTP/1.1 loopback, no TLS/proxy, info-level JSON request logs written to a local file, no CPU pinning. This single repeated small tile is a warm-read smoke measurement, not a claim about cold reads, large tiles, nationwide workloads, uplink capacity, Android performance or battery. That `load` example has since become the request-mix replayer described in [tile-server-performance.md](tile-server-performance.md), which holds the current numbers for the national store.
+These are 72 OSM, 183 PNG and 750 AVIF tiles; all 1,005 matched on 2026-12-29.
 
 ## Contract questions
 
@@ -165,7 +202,7 @@ Machine: AMD Ryzen 9 5900X (12 cores / 24 logical CPUs), 62 GiB visible RAM, x86
 
 - No nationwide assembly, reverse-proxy deployment, Android decode/projection test, device performance or battery test is claimed. The existing aerial fixture's resampling caveat is retained; nationwide source-resolution policy remains unchanged.
 - PMTiles input internal compression supports none/gzip; Brotli/zstd archives must first be repackaged without changing tile payloads. Accepted tile formats/compression match the API (PNG/WebP/AVIF/MVT, gzip only for MVT). Deeply nested directories beyond four levels and oversized directories/metadata are rejected.
-- Assembly indexes all input tile entries and all groups in memory; it streams tile payloads individually but is not yet an external-sort nationwide build pipeline. Very large overview indexes need memory sizing. Deduplication is at whole-object level, not within the rewritten archive.
+- `assemble` holds the directory of the archive it is splitting in memory, and copies tiles a piece at a time. Deduplication is of whole objects, not within an archive.
 - The store is trusted, immutable, operator-managed storage. Metadata hashes are checked on load; object hashes are computed on publication. Serving checks object sizes and archive structure, not a full SHA-256 scan per read. Same-size on-disk payload corruption needs filesystem integrity monitoring or an external scrub. Do not mutate objects under their content-addressed names.
-- One publication writer at a time; no cross-process publication lock. Garbage collection is the manual `gc` command. Failed attempts may leave staging data. Retention is an access policy, not disk reclamation.
-- Cargo.lock uses valid compact TOML package tables to keep every committed file below 400 lines; unlocked Cargo commands may regenerate its formatting.
+- One writer at a time, kept by a lock; a waiting `assemble` or `gc` says nothing while it waits. Sweeping is the manual `gc` command. Retention is an access policy, not disk reclamation.
+- What workers know they do not share: a file made unreadable while the store is served is still served by a worker that has it open and is 503 from the others, and the limit on address pages being built is for each.
