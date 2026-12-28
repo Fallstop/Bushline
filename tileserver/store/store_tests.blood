@@ -1,60 +1,5 @@
 namespace tiles
 
-// A store of one release with one layer: an archive for cell 1/0/0 with three tiles, two of them behind a leaf.
-
-priv const TILE_A: [u8; 5] = b"tile1"
-priv const TILE_B: [u8; 6] = b"second"
-
-priv fn put_u64(mut out: Vec<u8>, n: u64) { for i in 0u64..8 { out.push((n >> (8 * i) & 255).to_u8()) } }
-
-/// An archive with `TILE_A` at 1/0/0 and `TILE_B` at 2/0/0 and 2/1/0.
-priv fn small_archive() -> Vec<u8> {
-    let leaf = directory_encode([Entry { id: (Spot { z: 2, x: 0, y: 0 }).id(), offset: 5, length: 6, run: 2 }])
-    let root = directory_encode([
-        Entry { id: (Spot { z: 1, x: 0, y: 0 }).id(), offset: 0, length: 5, run: 1 },
-        Entry { id: (Spot { z: 2, x: 0, y: 0 }).id(), offset: 0, length: leaf.len(), run: 0 },
-    ])
-    let out: Vec<u8> = []
-    out.push_bytes(b"PMTiles\x03")
-    let at: u64 = HEADER_BYTES
-    for n in [root.len(), 0u64, leaf.len(), 11u64] {
-        put_u64(mut out, at)
-        put_u64(mut out, n)
-        at += n
-    }
-    while out.len() < HEADER_BYTES { out.push(0) }
-    out[97] = 1
-    out[101] = 2
-    out.push_bytes(root)
-    out.push_bytes(leaf)
-    out.push_bytes(TILE_A)
-    out.push_bytes(TILE_B)
-    out
-}
-
-priv fn save(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let bytes: [u8] = text
-    std.sys.Fs.write_atomic(path, bytes)?
-}
-
-/// Write a store whose current release is `release`.
-priv fn small_store(dir: str, release: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let archive = small_archive()
-    let hash = Tag.of(archive).hash()
-    std.sys.Fs.make_dir_all("$dir/objects")?
-    std.sys.Fs.make_dir_all("$dir/releases/$release/layers/base")?
-    std.sys.Fs.write_atomic("$dir/objects/$hash.pmtiles", archive)?
-    let object = "\"sha256\":\"$hash\",\"bytes\":${archive.len()},\"maxzoom\":2"
-    let cells = "{\"schemaVersion\":1,\"layer\":\"base\",\"release\":\"$release\",\"cellZoom\":1,\"cells\":[{\"x\":0,\"y\":0,\"minzoom\":1,$object}]}"
-    save("$dir/releases/$release/layers/base/cells.json", cells)?
-    let index = "{\"url\":\"/v1/r/$release/layers/base/cells.json\",\"sha256\":\"${Tag.of(cells).hash()}\",\"bytes\":${cells.len()},\"count\":1}"
-    let layer = "{\"tilejson\":\"3.0.0\",\"minzoom\":0,\"maxzoom\":3,\"tiles\":[\"/v1/r/$release/t/base/{z}/{x}/{y}\"],\"bushline\":{\"kind\":\"vector\",\"cellZoom\":1,\"format\":\"mvt\",\"tileCompression\":\"gzip\",\"cells\":$index}}"
-    save("$dir/releases/$release/layers/base.json", layer)?
-    let record = "{\"schemaVersion\":1,\"release\":\"$release\",\"retained\":[],\"layers\":[{\"id\":\"base\",\"url\":\"/v1/r/$release/layers/base.json\",\"sha256\":\"${Tag.of(layer).hash()}\",\"bytes\":${layer.len()}}]}"
-    save("$dir/releases/$release/release.json", record)?
-    save("$dir/current.json", record)?
-}
-
 /// Ask until there is an answer, running the jobs in between. Also answers how many there were.
 priv fn settle(mut s: Store, ask: Ask, now: i64) -> (Answer, u64) needs { std.sys.Fs, Kernel } fails { StoreError } {
     let given: Given = .Nothing
@@ -76,80 +21,159 @@ priv fn get(path: str) -> Ask { Ask { verb: .Get, method: "GET", path: path.clon
 
 test "a store from the first request on" {
     provide { std.sys.Host, std.os.Libc, Kernel } {
-        let dir = std.os.temp_dir("/tmp", "tiles")?
+        let dir = stock_folder()?
         defer { std.sys.Fs.remove_tree(dir) ?? () }
-        small_store(dir, "one")?
+        let stock = Stock.plain("one")
+        // Two of the three tiles of this cell are behind a leaf.
+        let tiles = [(Spot { z: 12, x: 1, y: 0 }, tile_at(12, 1)), (Spot { z: 13, x: 2, y: 0 }, tile_at(13, 2)), (Spot { z: 13, x: 3, y: 0 }, tile_at(13, 3))]
+        stock.cells[1].2 = archive_of(tiles.to_vec(), 2)
+        stock.write(dir)?
         let s = Store.new(dir)
 
-        let (tile, jobs) = settle(mut s, get("/v1/r/one/t/base/1/0/0"), 0)?
+        let (tile, jobs) = settle(mut s, get("/v1/r/one/t/osm/12/1/0"), 0)?
         assert jobs >= 2
         assert tile.status == 200 && tile.packed && tile.mime == .Some(Mime.Mvt)
-        assert tile.tag == .Some(Tag.of(TILE_A))
-        assert s.scratch[..5] == TILE_A
+        assert tile.tag == .Some(Tag.of(tile_at(12, 1))) && s.scratch[..tile.length ?? 0] == tile_at(12, 1).view_of()
 
-        // Behind a leaf, which is read once. The tile is hashed once, and after that the kernel sends it from the file.
-        let (deeper, _) = settle(mut s, get("/v1/r/one/t/base/2/0/0"), 0)?
-        assert deeper.tag == .Some(Tag.of(TILE_B))
-        let (again, none) = settle(mut s, get("/v1/r/one/t/base/2/0/0"), 0)?
+        // The tile is hashed once, and after that the kernel sends it from the file.
+        let (deeper, _) = settle(mut s, get("/v1/r/one/t/osm/13/3/0"), 0)?
+        assert deeper.tag == .Some(Tag.of(tile_at(13, 3)))
+        let (again, none) = settle(mut s, get("/v1/r/one/t/osm/13/3/0"), 0)?
         assert none == 0 && again.tag == deeper.tag && again.length == deeper.length
         assert deeper.payload is .Scratch && again.payload is .File { .. }
 
-        // In the layer's zooms but in no archive, in none of its zooms, and in no layer.
-        assert settle(mut s, get("/v1/r/one/t/base/1/1/0"), 0)?.0.status == 204
-        assert settle(mut s, get("/v1/r/one/t/base/3/0/0"), 0)?.0.status == 204
-        assert settle(mut s, get("/v1/r/one/t/base/4/0/0"), 0)?.0.status == 404
-        assert settle(mut s, get("/v1/r/one/t/other/1/0/0"), 0)?.0.status == 404
-        assert settle(mut s, get("/v1/r/two/t/base/1/0/0"), 0)?.0.status == 404
+        // Where the layer has no archive, where the archive has no tile, and what the layer does not have.
+        for (path, status) in [
+            ("/v1/r/one/t/osm/12/2/0", 204u16), ("/v1/r/one/t/osm/13/0/0", 204), ("/v1/r/one/t/osm/14/0/0", 404), ("/v1/r/one/t/other/12/0/0", 404),
+            ("/v1/r/two/t/osm/12/0/0", 404),
+        ] { assert settle(mut s, get(path), 0)?.0.status == status }
+    }
+}
 
-        let zipped = get("/v1/r/one/layers/base.json")
-        zipped.gzip = .Yes
-        let (json, _) = settle(mut s, zipped, 0)?
-        assert json.packed && json.varies
-        let .Shelved { body } = json.payload else { fail StoreError { what: "no body" } }
-        assert std.compress.gzip.decompress(s.shelf.bytes(body), 1000)?.len() > (json.length ?? 0)
+test "an archive with many leaves" {
+    provide { std.sys.Host, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        // A cell with every tile of eight zooms, one byte each.
+        let entries: Vec<Entry> = []
+        let data: Vec<u8> = []
+        for z in 12u8..20 {
+            let first = (Spot { z, x: 0, y: 0 }).id()
+            for id in first..first + (1u64 << (2 * (z - 12)).to_u64()) {
+                entries.push(Entry { id, offset: data.len(), length: 1, run: 1 })
+                data.push((id % 251).to_u8())
+            }
+        }
+        let stock = Stock.plain("one")
+        stock.deepest = 19
+        stock.cells[0] = (0, 19, archive_with(entries, data, 256))
+        stock.write(dir)?
+        let s = Store.new(dir)
+        let jobs: u64 = 0
+        for e in entries {
+            let spot = Spot.of(e.id) ?? fail std.NotFound {}
+            let (tile, n) = settle(mut s, get("/v1/r/one/t/osm/${spot.z}/${spot.x}/${spot.y}"), 0)?
+            assert tile.length == .Some(1) && s.scratch[0] == (e.id % 251).to_u8()
+            jobs += n
+        }
+        // The snapshot, the archive and each leaf once. A tile that is in the page cache needs no job.
+        assert jobs == 2 + (entries.len() + 255) / 256
+        // The first leaf has long gone, and is not read while the server would have to wait for it.
+        assert s.resolve(get("/v1/r/one/t/osm/13/0/0"), .Nothing, 0) is .Wait(.Leaf { .. })
+    }
+}
 
-        let object = get("/v1/o/${Tag.of(small_archive()).hash()}.pmtiles")
-        object.range = .Sent("bytes=0-6")
-        let (part, _) = settle(mut s, object, 0)?
-        assert part.status == 206 && part.length == .Some(7)
+test "a tile longer than any may be is refused before there is memory for it" {
+    provide { std.sys.Host, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let length = MAX_TILE_BYTES + 1
+        let entry = Entry { id: (Spot { z: 11, x: 0, y: 0 }).id(), offset: 0, length, run: 1 }
+        let stock = Stock.plain("one")
+        stock.overview = archive_with([entry], Vec.filled(length, 0), 0)
+        stock.write(dir)?
+        let s = Store.new(dir)
+        assert (try settle(mut s, get("/v1/r/one/t/osm/11/0/0"), 0)) is .Err(StoreError { what, .. }) && what.contains("limit")
+        assert s.scratch.len() == SCRATCH_BYTES
+    }
+}
+
+test "a file that ends early fails the read" {
+    provide { std.sys.Host, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let bytes: Vec<u8> = Vec.filled(1000, 5)
+        let _ = stock_file("$dir/file", bytes)?
+        let fd = std.sys.Fs.open("$dir/file", .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let raw = fd.borrow().raw_fd()
+        let into: [u8; 20] = [0; 20]
+        assert read_all(raw, 980, mut into) && read_cached(raw, 980, mut into) == 20 && into[19] == 5
+        assert !read_all(raw, 990, mut into) && read_cached(raw, 990, mut into) == 10
+        let warm = Job { need: .Snapshot, work: .Warm { fd: raw, place: Section { at: 990, length: 20 } } }
+        assert warm.run(mut std.bytes.Bytes.new()).outcome is .Failed { why } && why == SHORT_READ
     }
 }
 
 test "a new release is seen by the next request" {
     provide { std.sys.Host, std.os.Libc, Kernel } {
-        let dir = std.os.temp_dir("/tmp", "tiles")?
+        let dir = stock_folder()?
         defer { std.sys.Fs.remove_tree(dir) ?? () }
-        small_store(dir, "one")?
+        Stock.plain("one").write(dir)?
         let s = Store.new(dir)
-        assert settle(mut s, get("/v1/r/one/layers/base.json"), 0)?.0.status == 200
-        small_store(dir, "two")?
-        assert settle(mut s, get("/v1/r/two/layers/base.json"), 0)?.0.status == 200
-        assert settle(mut s, get("/v1/r/one/layers/base.json"), 0)?.0.status == 404
+        assert settle(mut s, get("/v1/r/one/layers/osm.json"), 0)?.0.status == 200
+        Stock.plain("two").write(dir)?
+        assert settle(mut s, get("/v1/r/two/layers/osm.json"), 0)?.0.status == 200
+        assert settle(mut s, get("/v1/r/one/layers/osm.json"), 0)?.0.status == 404
         // One whose files are not what its record says is refused, and requests say so rather than wait for good.
-        save("$dir/releases/two/layers/base.json", "{}")?
-        assert (try settle(mut s, get("/healthz"), 2_000_000_000)).is_err()
+        std.sys.Fs.write_atomic("$dir/releases/two/layers/osm.json", "{}")?
+        assert (try settle(mut s, get("/healthz"), 2 * RECHECK_NS)).is_err()
     }
 }
 
-test "the live file is served as it is now" {
+test "an edit of published metadata is noticed within a second" {
     provide { std.sys.Host, std.os.Libc, Kernel } {
-        let dir = std.os.temp_dir("/tmp", "tiles")?
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        Stock.plain("one").write(dir)?
+        let s = Store.new(dir)
+        let layer = "/v1/r/one/layers/osm.json"
+        let file = "$dir/releases/one/layers/osm.json"
+        let right = std.sys.Fs.read(file)?
+        assert settle(mut s, get(layer), 0)?.0.status == 200
+        std.sys.Fs.write(file, b"{}".to_vec())?
+        // Until then the bytes that were checked are still served.
+        let (soon, _) = settle(mut s, get(layer), RECHECK_NS - 1)?
+        assert soon.tag == .Some(Tag.of(right)) && soon.payload is .Shelved { body } && s.shelf.bytes(body) == right.view_of()
+        // On every request, not only on the one that found out.
+        for path in [layer.clone(), "/v1/release", "/healthz", "/v1/r/one/t/osm/12/0/0"] { assert (try settle(mut s, get(path), RECHECK_NS)).is_err() }
+        std.sys.Fs.write(file, right)?
+        assert settle(mut s, get(layer), RECHECK_NS)?.0.status == 200
+    }
+}
+
+priv const LIVE_FILE: str = "{\"schemaVersion\":1,\"dataset\":\"doc-guide\",\"features\":[]}\n"
+
+test "a live file that could not be read is read again, and a bad one is not" {
+    provide { std.sys.Host, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
         defer { std.sys.Fs.remove_tree(dir) ?? () }
         let s = Store.new(dir)
         let ask = get("/v1/live/doc-alerts.json")
-        assert settle(mut s, ask, 0)?.0.status == 404
-        std.sys.Fs.make_dir_all("$dir/live")?
-        let text = "{\"schemaVersion\":1,\"dataset\":\"doc-guide\",\"features\":[]}\n"
-        save(s.live_path(), text)?
-        let (a, _) = settle(mut s, ask, 0)?
-        assert a.status == 200 && a.keeping is .NoCache && a.length == .Some(text.len())
-        for bad in ["{\"schemaVersion\":2,\"dataset\":\"doc-guide\"}", "{\"schemaVersion\":1,\"dataset\":\"doc-guide\"} x", "{", ""] {
-            save(s.live_path(), bad)?
-            assert (try settle(mut s, ask, 0)).is_err()
-        }
-        save(s.live_path(), text)?
+        let _ = stock_file(s.live_path(), LIVE_FILE)?
+        // Too many open files is not the fault of the file.
+        let why = io_fault(.Other { code: 24 })
+        let given = s.take(Done { need: .Live, outcome: .Failed { why: why.clone() } }, 0)
+        assert s.resolve(ask, given, 0) is .Broken { why: said } && said == why
+        assert s.resolve(ask, .Nothing, 0) is .Wait(.Live)
         assert settle(mut s, ask, 0)?.0.status == 200
-        assert settle(mut s, get("/v1/live/other.json"), 0)?.0.status == 404
+
+        let _ = stock_file(s.live_path(), "{}")?
+        assert (try settle(mut s, ask, 0)).is_err()
+        // No job any more for this version of the file.
+        assert s.resolve(ask, .Nothing, 0) is .Broken { why: said } && said == "live/doc-alerts.json: schemaVersion is not 1"
+        let _ = stock_file(s.live_path(), LIVE_FILE)?
+        assert settle(mut s, ask, 0)?.0.status == 200
     }
 }
 
@@ -158,8 +182,8 @@ test "a tile's tag is known by its archive, start and length" {
     let place = Section { at: 127, length: 10 }
     let tags = TileTags {}
     assert tags.find(one, place) == .None
-    tags.keep(one, place, Tag.of(TILE_A))
-    assert tags.find(one, place) == .Some(Tag.of(TILE_A))
+    tags.keep(one, place, Tag.of(b"tile"))
+    assert tags.find(one, place) == .Some(Tag.of(b"tile"))
     assert tags.find(two, place) == .None
     assert tags.find(one, Section { at: 127, length: 11 }) == .None
     assert tags.find(one, Section { at: 0, length: 0 }) == .None

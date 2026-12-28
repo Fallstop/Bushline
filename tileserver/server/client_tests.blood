@@ -1,0 +1,154 @@
+namespace tiles
+
+// A server in a thread of the test, and a client that says exactly what it is told to.
+
+pub linear struct Running {
+    thread: std.sys.Thread<()>
+    /// Closing this ends the server.
+    leash: std.os.Fd
+    held: std.os.Fd
+    port: u16
+}
+
+priv linear struct Started { listener: std.os.Fd, how: Service }
+
+/// Serve the store in `dir`, whose metadata is looked at again after `recheck` nanoseconds.
+pub fn Running.start(dir: str, recheck: i64 = RECHECK_NS) -> Running
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Threads, std.sys.Stdio, Kernel } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    let port = std.sys.Net.local_port(listener) ?? 0
+    // The leash is a connection of the test with itself.
+    let leash = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None) catch { e => { std.sys.Net.close_quiet(move listener); fail e } }
+    let held = std.sys.Net.accept(listener) catch { e => { std.sys.Net.close_quiet(move listener); std.sys.Net.close_quiet(move leash); fail e } }
+    let how = Service { store: dir.clone(), loud: .Nothing, ends: [held.borrow().raw_fd()], recheck }
+    let started = Started { listener: move listener, how: move how }
+    match move std.sys.Thread.spawn(move started, std.sys.Thread.Options {}, { move s => s.serve() }) {
+        .Ok(thread) => Running { thread: move thread, leash: move leash, held: move held, port },
+        .Err(e) => {
+            let std.sys.Thread.SpawnError { arg, error } = move e
+            let Started { listener, .. } = move arg
+            std.sys.Net.close_quiet(move listener)
+            std.sys.Net.close_quiet(move leash)
+            std.sys.Net.close_quiet(move held)
+            fail error
+        },
+    }
+}
+
+priv fn Started.serve(move s: Started)
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Threads, std.sys.Stdio, Kernel } {
+    let Started { listener, how } = move s
+    serve(listener, how) ?? ()
+    std.sys.Net.close_quiet(move listener)
+}
+
+/// Tell the server to finish.
+pub fn Running.end(r: Running) needs { std.sys.Net } fails { std.sys.IoError } { std.sys.Net.shutdown_write(r.leash)? }
+
+/// Have the server finish, and wait for it.
+pub fn Running.stop(move r: Running) needs { std.sys.Net } {
+    let Running { thread, leash, held, .. } = move r
+    std.sys.Net.close_quiet(move leash)
+    thread.join()
+    std.sys.Net.close_quiet(move held)
+}
+
+pub fn Running.connect(r: Running) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
+    std.sys.Net.connect(std.sys.SocketAddr.localhost(r.port), .None)?
+}
+
+pub struct Reply { status: u16, head: str, body: Vec<u8> }
+
+/// The value of a header of the answer, or nothing.
+pub fn Reply.says(r: Reply, name: str) -> str {
+    let at = r.head.find("\r\n$name: ") ?? return ""
+    let from = at + name.len() + 4
+    r.head[from..from + (r.head[from..].find("\r\n") ?? 0)].clone()
+}
+
+pub fn Reply.has(r: Reply, name: str) -> bool { r.head.contains("\r\n$name: ") }
+
+/// The next answer on a connection. `bare` when the request was one for which there is no body.
+priv fn next_reply(fd: std.os.Fd, mut rx: std.bytes.Bytes, bare: bool) -> Reply needs { std.sys.Net } fails { std.sys.IoError } {
+    let end = rx.len()
+    loop {
+        end = std.bytes.find(rx, 0, rx.len(), "\r\n\r\n")
+        if end < rx.len() { break }
+        if std.sys.Net.recv(fd, mut rx)? == 0 { fail std.sys.io(.UnexpectedEof, "no answer") }
+    }
+    let head = std.bytes.to_str(rx.view_of()[..end + 2]) ?? ""
+    let r = Reply { status: std.num.parse_u16(head[9..12]) ?? 0, head: head, body: [] }
+    let length = if bare { 0 } else { std.num.parse_u64(r.says("content-length")) ?? 0 }
+    while rx.len() < end + 4 + length { if std.sys.Net.recv(fd, mut rx)? == 0 { fail std.sys.io(.UnexpectedEof, "half an answer") } }
+    r.body.push_bytes(rx.view_of()[end + 4..end + 4 + length])
+    rx.consume(end + 4 + length)
+    r
+}
+
+/// Ask for one thing on a connection of its own.
+pub fn Running.ask(r: Running, method: str, path: str, headers: str) -> Reply needs { std.sys.Net } fails { std.sys.IoError } {
+    let fd = r.connect()?
+    defer std.sys.Net.close_quiet(move fd)
+    std.sys.Net.send(fd, "$method $path HTTP/1.1\r\nHost: a\r\n$headers\r\n")?
+    let rx = std.bytes.Bytes.new()
+    let reply = next_reply(fd, mut rx, method == "HEAD")?
+    assert rx.is_empty()
+    reply
+}
+
+pub fn Running.get(r: Running, path: str) -> Reply needs { std.sys.Net } fails { std.sys.IoError } { r.ask("GET", path, "")? }
+pub fn Running.status(r: Running, path: str) -> u16 needs { std.sys.Net } fails { std.sys.IoError } { r.get(path)?.status }
+
+/// How the server writes the tag of these bytes.
+priv fn etag_of(bytes: [u8]) -> str { "\"sha256-${Tag.of(bytes).hash()}\"" }
+
+test "a server answers, one request after another, and stops when it is let go" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        Stock.plain("r1").write(dir)?
+        let r = Running.start(dir)?
+        defer r.stop()
+        let fd = r.connect()?
+        defer std.sys.Net.close_quiet(move fd)
+        std.sys.Net.send(fd, "GET /healthz HTTP/1.1\r\n\r\nHEAD /healthz HTTP/1.1\r\n\r\nPOST / HTTP/1.1\r\nContent-Length: 5\r\n\r\nhelloGET /none HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\nGET /v1/release HTTP/1.1\r\nConnection: close\r\n\r\n")?
+        let rx = std.bytes.Bytes.new()
+        let health = next_reply(fd, mut rx, false)?
+        assert health.status == 200 && health.body.view_of() == b"{}" && health.says("cache-control") == "no-store"
+        assert next_reply(fd, mut rx, true)?.says("content-length") == "2"
+        assert next_reply(fd, mut rx, false)?.status == 405
+        assert next_reply(fd, mut rx, false)?.status == 404
+        let last = next_reply(fd, mut rx, false)?
+        assert last.body == std.sys.Fs.read("$dir/current.json")? && last.says("connection") == "close"
+        assert std.sys.Net.recv(fd, mut rx)? == 0
+    }
+}
+
+test "what is being sent is finished before a server stops" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let stock = Stock.plain("r1")
+        // More than sockets hold, so that the server waits for the client.
+        stock.overview = Vec.filled(24_000_000, 7)
+        stock.write(dir)?
+        let r = Running.start(dir)?
+        defer r.stop()
+        let idle = r.connect()?
+        defer std.sys.Net.close_quiet(move idle)
+        let rest = std.bytes.Bytes.new()
+        std.sys.Net.send(idle, "GET /healthz HTTP/1.1\r\n\r\n")?
+        assert next_reply(idle, mut rest, false)?.status == 200
+        let busy = r.connect()?
+        defer std.sys.Net.close_quiet(move busy)
+        let rx = std.bytes.Bytes.new()
+        std.sys.Net.send(busy, "GET /v1/o/${Tag.of(stock.overview).hash()}.pmtiles HTTP/1.1\r\n\r\n")?
+        let _ = std.sys.Net.recv(busy, mut rx)?
+        // One client that does not read holds up nobody else.
+        assert r.status("/v1/r/r1/t/osm/12/0/0")? == 200
+        r.end()?
+        assert std.sys.Net.recv(idle, mut rest)? == 0
+        assert next_reply(busy, mut rx, false)?.body == stock.overview
+        assert std.sys.Net.recv(busy, mut rx)? == 0
+    }
+}

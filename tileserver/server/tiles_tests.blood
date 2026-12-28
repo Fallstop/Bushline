@@ -1,0 +1,176 @@
+namespace tiles
+
+priv const KEPT: str = "public, max-age=31536000, immutable, no-transform"
+
+test "tiles and the JSON about them" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        Stock.plain("r1").write(dir)?
+        let r = Running.start(dir)?
+        defer r.stop()
+        for (z, x) in [(11u8, 0u32), (12, 0), (12, 1), (13, 2)] {
+            let path = "/v1/r/r1/t/osm/$z/$x/0"
+            // The second time its hash is known and the kernel sends it.
+            for _ in 0..2 {
+                let a = r.ask("GET", path, "Range: bytes=0-0\r\n")?
+                assert a.status == 200 && a.body == tile_at(z, x)
+                assert a.says("content-type") == "application/vnd.mapbox-vector-tile" && a.says("content-encoding") == "gzip"
+                assert a.says("cache-control") == KEPT && a.says("etag") == etag_of(a.body)
+                let h = r.ask("HEAD", path, "")?
+                assert h.status == 200 && h.says("content-length") == a.says("content-length")
+                assert r.ask("GET", path, "If-None-Match: ${a.says("etag")}\r\n")?.status == 304
+            }
+        }
+        for place in ["13/0/0", "12/2/0", "13/3/0"] {
+            let a = r.get("/v1/r/r1/t/osm/$place")?
+            assert a.status == 204 && !a.has("content-length") && a.says("cache-control") == KEPT
+        }
+        for path in [
+            "/v1/r/r1/t/osm/10/0/0", "/v1/r/r1/t/osm/14/0/0", "/v1/r/r1/t/osm/32/0/0", "/v1/r/r1/t/osm/12/4096/0", "/v1/r/r1/t/osm/12/0/4096",
+            "/v1/r/r1/t/osm/-1/0/0", "/v1/r/r1/t/osm/+12/0/0", "/v1/r/R1/layers/osm.json", "/v1/r/r1/t/no/12/0/0", "/v1/release?", "/v1/%72elease",
+        ] {
+            let a = r.get(path)?
+            assert a.status == 404 && a.says("cache-control") == "no-store" && a.body.is_empty()
+        }
+        for (path, keeping) in [("/v1/release", "no-cache"), ("/v1/r/r1/layers/osm.json", KEPT), ("/v1/r/r1/layers/osm/cells.json", KEPT)] {
+            let a = r.get(path)?
+            assert a.status == 200 && a.says("content-type") == "application/json" && a.says("cache-control") == keeping
+            assert a.says("etag") == etag_of(a.body)
+            let h = r.ask("HEAD", path, "Range: bytes=1-2\r\n")?
+            assert h.status == 200 && h.says("content-length") == "${a.body.len()}"
+            assert r.ask("GET", path, "If-None-Match: ${a.says("etag")}\r\n")?.status == 304
+            assert r.ask("GET", path, "If-Match: bad\r\n")?.status == 412
+        }
+        assert r.status("/healthz")? == 200
+    }
+}
+
+test "releases come and go under a running server" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        Stock.plain("r1").write(dir)?
+        let r = Running.start(dir)?
+        defer r.stop()
+        let old = r.get("/v1/release")?.body
+        let next = Stock.plain("r2")
+        next.retained.push("r1")
+        next.write(dir)?
+        assert r.status("/v1/r/r1/layers/osm.json")? == 200
+        let new = r.get("/v1/release")?.body
+        assert new != old
+        // The next request sees each swap, and always a whole file.
+        for n in 0u64..30 {
+            std.sys.Fs.write_atomic("$dir/current.json", if n % 2 == 0 { old } else { new })?
+            for _ in 0..3 { assert r.get("/v1/release")?.body == (if n % 2 == 0 { old.view_of() } else { new.view_of() }) }
+        }
+        Stock.plain("r3").write(dir)?
+        assert r.status("/v1/r/r1/layers/osm.json")? == 404 && r.status("/v1/r/r2/t/osm/12/0/0")? == 404
+        assert r.status("/v1/r/r3/t/osm/12/0/0")? == 200
+        for bad in ["{}", " ".repeat(RECORD_LIMIT + 1)] {
+            std.sys.Fs.write_atomic("$dir/current.json", bad)?
+            assert r.status("/v1/release")? == 503 && r.status("/v1/r/r3/t/osm/12/0/0")? == 503
+        }
+        std.sys.Fs.remove("$dir/current.json")?
+        assert r.status("/healthz")? == 503 && r.status("/not-a-route")? == 404
+    }
+}
+
+test "JSON is sent as gzip to those who ask for it" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        Stock.plain("r1").write(dir)?
+        let r = Running.start(dir)?
+        defer r.stop()
+        for path in ["/v1/release", "/v1/r/r1/layers/osm.json", "/v1/r/r1/layers/osm/cells.json"] {
+            let plain = r.get(path)?
+            let tag = plain.says("etag")
+            assert !plain.has("content-encoding") && plain.says("vary") == "accept-encoding" && tag == etag_of(plain.body)
+            for refusal in ["identity", "gzip;q=0", "br, gzip; q=0.0", "deflate", "*", "gzip, gzip;q=0", "gzip;q=abc", "gzip; q =0", "gzip;q=2"] {
+                let a = r.ask("GET", path, "Accept-Encoding: $refusal\r\n")?
+                assert !a.has("content-encoding") && a.body == plain.body
+            }
+            for accept in ["gzip", "br, GZIP;q=0.5", "x-gzip", "deflate,gzip"] {
+                let wants = "Accept-Encoding: $accept\r\n"
+                let a = r.ask("GET", path, wants)?
+                let own = a.says("etag")
+                assert a.status == 200 && a.says("content-encoding") == "gzip" && a.says("vary") == "accept-encoding"
+                assert a.says("content-type") == "application/json" && a.body.len() < plain.body.len() && own == etag_of(a.body)
+                assert std.compress.gzip.decompress(a.body, 1 << 20)? == plain.body
+                // Each form is known by the tag of its own bytes, and by no other.
+                let fresh = r.ask("GET", path, "${wants}If-None-Match: $own\r\n")?
+                assert fresh.status == 304 && fresh.says("vary") == "accept-encoding"
+                assert r.ask("GET", path, "${wants}If-None-Match: $tag\r\n")?.status == 200
+                assert r.ask("GET", path, "If-None-Match: $own\r\n")?.status == 200
+                let h = r.ask("HEAD", path, wants)?
+                assert h.says("content-encoding") == "gzip" && h.says("content-length") == "${a.body.len()}" && h.says("etag") == own
+                let other = r.ask("GET", path, "${wants}If-Match: $tag\r\n")?
+                assert other.status == 412 && !other.has("vary")
+            }
+        }
+        let missing = r.ask("GET", "/v1/r/r1/layers/none.json", "Accept-Encoding: gzip\r\n")?
+        assert missing.status == 404 && !missing.has("vary")
+        let tile = r.ask("GET", "/v1/r/r1/t/osm/12/0/0", "Accept-Encoding: identity\r\n")?
+        assert tile.says("content-encoding") == "gzip" && !tile.has("vary")
+    }
+}
+
+/// The answers to requests that are sent together on one HTTP/2 connection, by status and body.
+priv fn Running.streams(r: Running, asks: Vec<(str, str)>) -> Vec<(str, Vec<u8>)>
+    needs { std.sys.Net } fails { std.sys.IoError, http.H2Error } {
+    let fd = r.connect()?
+    defer std.sys.Net.close_quiet(move fd)
+    let tx = std.bytes.Bytes.new()
+    let h2 = http.H2Conn.open(.Client, http.H2Config { max_body: 1 << 24, max_buffered: 1 << 26 }, mut tx)
+    let ids: Vec<u32> = []
+    for (method, path) in asks {
+        let fields = [
+            http.H2Field.new(":method", method), http.H2Field.new(":scheme", "http"), http.H2Field.new(":authority", "a"), http.H2Field.new(":path", path),
+        ]
+        ids.push(h2.request(http.H2Message { headers: fields.to_vec() }, mut tx)?)
+    }
+    let out: Vec<(str, Vec<u8>)> = []
+    for _ in ids { out.push(("", [])) }
+    let rx = std.bytes.Bytes.new()
+    let at: u64 = 0
+    let left = ids.len()
+    while left > 0 {
+        std.sys.Net.send(fd, tx)?
+        tx.clear()
+        match move h2.receive(rx, mut at, mut tx)? {
+            .Some(.Message { stream, message }) => {
+                let k = ids.find_index({ id => id == stream }) ?? 0
+                out[k] = (std.bytes.to_str(message.headers[0].value) ?? "", message.body.clone())
+                left -= 1
+            },
+            .Some(_) => fail std.sys.io(.Invalid, "a stream was reset"),
+            .None => if std.sys.Net.recv(fd, mut rx)? == 0 { fail std.sys.io(.UnexpectedEof, "no answer") },
+        }
+    }
+    out
+}
+
+test "HTTP/2 for a client that knows the server speaks it" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let stock = Stock.plain("r1")
+        stock.overview = Vec.filled(3_000_000, 7)
+        stock.write(dir)?
+        let r = Running.start(dir)?
+        defer r.stop()
+        let whole = "/v1/o/${Tag.of(stock.overview).hash()}.pmtiles"
+        let answers = r.streams([
+            ("GET", "/v1/release"), ("GET", whole.clone()), ("GET", "/v1/r/r1/t/osm/12/0/0"), ("HEAD", whole.clone()), ("GET", "/v1/r/r1/t/osm/13/0/0"),
+            ("GET", "/none"), ("POST", "/healthz"), ("GET", whole.clone()),
+        ])?
+        assert answers[0].0 == "200" && answers[0].1 == std.sys.Fs.read("$dir/current.json")?
+        assert answers[1].0 == "200" && answers[1].1 == stock.overview
+        assert answers[2].0 == "200" && answers[2].1 == tile_at(12, 0)
+        assert answers[3].0 == "200" && answers[3].1.is_empty()
+        assert answers[4].0 == "204" && answers[5].0 == "404" && answers[6].0 == "405"
+        assert answers[7].1 == stock.overview
+    }
+}

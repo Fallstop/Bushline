@@ -1,0 +1,171 @@
+namespace tiles
+
+// Stores for tests, written the way the publisher writes them but for what the server does not look at.
+
+/// What a release has. Its one layer is `osm`, in cells of zoom 12 along the top of the map.
+pub struct Stock {
+    release: str = "r1"
+    retained: Vec<str> = []
+    /// The archive of zoom 11.
+    overview: Vec<u8>
+    /// The archive of the cell at `x` and the deepest zoom in it.
+    cells: Vec<(u64, u64, Vec<u8>)>
+    /// The deepest zoom of the layer.
+    deepest: u64 = 13
+    datasets: Vec<Guide> = []
+}
+
+/// A dataset: its GeoJSON files by id, and its photos.
+pub struct Guide { id: str, files: Vec<(str, str)>, photos: Vec<Vec<u8>> = [] }
+
+/// The tile at a spot in the plain stock.
+priv fn tile_at(z: u8, x: u32) -> Vec<u8> { std.compress.gzip.compress("tile $z/$x/0 of the stock") }
+
+/// A release with tiles at 11/0/0, 12/0/0, 12/1/0 and 13/2/0.
+pub fn Stock.plain(release: str) -> Stock {
+    Stock {
+        release: release.clone(),
+        overview: archive_of([(Spot { z: 11, x: 0, y: 0 }, tile_at(11, 0))], 0),
+        cells: [
+            (0, 12, archive_of([(Spot { z: 12, x: 0, y: 0 }, tile_at(12, 0))], 0)),
+            (1, 13, archive_of([(Spot { z: 12, x: 1, y: 0 }, tile_at(12, 1)), (Spot { z: 13, x: 2, y: 0 }, tile_at(13, 2))], 0)),
+        ],
+    }
+}
+
+/// An archive of these tiles, which are in the order of their ids. With `leaves`, so many of them share a leaf directory.
+priv fn archive_of(tiles: Vec<(Spot, Vec<u8>)>, leaves: u64) -> Vec<u8> {
+    let entries: Vec<Entry> = []
+    let data: Vec<u8> = []
+    for (spot, bytes) in tiles {
+        entries.push(Entry { id: spot.id(), offset: data.len(), length: bytes.len(), run: 1 })
+        data.push_bytes(bytes)
+    }
+    archive_with(entries, data, leaves)
+}
+
+priv fn archive_with(entries: Vec<Entry>, data: Vec<u8>, leaves: u64) -> Vec<u8> {
+    let below: Vec<u8> = []
+    let root: Vec<Entry> = entries.clone()
+    if leaves > 0 {
+        root.clear()
+        let at: u64 = 0
+        while at < entries.len() {
+            let leaf = directory_encode(entries.view_of()[at..std.num.min(at + leaves, entries.len())])
+            root.push(Entry { id: entries[at].id, offset: below.len(), length: leaf.len(), run: 0 })
+            below.push_bytes(leaf)
+            at += leaves
+        }
+    }
+    let top = directory_encode(root)
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(b"PMTiles\x03")
+    let at: u64 = HEADER_BYTES
+    // The root directory, the metadata, the leaves and the tiles.
+    for n in [top.len(), 2u64, below.len(), data.len()] {
+        out.push_u64_le(at)
+        out.push_u64_le(n)
+        at += n
+    }
+    while out.len() < HEADER_BYTES { out.push_byte(0) }
+    // Plain directories, gzip tiles, MVT.
+    for (place, byte) in [(97u64, 1u8), (98, 2), (99, 1), (101, 26)] { out.set(place, byte) }
+    out.push_bytes(top)
+    out.push_str("{}")
+    out.push_bytes(below)
+    out.push_bytes(data)
+    out.into_vec()
+}
+
+priv fn stock_file(path: str, bytes: [u8]) -> Sealed needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? ".")?
+    std.sys.Fs.write_atomic(path, bytes)?
+    Sealed { bytes: bytes.len(), sha256: Tag.of(bytes) }
+}
+
+priv fn stock_object(dir: str, kind: Kind, bytes: [u8]) -> Sealed needs { std.sys.Fs } fails { std.sys.IoError } {
+    stock_file((Named { kind, tag: Tag.of(bytes) }).path(dir), bytes)?
+}
+
+priv const STOCK_SOURCE: str = "[{\"id\":\"a\",\"licence\":\"CC-BY-4.0\",\"licenceUrl\":\"https://example.org/\",\"licensors\":[],\"producers\":[],\"title\":\"A\"}]"
+
+/// Write the release into the store and make it the current one.
+pub fn Stock.write(s: Stock, dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let home = "$dir/releases/${s.release}"
+    let cells: Vec<CellRecord> = []
+    for (x, maxzoom, archive) in s.cells {
+        let o = stock_object(dir, .Archive, archive)?
+        cells.push(CellRecord { bytes: o.bytes, maxzoom, minzoom: 12, sha256: o.sha256, x, y: 0 })
+    }
+    let count = cells.len()
+    let index = stock_file("$home/layers/osm/cells.json", std.json.encode(CellsFile {
+        cell_zoom: 12, cells: move cells, layer: "osm", release: s.release.clone(), schema_version: 1,
+    }))?
+    let overview = stock_object(dir, .Archive, s.overview)?
+    let layer = LayerFile {
+        attribution: "Nobody", bounds: [170.0, -45.0, 175.0, -40.0], name: "test fixture", tilejson: "3.0.0", tiles: [tiles_url(s.release, "osm")],
+        maxzoom: s.deepest, minzoom: 11, vector_layers: "[{\"id\":\"roads\"}]",
+        bushline: LayerDetails {
+            cell_zoom: 12, cells: IndexRecord { bytes: index.bytes, count, sha256: index.sha256, url: cells_url(s.release, "osm") },
+            format: .Mvt, kind: .Vector, tile_compression: .Gzip, tile_size: 256, sources: STOCK_SOURCE, schema: "{\"name\":\"test\",\"version\":\"1\"}",
+            overview: .Some(ArchiveRecord { bytes: overview.bytes, maxzoom: 11, minzoom: 11, sha256: overview.sha256 }),
+        },
+    }
+    let file = stock_file("$home/layers/osm.json", std.json.encode(layer))?
+    let datasets: Vec<FileRecord> = []
+    for g in s.datasets {
+        let d = stock_file("$home/datasets/${g.id}.json", std.json.encode(g.file(dir, home)?))?
+        datasets.push(FileRecord { bytes: d.bytes, id: g.id.clone(), sha256: d.sha256, url: dataset_url(s.release, g.id) })
+    }
+    let record = std.json.encode(ReleaseFile {
+        datasets: move datasets, published: "2026-11-01T00:00:00Z", release: s.release.clone(), retained: s.retained.clone(), schema_version: 1,
+        layers: [FileRecord { bytes: file.bytes, id: "osm", sha256: file.sha256, url: layer_url(s.release, "osm") }],
+    })
+    let _ = stock_file("$home/release.json", record)?
+    let _ = stock_file("$dir/current.json", record)?
+}
+
+/// Write the dataset's objects, and answer the file that lists them.
+priv fn Guide.file(g: Guide, dir: str, home: str) -> DatasetFile needs { std.sys.Fs } fails { std.sys.IoError } {
+    let files: Vec<DatasetObject> = []
+    for (id, text) in g.files {
+        let o = stock_object(dir, .Dataset, std.compress.gzip.compress(text))?
+        files.push(DatasetObject {
+            bytes: o.bytes, compression: "gzip", content: Sealed { bytes: text.len(), sha256: Tag.of(text) }, features: 1, format: "geojson",
+            id: id.clone(), sha256: o.sha256, url: (Named { kind: .Dataset, tag: o.sha256 }).url(),
+        })
+    }
+    let photos: Vec<Photo> = []
+    let total: u64 = 0
+    for bytes in g.photos {
+        let o = stock_object(dir, .Photo, bytes)?
+        photos.push(Photo { tag: o.sha256, bytes: o.bytes })
+        total += o.bytes
+    }
+    photos.sort_by({ a, b => a.tag.hash().cmp(b.tag.hash()) })
+    let media: Option<MediaRecord> = .None
+    if !photos.is_empty() {
+        let index = stock_file("$home/datasets/${g.id}.media.json", std.json.encode(photos))?
+        media = .Some(MediaRecord { bytes: total, format: "avif", index, objects: photos.len() })
+    }
+    DatasetFile {
+        attribution: "Nobody", files: move files, id: g.id.clone(), media: move media, name: "Guide", schema_version: 1,
+        snapshot_date: "2026-11-03", sources: STOCK_SOURCE,
+    }
+}
+
+/// A folder for a test's store. Memory file systems, as /tmp often is, cannot tell what is in the page cache, so it is on disk.
+priv fn stock_folder() -> str needs { std.os.Libc } fails { std.os.Errno } { std.os.temp_dir("/var/tmp", "bushline-tiles")? }
+
+test "the stock is a release the app takes" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let stock = Stock.plain("r1")
+        stock.datasets.push(Guide { id: "doc", files: [("huts", "{}")], photos: [b"a", b"bb"] })
+        stock.write(dir)?
+        let _ = check_layer(std.sys.Fs.read("$dir/releases/r1/layers/osm.json")?)?
+        let (snapshot, _) = Snapshot.current(dir)?
+        assert snapshot.objects.len() == 6 && snapshot.documents.len() == 4
+    }
+}
