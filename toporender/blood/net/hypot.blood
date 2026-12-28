@@ -1,0 +1,69 @@
+namespace net
+
+// Lengths. The hypotenuse is the double nearest to the true one, which leaves no choice of last bits: what a
+// way costs, and so which of two is taken, is the same everywhere.
+
+/// What a correction may be off by, in parts of the length: far above its rounding, far below a last bit.
+priv const HYPOT_DOUBT: f64 = 1.0 / 9_903_520_314_283_042_199_192_993_792.0
+
+@inline priv fn hypot(x: f64, y: f64) -> f64 {
+    let (xx, xx_low) = square(x)
+    let (yy, yy_low) = square(y)
+    let sum = xx + yy
+    let r = sum.sqrt()
+    if !(r > 0.0 && r < std.f64.INFINITY) { return hypot_odd(x, y) }
+    let (rr, rr_low) = square(r)
+    let (most, least) = if xx > yy { (xx, yy) } else { (yy, xx) }
+    let lost = least - (sum - most)
+    // What r² lacks of x² + y² says how far r is off, which is under two last bits.
+    let correction = ((sum - rr) + (lost + (xx_low + yy_low - rr_low))) / (r + r)
+    let doubt = r * HYPOT_DOUBT
+    let up = r + (correction + doubt)
+    if up == r + (correction - doubt) { up } else { hypot_close(x, y, up) }
+}
+
+/// The hypotenuse of whole numbers of up to 26 bits, whose squares add up exactly.
+@inline priv fn hypot_whole(dx: f64, dy: f64) -> f64 { (dx * dx + dy * dy).sqrt() }
+
+/// x² in two doubles that add up to it, by Dekker's halves.
+@inline priv fn square(x: f64) -> (f64, f64) {
+    let p = x * x
+    let far = x * 134_217_729.0
+    let high = far - (far - x)
+    let low = x - high
+    (p, ((high * high - p) + 2.0 * high * low) + low * low)
+}
+
+@inline(never) priv fn hypot_odd(x: f64, y: f64) -> f64 {
+    if x.is_infinite() || y.is_infinite() { std.f64.INFINITY } else { (x * x + y * y).sqrt() }
+}
+
+/// For a length so near the middle between two doubles that only exact sums tell which is nearer: `up` or the one below.
+@inline(never) priv fn hypot_close(x: f64, y: f64, up: f64) -> f64 {
+    let down = std.f64.from_bits(up.to_bits() - 1)
+    let half = (up - down) * 0.5
+    let (xx, xx_low) = square(x)
+    let (yy, yy_low) = square(y)
+    let (dd, dd_low) = square(down)
+    // x² + y² - (down + half)²
+    let side = sum_exactly([xx, xx_low, yy, yy_low, -dd, -dd_low, -2.0 * down * half, -half * half])
+    if side > 0.0 || (side == 0.0 && up.to_bits() & 1 == 0) { up } else { down }
+}
+
+/// Something of the sign of the sum, after Shewchuk: `parts` never overlap, so the last that is not nought decides.
+priv fn sum_exactly(terms: [f64; 8]) -> f64 {
+    let parts: [f64; 8] = [0.0; 8]
+    for i in 0..8 {
+        let v = terms[i]
+        for j in 0..i {
+            let t = v + parts[j]
+            let z = t - v
+            parts[j] = (v - (t - z)) + (parts[j] - z)
+            v = t
+        }
+        parts[i] = v
+    }
+    let sign: f64 = 0.0
+    for p in parts { if p != 0.0 { sign = p } }
+    sign
+}

@@ -1,0 +1,87 @@
+namespace net
+
+/// The first bytes of a network file.
+pub const MAGIC: [u8; 8] = b"TOPONETW"
+/// The format this package reads and writes.
+pub const VERSION: u64 = 1
+/// Bytes of a file needed to learn the header's length: the magic and a number of 32 bits.
+pub const PREFIX: u64 = 12
+
+/// Where a tile's block lies in the file.
+@derive(Copy, Eq, Show)
+pub struct TileEntry { pub key: TileKey, pub offset: u64, pub len: u64 }
+
+/// Everything of a file before its first tile: the lattice, where the data came from, and the tiles.
+pub struct Header {
+    pub grid: Grid
+    /// What the data is as of: a date, or empty. Never the time of the build, so the same data makes the same file.
+    pub built: str
+    /// One attribution line for each source.
+    pub sources: Vec<str>
+    /// By rows from the south, each from the west.
+    pub tiles: Vec<TileEntry>
+}
+
+/// The header's length, from the first `PREFIX` bytes of a file. Fetch that many, then `Header.read`.
+pub fn Header.len_of(prefix: [u8]) -> u64 fails { NetError } {
+    if !prefix.starts_with(MAGIC) { fail .NotANetwork }
+    if prefix.len() < PREFIX { fail .Truncated }
+    std.bytes.load_u32_le(prefix, 8).to_u64()
+}
+
+/// Reads the start of a file, which holds at least its header.
+pub fn Header.read(head: [u8]) -> Header fails { NetError } {
+    let len = Header.len_of(head)?
+    if len < PREFIX || len > head.len() { fail .Truncated }
+    let w = wire_new(head[PREFIX..len])
+    let version = wire_uint(mut w)?
+    if version != VERSION { fail .Version(version) }
+    let quantum = wire_f64(mut w)?
+    let tile = wire_uint(mut w)?
+    if !(quantum > 0.0 && quantum.is_finite()) || tile == 0 || tile > std.i32.MAX.to_u64() { fail .BadGrid }
+    let built = wire_text(mut w)?
+    let sources: Vec<str> = []
+    for _ in 0..wire_count(mut w)? { sources.push(wire_text(mut w)?) }
+    let tiles: Vec<TileEntry> = []
+    let key = TileKey { x: 0, y: 0 }
+    let offset = len
+    for _ in 0..wire_count(mut w)? {
+        let last = key
+        key = TileKey { x: wire_step(mut w, key.x)?, y: wire_step(mut w, key.y)? }
+        if !tiles.is_empty() && !key_before(last, key) { fail .BadIndex }
+        if !tile_fits(key.x, tile) || !tile_fits(key.y, tile) { fail .OutOfRange }
+        let n = wire_uint(mut w)?
+        tiles.push(TileEntry { key, offset, len: n })
+        offset = offset.wrapping_add(n)
+    }
+    Header { grid: Grid { quantum, tile: tile.to_i32() }, built: move built, sources: move sources, tiles: move tiles }
+}
+
+/// Whether a column or row of tiles lies on the lattice.
+priv fn tile_fits(key: i32, tile: u64) -> bool {
+    let start = key.to_i64() * tile.to_i64()
+    start >= std.i32.MIN.to_i64() && start + tile.to_i64() <= std.i32.MAX.to_i64()
+}
+
+/// Whether a tile comes before another in the file.
+@inline priv fn key_before(a: TileKey, b: TileKey) -> bool { a.y < b.y || (a.y == b.y && a.x < b.x) }
+
+/// The number of a tile, which is its place in the file.
+pub fn Header.tile_at(h: Header, key: TileKey) -> Option<u32> {
+    let i = h.tiles.view_of().partition_point { t => key_before(t.key, key) }
+    if i < h.tiles.len() && h.tiles[i].key == key { .Some(i.to_u32()) } else { .None }
+}
+
+/// The tiles there are that touch a box, in the order of the file.
+pub fn Header.tiles_in(h: Header, min: Place, max: Place) -> Vec<u32> {
+    let a = h.grid.key(min)
+    let b = h.grid.key(max)
+    let out: Vec<u32> = []
+    let first = h.tiles.view_of().partition_point { t => key_before(t.key, a) }
+    for i in first..h.tiles.len() {
+        let key = h.tiles[i].key
+        if key.y > b.y { break }
+        if key.x >= a.x && key.x <= b.x { out.push(i.to_u32()) }
+    }
+    out
+}

@@ -1,0 +1,127 @@
+namespace net
+
+/// A point in steps of the lattice, on it or between.
+@derive(Copy, Eq, Show)
+pub struct Spot { pub x: f64, pub y: f64 }
+
+@inline priv fn place_spot(p: Place) -> Spot { Spot { x: p.x.to_f64(), y: p.y.to_f64() } }
+
+pub fn Ground.to_spot(p: Ground, grid: Grid) -> Spot { Spot { x: p.x / grid.quantum, y: p.y / grid.quantum } }
+pub fn Spot.to_ground(p: Spot, grid: Grid) -> Ground { Ground { x: p.x * grid.quantum, y: p.y * grid.quantum } }
+
+/// A place on an edge near a point.
+@derive(Copy)
+pub struct Snap {
+    pub tile: u32
+    pub edge: u32
+    pub at: Spot
+    /// Metres along the edge from its near end.
+    pub along: f64
+    /// Metres from the point to the edge.
+    pub dist: f64
+}
+
+/// These tiles must be inserted first, and the question asked again.
+pub struct NeedTiles { pub tiles: Vec<u32> }
+
+/// What makes two copies of an edge the same edge, whichever tile and direction each was read in: its junctions,
+/// the lower first, its length and its points.
+@derive(Copy, Eq)
+priv struct EdgeKey { priv a: NodeId, priv b: NodeId, priv len: u32, priv points: i64 }
+
+/// A snap's edge, and the metres along it from its lower junction.
+@derive(Copy)
+priv struct Keyed { priv key: EdgeKey, priv along: f64 }
+
+priv fn snap_key(g: Graph, s: Snap, mut line: Vec<Place>) -> Keyed {
+    let tile = g.tile(s.tile)
+    let e = tile.edges[s.edge.to_u64()]
+    let a = NodeId { tile: s.tile, node: e.a }
+    let b = tile.far(s.tile, e)
+    tile.line(s.edge, mut line)
+    let points: i64 = 0
+    for p in line { points = points.wrapping_add(p.x.to_i64() * 31 + p.y.to_i64()) }
+    if a.tile < b.tile || (a.tile == b.tile && a.node <= b.node) {
+        Keyed { key: EdgeKey { a, b, len: e.len.to_bits(), points }, along: s.along }
+    } else {
+        Keyed { key: EdgeKey { a: b, b: a, len: e.len.to_bits(), points }, along: e.len.to_f64() - s.along }
+    }
+}
+
+/// The nearest place on a line, how far along it that is in steps, and the square of the distance to it.
+@derive(Copy)
+priv struct Nearest { priv along: f64, priv at: Spot, priv square: f64 }
+
+priv fn nearest_on(line: [Place], p: Spot) -> Nearest {
+    let best = Nearest { along: 0.0, at: place_spot(line[0]), square: std.f64.INFINITY }
+    let run: f64 = 0.0
+    for i in 1..line.len() {
+        let a = place_spot(line[i - 1])
+        let b = place_spot(line[i])
+        let dx = b.x - a.x
+        let dy = b.y - a.y
+        let square = dx * dx + dy * dy
+        let t = if square == 0.0 { 0.0 } else { clamp_unit(((p.x - a.x) * dx + (p.y - a.y) * dy) / square) }
+        let at = Spot { x: a.x + dx * t, y: a.y + dy * t }
+        let away = (at.x - p.x) * (at.x - p.x) + (at.y - p.y) * (at.y - p.y)
+        let len = square.sqrt()
+        if away < best.square { best = Nearest { along: run + len * t, at, square: away } }
+        run += len
+    }
+    best
+}
+
+@inline priv fn clamp_unit(t: f64) -> f64 { if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t } }
+
+/// Usable edges near `p`, nearest first: all within the profile's reach, or failing that the single nearest within
+/// its far reach. `wide` takes the nearest edges within the far reach whatever is close, for when the first choice
+/// led nowhere.
+priv fn snaps(g: Graph, profile: Profile, p: Spot, wide: bool) -> Vec<Snap> fails { NeedTiles } {
+    if wide { return snaps_within(g, profile, p, profile.far_reach, profile.candidates)? }
+    let near = snaps_within(g, profile, p, profile.reach, profile.candidates)?
+    if !near.is_empty() { return move near }
+    snaps_within(g, profile, p, profile.far_reach, 1)?
+}
+
+/// The nearest usable place on the network within `reach` metres of `p`, for moving a tapped point onto the line
+/// beside it.
+pub fn Graph.nearest(g: Graph, profile: Profile, p: Spot, reach: f64) -> Option<Snap> fails { NeedTiles } {
+    snaps_within(g, profile, p, reach, 1)?.get_cloned(0)
+}
+
+/// The `most` nearest usable edges within `reach` metres.
+priv fn snaps_within(g: Graph, profile: Profile, p: Spot, reach: f64, most: u64) -> Vec<Snap> fails { NeedTiles } {
+    let quantum = g.header.grid.quantum
+    let r = reach / quantum
+    let min = Place { x: (p.x - r).floor().to_i32(), y: (p.y - r).floor().to_i32() }
+    let max = Place { x: (p.x + r).ceil().to_i32(), y: (p.y + r).ceil().to_i32() }
+    let missing = g.missing(min, max)
+    if !missing.is_empty() { fail NeedTiles { tiles: move missing } }
+    let found: Vec<Snap> = []
+    let line: Vec<Place> = []
+    for index in g.header.tiles_in(min, max) {
+        let tile = g.tile(index)
+        for i in 0..tile.bounds.len() {
+            let b = tile.bounds[i]
+            if b.min.x > max.x || b.max.x < min.x || b.min.y > max.y || b.max.y < min.y { continue }
+            if !profile.cost(tile.attrs[tile.edges[i].attr.to_u64()]).is_finite() { continue }
+            tile.line(i.to_u32(), mut line)
+            let near = nearest_on(line, p)
+            if near.square <= r * r {
+                found.push(Snap { tile: index, edge: i.to_u32(), at: near.at, along: near.along * quantum, dist: near.square.sqrt() * quantum })
+            }
+        }
+    }
+    found.sort_by { a, b => a.dist.cmp(b.dist) }
+    // An edge between two tiles is in both; one copy is enough.
+    let kept: Vec<Snap> = []
+    let keys: Vec<EdgeKey> = []
+    for s in found {
+        if kept.len() == most { break }
+        let key = snap_key(g, s, mut line).key
+        if keys.contains(key) { continue }
+        keys.push(key)
+        kept.push(s)
+    }
+    move kept
+}

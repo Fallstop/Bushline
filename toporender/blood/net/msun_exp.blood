@@ -1,0 +1,102 @@
+namespace net
+
+// Exponentials and logarithms after FreeBSD's msun library, under the notice in `msun.blood`.
+
+/// ln 2 with room for multiples below it, and what is left.
+priv const LN2_HIGH: f64 = 6.93147180369123816490e-01
+priv const LN2_LOW: f64 = 1.90821492927058770002e-10
+
+/// ln(1 + x).
+priv fn msun_log1p(x: f64) -> f64 {
+    if x < -1.0 || x.is_nan() { return std.f64.NAN }
+    if x == -1.0 { return std.f64.NEG_INFINITY }
+    if x == std.f64.INFINITY || msun_high(x) < 0x3ca00000 { return x }
+    let hx = (x.to_bits() >> 32).to_u32()
+    let f = x
+    let c: f64 = 0.0
+    let k: f64 = 0.0
+    // Between √2/2 and √2, 1 + x is near enough to 1 as it is.
+    if !(hx < 0x3fda827a || (hx >= 0x80000000 && hx <= 0xbfd2bec4)) {
+        let u = 1.0 + x
+        let bits = u.to_bits()
+        let hu = (bits >> 32) + (0x3ff00000 - 0x3fe6a09e)
+        let power = (hu >> 20).to_i32() - 0x3ff
+        if power < 54 { c = (if power >= 2 { 1.0 - (u - x) } else { x - (u - 1.0) }) / u }
+        f = std.f64.from_bits(((hu & 0xfffff) + 0x3fe6a09e) << 32 | bits & 0xffff_ffff) - 1.0
+        k = power.to_f64()
+    }
+    let half = 0.5 * f * f
+    let s = f / (2.0 + f)
+    let z = s * s
+    let w = z * z
+    let even = w * (3.999999999940941908e-01 + w * (2.222219843214978396e-01 + w * 1.531383769920937332e-01))
+    let odd = z * (6.666666666666735130e-01 + w * (2.857142874366239149e-01 + w * (1.818357216161805012e-01 + w * 1.479819860511658591e-01)))
+    s * (half + (odd + even)) + (k * LN2_LOW + c) - half + f + k * LN2_HIGH
+}
+
+/// exp(x) - 1 for an x that is not negative and whose exponential is a double.
+priv fn msun_expm1(value: f64) -> f64 {
+    let hx = msun_high(value)
+    if hx < 0x3c900000 { return value }
+    let x = value
+    let c: f64 = 0.0
+    let k: i64 = 0
+    if hx > 0x3fd62e42 {
+        k = if hx < 0x3ff0a2b2 { 1 } else { (1.44269504088896338700e+00 * x + 0.5).to_i64() }
+        let t = k.to_f64()
+        let high = x - t * LN2_HIGH
+        let low = t * LN2_LOW
+        x = high - low
+        c = (high - x) - low
+    }
+    let half = 0.5 * x
+    let hxs = x * half
+    let r1 = 1.0 + hxs * (-3.33333333333331316428e-02 + hxs * (1.58730158725481460165e-03 + hxs * (-7.93650757867487942473e-05
+        + hxs * (4.00821782732936239552e-06 + hxs * -2.01099218183624371326e-07))))
+    let t = 3.0 - r1 * half
+    let e = hxs * ((r1 - t) / (6.0 - x * t))
+    if k == 0 { return x - (x * e - hxs) }
+    e = x * (e - c) - c - hxs
+    if k == 1 { return if x < -0.25 { -2.0 * (e - (x + 0.5)) } else { 1.0 + 2.0 * (x - e) } }
+    if k > 56 { return (x - e + 1.0) * std.f64.from_bits((0x3ff + k - 1).to_u64() << 52) * 2.0 - 1.0 }
+    let power = std.f64.from_bits((0x3ff + k).to_u64() << 52)
+    let inverse = std.f64.from_bits((0x3ff - k).to_u64() << 52)
+    if k < 20 { (x - e + (1.0 - inverse)) * power } else { (x - (e + inverse) + 1.0) * power }
+}
+
+/// exp(x) for an x of ln 2 or more whose exponential is a double.
+priv fn msun_exp(value: f64) -> f64 {
+    let k: i64 = if msun_high(value) >= 0x3ff0a2b2 { (1.44269504088896338700e+00 * value + 0.5).to_i64() } else { 1 }
+    let high = value - k.to_f64() * LN2_HIGH
+    let low = k.to_f64() * LN2_LOW
+    let x = high - low
+    let z = x * x
+    let c = x - z * (1.66666666666666019037e-01 + z * (-2.77777777770155933842e-03 + z * (6.61375632143793436117e-05
+        + z * (-1.65339022054652515390e-06 + z * 4.13813679705723846039e-08))))
+    let y = 1.0 + (x * c / (2.0 - c) - low + high)
+    // 2^1024 is no double, though the product may be.
+    y * std.f64.from_bits((0x3ff + k - 1).to_u64() << 52) * 2.0
+}
+
+/// The hyperbolic sine and cosine. They are infinite here where the exponential is, which is a little early.
+priv fn msun_sinh_cosh(value: f64) -> (f64, f64) {
+    let x = value.abs()
+    if x.is_nan() { return (value, value) }
+    if x > 709.782712893383973096 { return (std.f64.INFINITY.copysign(value), std.f64.INFINITY) }
+    let half: f64 = if value < 0.0 { -0.5 } else { 0.5 }
+    let t = msun_expm1(x)
+    let cosine = if msun_high(x) < 0x3fe62e42 {
+        if msun_high(x) < 0x3e500000 { 1.0 } else { 1.0 + t * t / (2.0 * (1.0 + t)) }
+    } else {
+        let e = msun_exp(x)
+        0.5 * (e + 1.0 / e)
+    }
+    let sine = if msun_high(x) >= 0x3ff00000 {
+        half * (t + t / (t + 1.0))
+    } else if msun_high(x) < 0x3e500000 {
+        value
+    } else {
+        half * (2.0 * t - t * t / (t + 1.0))
+    }
+    (sine, cosine)
+}

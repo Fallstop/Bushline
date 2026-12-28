@@ -1,0 +1,272 @@
+namespace net
+
+pub enum Outcome {
+    /// Insert these tiles into the graph and call `run` again.
+    Need(Vec<u32>)
+    Done(Route)
+}
+
+/// The cheapest way found so far to a junction, and the step that ended it.
+@derive(Copy)
+priv struct Seen {
+    /// Infinite for a junction not reached.
+    priv g: f64
+    /// The tile whose edge was walked, or `FROM_START`.
+    priv tile: u32
+    /// That edge times two, plus one when walked from its far end; or a start snap times two, plus one when
+    /// its edge was walked to the far end.
+    priv by: u32
+}
+
+priv const FROM_START: u32 = std.u32.MAX
+priv const UNSEEN: Seen = Seen { g: std.f64.INFINITY, tile: 0, by: 0 }
+
+/// A junction of a goal's edge: its far end or its near one, which on a loop are the same junction.
+@derive(Copy)
+priv struct GoalEnd { priv id: NodeId, priv goal: u32, priv far: bool }
+
+@derive(Copy)
+priv enum Finish {
+    Straight
+    /// Both points on one edge.
+    Direct { start: u32, goal: u32 }
+    /// Through the network to an end of the goal's edge.
+    Via { end: GoalEnd }
+}
+
+/// Where a tile's junctions lie in the list of what has been seen.
+@derive(Copy)
+priv struct Room { priv from: u32, priv len: u32 }
+
+/// A search for the way between two points: A* over the tiles, pausing whenever it reaches one the device does not hold.
+pub struct Search {
+    priv grid: Grid
+    priv from: Spot
+    priv to: Spot
+    priv profile: Profile
+    /// The cost of a metre on the best kind of line.
+    priv floor: f64
+    /// Whether both points have been put on the network.
+    priv snapped: bool
+    priv starts: Vec<Snap>
+    priv goals: Vec<Snap>
+    /// The second try: every edge within the far reach is a place to join.
+    priv wide: bool
+    priv open: Vec<Open>
+    priv seen: Vec<Seen>
+    priv rooms: Vec<Room>
+    priv ends: Vec<GoalEnd>
+    priv best: f64
+    priv finish: Finish
+    /// Junctions looked at so far.
+    pub settled: u64
+}
+
+pub fn Search.new(grid: Grid, from: Ground, to: Ground, profile: Profile) -> Search {
+    let floor = std.f32.INFINITY
+    for f in profile.factor { floor = floor.min(f) }
+    Search {
+        grid, from: from.to_spot(grid), to: to.to_spot(grid), profile, floor: floor.to_f64()
+        snapped: false, starts: [], goals: [], wide: false, open: [], seen: [], rooms: [], ends: []
+        best: std.f64.INFINITY, finish: .Straight, settled: 0
+    }
+}
+
+/// Runs until the way is known or a tile is missing.
+pub fn Search.run(mut s: Search, g: Graph) -> Outcome {
+    loop {
+        if !s.snapped {
+            search_snap(mut s, g) catch { NeedTiles { tiles } => return .Need(tiles) }
+            search_begin(mut s, g)
+        }
+        if search_walk(mut s, g) is .Some(tile) { return .Need([tile]) }
+        // The nearest line may be a stray piece that joins nothing: a spur cut off by a hut, a fragment across a
+        // river. Before settling for the straight line, try again from every line within the far reach.
+        if s.wide || s.settled >= s.profile.most_settled || !(s.finish is .Straight) { return .Done(search_route(s, g)) }
+        s.wide = true
+        s.snapped = false
+        s.open.clear()
+        s.seen.clear()
+        s.rooms.clear()
+        s.ends.clear()
+    }
+}
+
+/// Puts both points on the network, or says every tile that takes.
+priv fn search_snap(mut s: Search, g: Graph) fails { NeedTiles } {
+    let need: Vec<u32> = []
+    s.starts = snaps(g, s.profile, s.from, s.wide) catch { NeedTiles { tiles } => { need.append_copy(tiles); [] } }
+    s.goals = snaps(g, s.profile, s.to, s.wide) catch { NeedTiles { tiles } => { need.append_copy(tiles); [] } }
+    if !need.is_empty() {
+        need.sort()
+        need.dedup()
+        fail NeedTiles { tiles: move need }
+    }
+    s.snapped = true
+}
+
+priv fn search_begin(mut s: Search, g: Graph) {
+    let off = profile_off(s.profile)
+    s.best = s.profile.straight.to_f64() * hypot(s.from.x - s.to.x, s.from.y - s.to.y) * s.grid.quantum
+    // With nothing to reach, do not wander the network looking for it.
+    if s.goals.is_empty() { return }
+    s.rooms = Vec.filled<Room>(g.header.tiles.len(), Room { from: 0, len: 0 })
+    let line: Vec<Place> = []
+    let there: Vec<Keyed> = []
+    for j in 0..s.goals.len() {
+        let goal = s.goals[j]
+        let tile = g.tile(goal.tile)
+        let e = tile.edges[goal.edge.to_u64()]
+        s.ends.push(GoalEnd { id: NodeId { tile: goal.tile, node: e.a }, goal: j.to_u32(), far: false })
+        s.ends.push(GoalEnd { id: tile.far(goal.tile, e), goal: j.to_u32(), far: true })
+        there.push(snap_key(g, goal, mut line))
+    }
+    for i in 0..s.starts.len() {
+        let start = s.starts[i]
+        let tile = g.tile(start.tile)
+        let e = tile.edges[start.edge.to_u64()]
+        let rate = s.profile.cost(tile.attrs[e.attr.to_u64()])
+        let here = snap_key(g, start, mut line)
+        for j in 0..there.len() {
+            let total = off * (start.dist + s.goals[j].dist) + (here.along - there[j].along).abs() * rate
+            if there[j].key == here.key && total < s.best {
+                s.best = total
+                s.finish = .Direct { start: i.to_u32(), goal: j.to_u32() }
+            }
+        }
+        let lead = off * start.dist
+        let near = NodeId { tile: start.tile, node: e.a }
+        let by = i.to_u32() << 1
+        search_reach(mut s, g, near, tile.nodes[e.a.to_u64()], lead + start.along * rate, FROM_START, by)
+        search_reach(mut s, g, tile.far(start.tile, e), far_place(tile, e), lead + (e.len.to_f64() - start.along) * rate, FROM_START, by | 1)
+    }
+}
+
+/// Looks at junction after junction until the best way is known. Answers a tile that must be there to go on.
+priv fn search_walk(mut s: Search, g: Graph) -> Option<u32> {
+    while !s.open.is_empty() {
+        let top = s.open[0]
+        if top.f >= s.best || s.settled >= s.profile.most_settled { break }
+        let id = top.id
+        if !g.has(id.tile) { return .Some(id.tile) }
+        heap_pop(mut s.open)
+        // A dearer way to a junction reached by a better one since.
+        if s.seen[(s.rooms[id.tile.to_u64()].from + id.node).to_u64()].g != top.g { continue }
+        s.settled += 1
+        for end in s.ends {
+            if end.id != id { continue }
+            let total = top.g + goal_tail(s, g, end)
+            if total < s.best {
+                s.best = total
+                s.finish = .Via { end }
+            }
+        }
+        let tile = g.tile(id.tile)
+        for arc in tile.arcs_at(id.node) {
+            let e = tile.edges[(arc >> 1).to_u64()]
+            let rate = s.profile.cost(tile.attrs[e.attr.to_u64()])
+            if !rate.is_finite() { continue }
+            let cost = top.g + e.len.to_f64() * rate
+            if arc & 1 == 1 {
+                search_reach(mut s, g, NodeId { tile: id.tile, node: e.a }, tile.nodes[e.a.to_u64()], cost, id.tile, arc)
+            } else {
+                search_reach(mut s, g, tile.far(id.tile, e), far_place(tile, e), cost, id.tile, arc)
+            }
+        }
+    }
+    .None
+}
+
+/// What it costs from an end of the goal's edge to the goal itself.
+priv fn goal_tail(s: Search, g: Graph, end: GoalEnd) -> f64 {
+    let goal = s.goals[end.goal.to_u64()]
+    let tile = g.tile(goal.tile)
+    let e = tile.edges[goal.edge.to_u64()]
+    let along = if end.far { e.len.to_f64() - goal.along } else { goal.along }
+    along * s.profile.cost(tile.attrs[e.attr.to_u64()]) + profile_off(s.profile) * goal.dist
+}
+
+/// Notes a way to the junction `id`, which is at `at`, unless one as cheap is known.
+@inline priv fn search_reach(mut s: Search, g: Graph, id: NodeId, at: Place, cost: f64, tile: u32, by: u32) {
+    let room = s.rooms[id.tile.to_u64()]
+    if id.node >= room.len { room = search_room(mut s, g, id) }
+    let i = (room.from + id.node).to_u64()
+    if s.seen[i].g <= cost { return }
+    s.seen[i] = Seen { g: cost, tile, by }
+    let rest = hypot(at.x.to_f64() - s.to.x, at.y.to_f64() - s.to.y) * s.grid.quantum * s.floor
+    heap_push(mut s.open, Open { f: cost + rest, g: cost, id })
+}
+
+/// Makes room for the junctions of a tile, or for more of one that was not held before.
+@inline(never) priv fn search_room(mut s: Search, g: Graph, id: NodeId) -> Room {
+    let old = s.rooms[id.tile.to_u64()]
+    let len = if g.has(id.tile) { std.num.max(g.tile(id.tile).nodes.len().to_u32(), id.node + 1) } else { std.num.max(old.len * 2, id.node + 1) }
+    let from = s.seen.len()
+    for i in 0..len { s.seen.push(if i < old.len { s.seen[(old.from + i).to_u64()] } else { UNSEEN }) }
+    let room = Room { from: from.to_u32(), len }
+    s.rooms[id.tile.to_u64()] = room
+    room
+}
+
+/// Puts the way together from the last step to the first.
+priv fn search_route(s: Search, g: Graph) -> Route {
+    let out = Builder { grid: s.grid, runs: [] }
+    match s.finish {
+        .Straight => build_off(mut out, s.from, s.to)
+        .Direct { start, goal } => {
+            let a = s.starts[start.to_u64()]
+            let b = s.goals[goal.to_u64()]
+            build_off(mut out, s.from, a.at)
+            // The goal may have been read from the other tile's copy, which runs the other way.
+            build_piece(mut out, g, a, a.along, if a.tile == b.tile { b.along } else { snap_len(g, a) - b.along })
+            build_off(mut out, b.at, s.to)
+        }
+        .Via { end } => {
+            let steps: Vec<Seen> = []
+            let at = end.id
+            let first = search_step(s, at)
+            while first.tile != FROM_START {
+                steps.push(first)
+                let tile = g.tile(first.tile)
+                let e = tile.edges[(first.by >> 1).to_u64()]
+                at = if first.by & 1 == 1 { tile.far(first.tile, e) } else { NodeId { tile: first.tile, node: e.a } }
+                first = search_step(s, at)
+            }
+            let a = s.starts[(first.by >> 1).to_u64()]
+            build_off(mut out, s.from, a.at)
+            build_piece(mut out, g, a, a.along, if first.by & 1 == 1 { snap_len(g, a) } else { 0.0 })
+            let line: Vec<Place> = []
+            let spots: Vec<Spot> = []
+            for i in 0..steps.len() {
+                let step = steps[steps.len() - 1 - i]
+                let tile = g.tile(step.tile)
+                tile.line(step.by >> 1, mut line)
+                if step.by & 1 == 1 { line.reverse() }
+                spots.clear()
+                for p in line { spots.push(place_spot(p)) }
+                let attr = tile.attrs[tile.edges[(step.by >> 1).to_u64()].attr.to_u64()]
+                build_run(mut out, attr.class, attr.flags, tile.name(attr), spots)
+            }
+            let b = s.goals[end.goal.to_u64()]
+            build_piece(mut out, g, b, if end.far { snap_len(g, b) } else { 0.0 }, b.along)
+            build_off(mut out, b.at, s.to)
+        }
+    }
+    build_route(move out, !(s.finish is .Straight))
+}
+
+/// The step that ended the best way to a junction.
+priv fn search_step(s: Search, id: NodeId) -> Seen { s.seen[(s.rooms[id.tile.to_u64()].from + id.node).to_u64()] }
+
+priv fn snap_len(g: Graph, s: Snap) -> f64 { g.tile(s.tile).edges[s.edge.to_u64()].len.to_f64() }
+
+/// The part of a snap's edge between two distances along it, in metres.
+priv fn build_piece(mut out: Builder, g: Graph, s: Snap, from: f64, to: f64) {
+    let tile = g.tile(s.tile)
+    let line: Vec<Place> = []
+    let part: Vec<Spot> = []
+    tile.line(s.edge, mut line)
+    cut(line, from / out.grid.quantum, to / out.grid.quantum, mut part)
+    let attr = tile.attrs[tile.edges[s.edge.to_u64()].attr.to_u64()]
+    build_run(mut out, attr.class, attr.flags, tile.name(attr), part)
+}

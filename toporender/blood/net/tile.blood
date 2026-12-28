@@ -1,0 +1,249 @@
+namespace net
+
+/// Largest tile accepted once decompressed.
+pub const MAX_BLOCK: u64 = 64 << 20
+
+/// Set on `Edge.b` when the far end is a junction of another tile; the rest indexes `Tile.foreign`.
+pub const FOREIGN: u32 = 1 << 31
+
+/// A junction: a tile of the file and a junction of that tile.
+@derive(Copy, Eq, Show)
+pub struct NodeId { pub tile: u32, pub node: u32 }
+
+@derive(Copy)
+pub struct Edge {
+    /// The near end, a junction of this tile.
+    pub a: u32
+    /// The far end: a junction of this tile, or `FOREIGN` and an index.
+    pub b: u32
+    pub attr: u32
+    /// Metres along the shape.
+    pub len: f32
+}
+
+/// The corners of what an edge spans, on the lattice.
+@derive(Copy, Eq, Show)
+pub struct Bounds { pub min: Place, pub max: Place }
+
+/// A junction of another tile that an edge of this one leads to, and where it is.
+@derive(Copy)
+pub struct Foreign { pub id: NodeId, pub at: Place }
+
+/// A decoded tile: its junctions, every edge that touches one of them, and the edges' shapes.
+pub struct Tile {
+    pub nodes: Vec<Place>
+    /// Sorted by `a`.
+    pub edges: Vec<Edge>
+    /// For each edge.
+    pub bounds: Vec<Bounds>
+    pub foreign: Vec<Foreign>
+    pub attrs: Vec<Attr>
+    pub names: Vec<str>
+    /// The edges at each junction: where its list starts, one more to end the last, and then edge numbers
+    /// times two, plus one where the junction is the edge's far end.
+    priv arcs_from: Vec<u32>
+    priv arcs: Vec<u32>
+    /// The points between each edge's junctions as they are in the file, and where each edge's start.
+    priv steps: Vec<u8>
+    priv steps_from: Vec<u32>
+}
+
+/// What unpacking a tile needs room for, kept from one to the next.
+pub struct Unpacker {
+    priv zstd: std.compress.zstd.DecompressScratch
+    priv raw: Vec<u8>
+    priv counts: Vec<u32>
+}
+
+pub fn Unpacker.new() -> Unpacker { Unpacker { zstd: std.compress.zstd.DecompressScratch.new(), raw: [], counts: [] } }
+
+/// A tile's block without its compression.
+pub fn Unpacker.raw(mut u: Unpacker, block: [u8]) -> [u8] from { u } fails { NetError } {
+    u.raw.clear()
+    std.compress.zstd.decompress_with_scratch_into(block, MAX_BLOCK, mut u.zstd, mut u.raw) catch { e => fail .Compression(e) }
+    u.raw
+}
+
+/// Decodes the block of the header's tile `index`.
+pub fn Tile.decode(header: Header, index: u32, block: [u8], mut unpacker: Unpacker) -> Tile fails { NetError } {
+    if index.to_u64() >= header.tiles.len() { fail .NoSuchTile(index) }
+    unpacker.raw(block)?
+    let key = header.tiles[index.to_u64()].key
+    let corner = header.grid.corner(key)
+    let w = wire_new(unpacker.raw)
+    let nodes = tile_nodes(mut w, corner)?
+    let foreign = tile_foreign(mut w, header, key, corner)?
+    let attrs = tile_attrs(mut w)?
+    let names: Vec<str> = []
+    for _ in 0..wire_count(mut w)? { names.push(wire_text(mut w)?) }
+    let tile = Tile {
+        nodes: move nodes, foreign: move foreign, attrs: move attrs, names: move names
+        edges: [], bounds: [], arcs_from: [], arcs: [], steps: [], steps_from: []
+    }
+    tile_edges(mut w, mut tile)?
+    tile_shapes(mut w, mut tile, header.grid.quantum, mut unpacker.counts)?
+    if wire_left(w) > 0 { fail .TrailingData }
+    tile_arcs(mut tile)
+    move tile
+}
+
+/// Junctions, in Z-order through the tile.
+priv fn tile_nodes(mut w: Wire, corner: Place) -> Vec<Place> fails { NetError } {
+    let n = wire_count(mut w)?
+    let nodes = Vec.with_capacity<Place>(n)
+    let code: u64 = 0
+    for _ in 0..n {
+        code = code.wrapping_add(wire_uint(mut w)?)
+        nodes.push(Place { x: corner.x.wrapping_add(squeeze(code).to_i32()), y: corner.y.wrapping_add(squeeze(code >> 1).to_i32()) })
+    }
+    move nodes
+}
+
+priv fn tile_foreign(mut w: Wire, header: Header, key: TileKey, corner: Place) -> Vec<Foreign> fails { NetError } {
+    let n = wire_count(mut w)?
+    let foreign = Vec.with_capacity<Foreign>(n)
+    for _ in 0..n {
+        let far = TileKey { x: wire_step(mut w, key.x)?, y: wire_step(mut w, key.y)? }
+        let .Some(tile) = header.tile_at(far) else { fail .Dangling }
+        let node = wire_u32(mut w)?
+        foreign.push(Foreign { id: NodeId { tile, node }, at: Place { x: wire_step(mut w, corner.x)?, y: wire_step(mut w, corner.y)? } })
+    }
+    move foreign
+}
+
+priv fn tile_attrs(mut w: Wire) -> Vec<Attr> fails { NetError } {
+    let n = wire_count(mut w)?
+    let attrs = Vec.with_capacity<Attr>(n)
+    for _ in 0..n {
+        let code = wire_uint(mut w)?
+        let .Some(class) = Class.from_code(code) else { fail .UnknownClass(code) }
+        let flags = wire_uint(mut w)?
+        if flags > 255 { fail .OutOfRange }
+        let name = wire_u32(mut w)?
+        attrs.push(Attr { class, flags: flags.to_u8(), name: if name == 0 { NO_NAME } else { name - 1 } })
+    }
+    move attrs
+}
+
+/// The columns of the edges: ends and attributes.
+priv fn tile_edges(mut w: Wire, mut tile: Tile) fails { NetError } {
+    let n = wire_count(mut w)?
+    tile.edges.reserve(n)
+    let nodes = tile.nodes.len()
+    let a: u64 = 0
+    for _ in 0..n {
+        a += wire_u32(mut w)?.to_u64()
+        let far = wire_uint(mut w)?
+        let b = if far & 1 == 1 {
+            if far >> 1 >= tile.foreign.len() { fail .Dangling }
+            FOREIGN | (far >> 1).to_u32()
+        } else {
+            let b = a.wrapping_add(unzigzag(far >> 1).to_u64())
+            if b >= nodes { fail .Dangling }
+            b.to_u32()
+        }
+        let attr = wire_u32(mut w)?
+        if a >= nodes || attr.to_u64() >= tile.attrs.len() { fail .Dangling }
+        tile.edges.push(Edge { a: a.to_u32(), b, attr, len: 0.0 })
+    }
+}
+
+/// The shapes: how many points lie between each edge's junctions, then those points as steps from the one before.
+/// They are measured here and kept as they are.
+priv fn tile_shapes(mut w: Wire, mut tile: Tile, quantum: f64, mut counts: Vec<u32>) fails { NetError } {
+    let n = tile.edges.len()
+    counts.clear()
+    for _ in 0..n { counts.push(wire_count(mut w)?.to_u32()) }
+    let start = w.at
+    tile.bounds.reserve(n)
+    tile.steps_from.reserve(n + 1)
+    for i in 0..n {
+        tile.steps_from.push((w.at - start).to_u32())
+        let edge = tile.edges[i]
+        let p = tile.nodes[edge.a.to_u64()]
+        let end = far_place(tile, edge)
+        let min = Place { x: std.num.min(p.x, end.x), y: std.num.min(p.y, end.y) }
+        let max = Place { x: std.num.max(p.x, end.x), y: std.num.max(p.y, end.y) }
+        let len: f64 = 0.0
+        for _ in 0..counts[i] {
+            let q = Place { x: wire_step(mut w, p.x)?, y: wire_step(mut w, p.y)? }
+            len += step_len(p, q)
+            min = Place { x: std.num.min(min.x, q.x), y: std.num.min(min.y, q.y) }
+            max = Place { x: std.num.max(max.x, q.x), y: std.num.max(max.y, q.y) }
+            p = q
+        }
+        len += step_len(p, end)
+        tile.edges[i].len = (len * quantum).to_f32()
+        tile.bounds.push(Bounds { min, max })
+    }
+    tile.steps_from.push((w.at - start).to_u32())
+    tile.steps.reserve(w.at - start)
+    tile.steps.push_bytes(w.bytes[start..w.at])
+}
+
+/// Where an edge's far end is.
+@inline priv fn far_place(tile: Tile, e: Edge) -> Place {
+    if e.b & FOREIGN != 0 { tile.foreign[(e.b & ~FOREIGN).to_u64()].at } else { tile.nodes[e.b.to_u64()] }
+}
+
+/// Steps of the lattice from one point to the next.
+@inline priv fn step_len(p: Place, q: Place) -> f64 {
+    let dx = q.x.to_i64() - p.x.to_i64()
+    let dy = q.y.to_i64() - p.y.to_i64()
+    let near = 1 << 26
+    if dx.abs() <= near && dy.abs() <= near { hypot_whole(dx.to_f64(), dy.to_f64()) } else { hypot(dx.to_f64(), dy.to_f64()) }
+}
+
+priv fn tile_arcs(mut tile: Tile) {
+    let from = Vec.filled<u32>(tile.nodes.len() + 1, 0)
+    for e in tile.edges {
+        from[e.a.to_u64()] += 1
+        if e.b & FOREIGN == 0 && e.b != e.a { from[e.b.to_u64()] += 1 }
+    }
+    let total: u32 = 0
+    for i in 0..from.len() {
+        total += from[i]
+        from[i] = total
+    }
+    // Filled from the back, each list's start moves down to where it belongs.
+    let arcs = Vec.filled<u32>(total.to_u64(), 0)
+    for i in 0..tile.edges.len() {
+        let edge = tile.edges.len() - 1 - i
+        let e = tile.edges[edge]
+        if e.b & FOREIGN == 0 && e.b != e.a {
+            from[e.b.to_u64()] -= 1
+            arcs[from[e.b.to_u64()].to_u64()] = edge.to_u32() << 1 | 1
+        }
+        from[e.a.to_u64()] -= 1
+        arcs[from[e.a.to_u64()].to_u64()] = edge.to_u32() << 1
+    }
+    tile.arcs = move arcs
+    tile.arcs_from = move from
+}
+
+/// The edges at a junction: numbers times two, plus one where the junction is the edge's far end.
+pub fn Tile.arcs_at(tile: Tile, node: u32) -> [u32] from { tile } {
+    tile.arcs[tile.arcs_from[node.to_u64()].to_u64()..tile.arcs_from[node.to_u64() + 1].to_u64()]
+}
+
+/// The junction at an edge's far end, wherever it lives. `index` is the tile's own number.
+pub fn Tile.far(tile: Tile, index: u32, e: Edge) -> NodeId {
+    if e.b & FOREIGN != 0 { tile.foreign[(e.b & ~FOREIGN).to_u64()].id } else { NodeId { tile: index, node: e.b } }
+}
+
+/// Writes an edge's shape over `line`, both junctions included.
+pub fn Tile.line(tile: Tile, edge: u32, mut line: Vec<Place>) {
+    let e = tile.edges[edge.to_u64()]
+    line.clear()
+    let w = wire_new(tile.steps[tile.steps_from[edge.to_u64()].to_u64()..tile.steps_from[edge.to_u64() + 1].to_u64()])
+    let p = tile.nodes[e.a.to_u64()]
+    line.push(p)
+    while wire_left(w) > 0 {
+        // These were read once when the tile was decoded.
+        p = Place { x: wire_step(mut w, p.x) ?? p.x, y: wire_step(mut w, p.y) ?? p.y }
+        line.push(p)
+    }
+    line.push(far_place(tile, e))
+}
+
+pub fn Tile.name(tile: Tile, attr: Attr) -> Option<str> { tile.names.get_cloned(attr.name.to_u64()) }

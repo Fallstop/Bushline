@@ -1,0 +1,47 @@
+namespace net
+
+/// A junction to be looked at: what it costs to reach, and that plus the least that can still follow.
+@derive(Copy)
+priv struct Open { priv f: f64, priv g: f64, priv id: NodeId }
+
+// A binary heap, the least `f` on top. Junctions of equal `f` come out in an order that decides between ways of
+// equal cost, so how it moves them is part of the answer: the last goes from the top all the way down past the
+// lesser child, or the right one of equals, and then up to where it belongs.
+
+priv fn heap_push(mut heap: Vec<Open>, x: Open) {
+    heap.push(x)
+    heap_rise(mut heap, heap.len() - 1, x)
+}
+
+/// Settles `x` at `from` or above it.
+@inline priv fn heap_rise(mut heap: Vec<Open>, from: u64, x: Open) {
+    let at = from
+    while at > 0 {
+        let parent = (at - 1) / 2
+        if heap[parent].f <= x.f { break }
+        heap[at] = heap[parent]
+        at = parent
+    }
+    heap[at] = x
+}
+
+/// Takes the top off a heap that is not empty.
+priv fn heap_pop(mut heap: Vec<Open>) {
+    let x = heap[heap.len() - 1]
+    heap.truncate(heap.len() - 1)
+    let end = heap.len()
+    if end == 0 { return }
+    let at: u64 = 0
+    let child: u64 = 1
+    while child + 1 < end {
+        if heap[child + 1].f <= heap[child].f { child += 1 }
+        heap[at] = heap[child]
+        at = child
+        child = 2 * at + 1
+    }
+    if child + 1 == end {
+        heap[at] = heap[child]
+        at = child
+    }
+    heap_rise(mut heap, at, x)
+}
