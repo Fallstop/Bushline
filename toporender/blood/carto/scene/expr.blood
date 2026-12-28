@@ -1,0 +1,205 @@
+namespace carto
+
+/// The compiled expressions of a style, flat: a node names its parts by their index, which is always lower.
+priv struct Exprs {
+    nodes: Vec<Node>
+    texts: Vec<str>
+    members: Vec<Member>
+    /// The columns the expressions ask for. Those of one table are a span, its scope: `NameSlots` says where each is.
+    names: Vec<str>
+}
+
+priv fn exprs_new() -> Exprs { Exprs { nodes: [], texts: [], members: [], names: [] } }
+
+/// No expression.
+priv const NO_EXPR: u32 = std.u32.MAX
+
+@derive(Copy)
+priv enum Node {
+    Null
+    Num(f64)
+    /// `Exprs.texts` at this index.
+    Text(u32)
+    /// The column that `Exprs.names` has at this index.
+    Cell(u32)
+    Not(u32)
+    And { left: u32, right: u32 }
+    Or { left: u32, right: u32 }
+    Is { of: u32, null: bool }
+    Among { of: u32, members: topo.Span, not: bool }
+    Compare { left: u32, by: Comparison, right: u32 }
+    Reckon { left: u32, by: Operator, right: u32 }
+    Length(u32)
+    Contains { of: u32, part: u32 }
+    Choose { when: u32, yes: u32, no: u32 }
+}
+
+@derive(Copy, Eq)
+priv enum Comparison { Eq, Ne, Lt, Le, Gt, Ge }
+
+@derive(Copy, Eq)
+priv enum Operator { Add, Subtract, Multiply, Divide, Remainder }
+
+/// Something to be among: a text, or `NO_EXPR` for a number, and the number it is, if it is one.
+@derive(Copy)
+priv struct Member { text: u32, number: Option<f64> }
+
+/// What an expression came to. A text stays where it is, in the row or among the style's texts.
+@derive(Copy)
+priv enum Term { Null, Num(f64), Cell(u32), Text(u32) }
+
+/// One row to ask expressions of: its own cells and those joined to it, and where each named column is among them.
+@derive(Copy)
+priv struct Asked { exprs: view Exprs, slots: [u32], cells: [Value], joined: [Value] }
+
+@inline priv fn cell_at(q: Asked, slot: u32) -> view Value {
+    let n = q.cells.len()
+    if slot < n { q.cells[slot] } else { q.joined[slot.to_u64() - n] }
+}
+
+priv fn term_text(q: Asked, t: Term) -> Option<view str> {
+    match t {
+        .Cell(slot) => match cell_at(q, slot) {
+            .Text(s) => .Some(s)
+            _ => .None
+        }
+        .Text(i) => .Some(q.exprs.texts[i])
+        _ => .None
+    }
+}
+
+priv fn term_number(q: Asked, t: Term) -> Option<f64> {
+    if t is .Num(x) { return .Some(x) }
+    if term_text(q, t) is .Some(s) { number_of(s) } else { .None }
+}
+
+/// What a term says as an answer: 1 yes, 0 no, -1 for null, which is neither.
+@inline priv fn term_truth(q: Asked, t: Term) -> i32 {
+    match t {
+        .Null => -1
+        .Num(x) => if x != 0.0 { 1 } else { 0 }
+        _ => if term_text(q, t) is .Some(s) && !s.is_empty() { 1 } else { 0 }
+    }
+}
+
+@inline priv fn answer(yes: bool) -> Term { if yes { .Num(1.0) } else { .Num(0.0) } }
+
+/// Whether an expression says yes; null does not. No expression does.
+@inline priv fn says_yes(q: Asked, at: u32) -> bool { at == NO_EXPR || term_truth(q, ask(q, at)) == 1 }
+
+/// What an expression comes to as a number, if it is there and comes to one.
+priv fn ask_number(q: Asked, at: u32) -> Option<f64> { if at == NO_EXPR { .None } else { term_number(q, ask(q, at)) } }
+
+priv fn ask(q: Asked, at: u32) -> Term {
+    match q.exprs.nodes[at] {
+        .Null => .Null
+        .Num(x) => .Num(x)
+        .Text(i) => .Text(i)
+        .Cell(name) => {
+            let slot = q.slots[name]
+            match cell_at(q, slot) {
+                .Null => .Null
+                .Num(x) => .Num(x)
+                .Text(_) => .Cell(slot)
+            }
+        }
+        // Null stays null, so that `not (x = 'a')` and `x != 'a'` agree about it.
+        .Not(of) => {
+            let truth = term_truth(q, ask(q, of))
+            if truth < 0 { .Null } else { answer(truth == 0) }
+        }
+        // As in SQL, an answer that settles the matter wins over null.
+        .And { left, right } => {
+            let a = term_truth(q, ask(q, left))
+            if a == 0 { return answer(false) }
+            let b = term_truth(q, ask(q, right))
+            if b == 0 { answer(false) } else if a < 0 || b < 0 { .Null } else { answer(true) }
+        }
+        .Or { left, right } => {
+            let a = term_truth(q, ask(q, left))
+            if a == 1 { return answer(true) }
+            let b = term_truth(q, ask(q, right))
+            if b == 1 { answer(true) } else if a < 0 || b < 0 { .Null } else { answer(false) }
+        }
+        .Is { of, null } => answer((ask(q, of) is .Null) == null)
+        .Among { of, members, not } => {
+            let t = ask(q, of)
+            if t is .Null { .Null } else { answer(is_among(q, t, members) != not) }
+        }
+        .Compare { left, by, right } => compare(q, ask(q, left), by, ask(q, right))
+        .Reckon { left, by, right } => {
+            let (.Some(a), .Some(b)) = (term_number(q, ask(q, left)), term_number(q, ask(q, right))) else { return .Null }
+            .Num(match by {
+                .Add => a + b
+                .Subtract => a - b
+                .Multiply => a * b
+                .Divide => a / b
+                .Remainder => a.rem_euclid(b)
+            })
+        }
+        .Length(of) => match ask(q, of) {
+            .Null => .Null
+            .Num(x) => {
+                let digits = ""
+                push_number(mut digits, x)
+                .Num(digits.len().to_f64())
+            }
+            t => .Num(letters_in(term_text(q, t) ?? "").to_f64())
+        }
+        .Contains { of, part } => {
+            let (t, p) = (ask(q, of), ask(q, part))
+            if t is .Null || p is .Null { return .Null }
+            let (.Some(whole), .Some(piece)) = (term_text(q, t), term_text(q, p)) else { return answer(false) }
+            answer(whole.contains(piece))
+        }
+        .Choose { when, yes, no } => ask(q, if term_truth(q, ask(q, when)) == 1 { yes } else { no })
+    }
+}
+
+/// How many characters a text has.
+priv fn letters_in(s: str) -> u64 {
+    let n: u64 = 0
+    for b in std.bytes.of_str(s) { if b & 0xc0 != 0x80 { n += 1 } }
+    n
+}
+
+priv fn is_among(q: Asked, t: Term, members: topo.Span) -> bool {
+    let list = q.exprs.members.view_of()[members.start.to_u64()..members.end.to_u64()]
+    if term_text(q, t) is .Some(s) {
+        let numbers = false
+        for m in list {
+            if m.text == NO_EXPR { numbers = true } else if q.exprs.texts[m.text] == s { return true }
+        }
+        if !numbers { return false }
+        let .Some(x) = number_of(s) else { return false }
+        for m in list { if m.text == NO_EXPR && m.number is .Some(y) && x == y { return true } }
+        return false
+    }
+    let .Num(x) = t else { return false }
+    for m in list { if m.number is .Some(y) && x == y { return true } }
+    false
+}
+
+/// Two texts compare as text, anything else as numbers. What cannot be compared is unequal.
+priv fn compare(q: Asked, a: Term, by: Comparison, b: Term) -> Term {
+    if a is .Null || b is .Null { return .Null }
+    if term_text(q, a) is .Some(s) && term_text(q, b) is .Some(t) {
+        return match by {
+            .Eq => answer(s == t)
+            .Ne => answer(s != t)
+            .Lt => answer(std.text.cmp(s, t) is .Less)
+            .Le => answer(!(std.text.cmp(s, t) is .Greater))
+            .Gt => answer(std.text.cmp(s, t) is .Greater)
+            .Ge => answer(!(std.text.cmp(s, t) is .Less))
+        }
+    }
+    let (.Some(x), .Some(y)) = (term_number(q, a), term_number(q, b)) else { return answer(by == .Ne) }
+    match by {
+        .Eq => answer(x == y)
+        .Ne => answer(x != y)
+        .Lt => answer(x < y)
+        .Le => answer(x <= y)
+        .Gt => answer(x > y)
+        .Ge => answer(x >= y)
+    }
+}

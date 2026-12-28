@@ -8,11 +8,13 @@ priv const BOX_NONE: topo.Box = topo.Box {
     min_x: std.f64.INFINITY, min_y: std.f64.INFINITY, max_x: std.f64.NEG_INFINITY, max_y: std.f64.NEG_INFINITY
 }
 
+// Unlike the `min` and `max` of numbers these do not look for a NaN, which no box has.
+@inline(always) priv fn least(a: f64, b: f64) -> f64 { if b < a { b } else { a } }
+@inline(always) priv fn most(a: f64, b: f64) -> f64 { if b > a { b } else { a } }
+
 /// The box round two boxes.
 @inline priv fn box_union(a: topo.Box, b: topo.Box) -> topo.Box {
-    topo.Box {
-        min_x: a.min_x.min(b.min_x), min_y: a.min_y.min(b.min_y), max_x: a.max_x.max(b.max_x), max_y: a.max_y.max(b.max_y)
-    }
+    topo.Box { min_x: least(a.min_x, b.min_x), min_y: least(a.min_y, b.min_y), max_x: most(a.max_x, b.max_x), max_y: most(a.max_y, b.max_y) }
 }
 
 /// Whether two boxes share a point, be it only of their edges.
@@ -35,10 +37,9 @@ priv const BOX_NONE: topo.Box = topo.Box {
 /// The box round some points.
 priv fn box_of(points: [topo.Ground]) -> topo.Box {
     let n = points.len()
-    let box = BOX_NONE
+    let (low, high) = (std.simd.f64x4.splat(std.f64.INFINITY), std.simd.f64x4.splat(std.f64.NEG_INFINITY))
     let i: u64 = 0
     if n >= 8 {
-        let (low, high) = (pair_of(points, 0), pair_of(points, 0))
         let (low2, high2) = (low, high)
         while i + 4 <= n {
             let (p, q) = (pair_of(points, i), pair_of(points, i + 2))
@@ -50,16 +51,18 @@ priv fn box_of(points: [topo.Ground]) -> topo.Box {
         }
         low = std.simd.f64x4.select(low2 < low, low2, low)
         high = std.simd.f64x4.select(high2 > high, high2, high)
-        box = topo.Box {
-            min_x: low.lane(0).min(low.lane(2)), min_y: low.lane(1).min(low.lane(3))
-            max_x: high.lane(0).max(high.lane(2)), max_y: high.lane(1).max(high.lane(3))
-        }
     }
     while i < n {
-        box = box.including(points[i])
-        i += 1
+        // A last one without a partner is taken twice.
+        let p = if i + 1 < n { pair_of(points, i) } else { std.simd.f64x4.from_array([points[i].x, points[i].y, points[i].x, points[i].y]) }
+        low = std.simd.f64x4.select(p < low, p, low)
+        high = std.simd.f64x4.select(p > high, p, high)
+        i += 2
     }
-    box
+    topo.Box {
+        min_x: least(low.lane(0), low.lane(2)), min_y: least(low.lane(1), low.lane(3))
+        max_x: most(high.lane(0), high.lane(2)), max_y: most(high.lane(1), high.lane(3))
+    }
 }
 
 /// The first segment at or after `from` that lies on no one side of `box`, or how many segments there are.

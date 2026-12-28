@@ -1,0 +1,38 @@
+namespace carto
+
+priv fn path_at(x: f64, y: f64) -> Spot { Spot { x, y } }
+
+priv fn path_fails(data: str) -> str { match try Path.read(data) { .Ok(_) => "", .Err(StyleError { why }) => why } }
+
+test "path data may be relative and leave its commands out" {
+    let p = Path.read("M1,2 3,4 h-1 v2 c1 1 2 2 3 3z")?
+    assert p.verbs == [.Move, .Line, .Line, .Line, .Cubic, .Close]
+    assert p.nodes == [path_at(1.0, 2.0), path_at(3.0, 4.0), path_at(2.0, 4.0), path_at(2.0, 6.0), path_at(3.0, 7.0), path_at(4.0, 8.0), path_at(5.0, 9.0)]
+    // A smooth curve turns the last control point about its end; after a close the pen is back at the start.
+    let q = Path.read("M0 0C0 1 1 2 2 2S4 3 4 4zl1 0Q1 1 2 1t2 0")?
+    assert q.verbs == [.Move, .Cubic, .Cubic, .Close, .Line, .Quad, .Quad]
+    assert q.nodes[4] == path_at(3.0, 2.0) && q.nodes[7] == path_at(1.0, 0.0) && q.nodes[10] == path_at(3.0, 1.0)
+    // Numbers may run together where a sign or a second point parts them.
+    assert Path.read("M.5.5-1e1-2")?.nodes == [path_at(0.5, 0.5), path_at(-10.0, -2.0)]
+    assert Path.read("M1\t2\n3\r4\u{c}5 , 6")?.nodes == [path_at(1.0, 2.0), path_at(3.0, 4.0), path_at(5.0, 6.0)]
+    assert Path.read("")?.verbs.is_empty()
+}
+
+test "path data that cannot be read is named" {
+    assert path_fails("M1 2 A 1 1 0 0 1 2 2").contains("cannot hold the command `A`")
+    assert path_fails("M1").contains("expected a number at `` of path `M1`")
+    assert path_fails("1 2").contains("expected a command at `1 2`")
+}
+
+test "a circle is four arcs round its middle, begun at the right" {
+    let p = Path.circle(3.0, 5.0, 2.0)
+    assert p.verbs == [.Move, .Cubic, .Cubic, .Cubic, .Cubic, .Close] && p.nodes.len() == 13
+    let ends = [path_at(5.0, 5.0), path_at(3.0, 7.0), path_at(1.0, 5.0), path_at(3.0, 3.0), path_at(5.0, 5.0)]
+    for i in 0u64..4 {
+        let (a, b, c, d) = (p.nodes[3 * i], p.nodes[3 * i + 1], p.nodes[3 * i + 2], p.nodes[3 * i + 3])
+        assert a == ends[i] && d == ends[i + 1]
+        // The middle of an arc is half-way between its ends in angle, and as far out.
+        let (x, y) = ((a.x + 3.0 * (b.x + c.x) + d.x) / 8.0 - 3.0, (a.y + 3.0 * (b.y + c.y) + d.y) / 8.0 - 5.0)
+        assert (hypot(x, y) - 2.0).abs() < 1e-3 && ((a.x + d.x - 6.0) * y - (a.y + d.y - 10.0) * x).abs() < 1e-9 && x * (a.x + d.x - 6.0) > 0.0
+    }
+}

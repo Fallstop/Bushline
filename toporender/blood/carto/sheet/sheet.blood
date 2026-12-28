@@ -54,6 +54,7 @@ pub struct JoinDef { pub source: str, pub filter: Option<str> = .None, pub radiu
 pub struct SnapDef { pub source: str, pub filter: Option<str> = .None, pub radius: f64, pub length: str }
 
 /// Shapes from another table: its polygons, bands round its lines, discs or boxes at its points.
+@derive(Eq)
 pub struct MaskDef {
     pub source: str
     pub filter: Option<str> = .None
@@ -66,6 +67,7 @@ pub struct MaskDef {
 }
 
 /// `width` is an expression in mm; `angle` an expression in clockwise degrees.
+@derive(Eq)
 pub struct BoxDef { pub width: str, pub height: f64, pub angle: Option<str> = .None }
 
 pub struct RuleDef { pub name: Option<str> = .None, pub when: Option<str> = .None, pub draw: Vec<DrawDef> = [] }
@@ -133,7 +135,7 @@ pub struct MarkersDef {
 @derive(Copy, Eq, Show)
 pub enum TextLayout { Baseline, Point }
 
-/// The fields that are `str` and not a colour are expressions; docs/`toporender/README.md` says what each may give.
+/// The fields that are `str` and not a colour are expressions; `toporender/README.md` says what each may give.
 pub struct TextDef {
     pub text: str
     pub font: str

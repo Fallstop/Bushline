@@ -1,0 +1,93 @@
+namespace carto
+
+priv fn times(xy: [f64], k: f64) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for v in xy { out.push(v * k) }
+    out
+}
+
+/// Tables of a country `k` times as large as the first.
+priv fn plot_country(k: f64) -> Vec<PlotTable> {
+    let (roads, rails, ponds) = (plot_table("db.roads", []), plot_table("db.rails", []), plot_table("db.ponds", []))
+    add_line_row(mut roads, times([100.0, 100.0, 200.0, 100.0, 240.0, 160.0], k), [])
+    add_line_row(mut roads, times([300.0, 300.0, 301.0, 302.0], k), [])
+    add_line_row(mut rails, times([140.0, 99.0, 140.0, 101.0], k), [])
+    add_area_row(mut ponds, times([170.0, 90.0, 180.0, 90.0, 180.0, 110.0, 170.0, 110.0], k), [])
+    add_area_row(mut ponds, times([400.0, 400.0, 440.0, 400.0, 440.0, 402.5, 420.0, 401.5, 400.0, 402.5, 400.0, 400.0], k), [])
+    let (huts, names, rivers) = (plot_table("db.huts", ["wide"]), plot_table("db.names", ["long"]), plot_table("db.rivers", []))
+    add_point_row(mut huts, 120.0 * k, 100.0 * k, [.Num(8.0)])
+    add_point_row(mut huts, 230.0 * k, 145.0 * k, [.Num(3.0)])
+    add_point_row(mut names, 500.0 * k, 504.0 * k, [.Num(20.0)])
+    add_point_row(mut names, 500.0 * k, 520.0 * k, [.Num(20.0)])
+    add_line_row(mut rivers, times([450.0, 500.0, 510.0, 500.0, 550.0, 530.0], k), [])
+    [roads, rails, ponds, huts, names, rivers]
+}
+
+/// Layers with everything in them that is in mm.
+priv fn plot_layers() -> Vec<LayerDef> {
+    let dashed = LineDef { color: "black", width: 0.4, dash: [3.0, 1.0], dash_offset: 0.2, offset: 0.7 }
+    let roads = plot_layer("roads", "db.roads", [plot_stroke(1), DrawDef { z: 2, what: .Line(dashed) }])
+    roads.min_length = 6.0
+    roads.join = [JoinDef { source: "db.huts", radius: 70.0, columns: ["wide"], prefix: "hut_" }]
+    roads.rules.push(RuleDef { when: .Some("hut_wide > 0"), draw: [plot_stroke(3)] })
+    roads.all = true
+    roads.cut = [
+        MaskDef { source: "db.ponds" }, MaskDef { source: "db.rails", buffer: .Some(1.5), min_length: 4.0 }, MaskDef { source: "db.huts", buffer: .Some(2.0) }
+        MaskDef { source: "db.huts", rect: .Some(BoxDef { width: "wide", height: 3.0, angle: .Some("30") }) }
+    ]
+    let posts = plot_layer("posts", "db.roads", [
+        plot_markers(1, MarkersDef { symbol: "tooth", interval: 9.0, offset: 0.5, smooth: 4.0 })
+        plot_markers(1, MarkersDef { symbol: "tooth", interval: 9.0, start: .Some(1.0) })
+        plot_markers(1, MarkersDef { symbol: "tooth", placement: .Fit, interval: 9.0 })
+        plot_markers(1, MarkersDef { symbol: "tooth", interval: 7.0, offset: 0.5, smooth: 0.5, bend: true })
+        plot_markers(1, MarkersDef { symbol: "tooth", interval: 7.0, start: .Some(1.0), bend: true })
+    ])
+    let banks = plot_layer("banks", "db.ponds", [
+        DrawDef { z: 1, what: .Fill(FillDef { color: .Some("red") }) }, DrawDef { z: 1, what: .Fill(FillDef { pattern: .Some("bog") }) }
+        plot_markers(1, MarkersDef { symbol: "tooth", interval: 2.0, offset: 0.3, inward: .Some(2.0) })
+        plot_markers(1, MarkersDef { symbol: "tooth", interval: 2.0, inward: .Some(1.0), narrow: .Some(0.4) })
+    ])
+    let huts = plot_layer("huts", "db.huts", [DrawDef {
+        z: 1, what: .Marker(MarkerDef { symbol: "tooth", scale: 1.5, angle: .Some("30"), offset: Spot { x: 1.0, y: 2.0 } })
+    }])
+    let names = plot_layer("names", "db.names", [plot_stroke(1)])
+    names.reach = 10.0
+    names.snap = .Some(SnapDef { source: "db.rivers", radius: 5.0, length: "long" })
+    [roads, posts, banks, huts, names]
+}
+
+/// The country at 1:1000 times `k`, and how far beyond the area each table was asked for.
+priv fn plot_scaled(k: f64) -> (Scene, Vec<f64>) fails { SourceError, StyleError } {
+    let sheet = plot_sheet(plot_layers())
+    sheet.scale = 1000.0 * k
+    sheet.symbols = [Named { name: "tooth", value: SymbolDef { parts: [PartDef { shape: .Data("M 0 0 L 1 1 L 2 0"), stroke: .Some("red"), width: .Some(0.2) }] } }]
+    sheet.patterns = [Named { name: "bog", value: PatternDef { width: 4.0, height: 3.0, items: [] } }]
+    let (kit, tables, builder, scene, asked): (Kit, Vec<PlotTable>, Builder, Scene, Vec<f64>) = (
+        Kit.of(sheet, [], [])?, plot_country(k), Builder.new(), Scene.new(), []
+    )
+    provide { PlotSource(tables) } {
+        builder.scene(kit, topo.Box { min_x: 0.0, min_y: 0.0, max_x: 1000.0 * k, max_y: 1000.0 * k }, mut scene)?
+        for (_, far) in PlotLog.asked() { asked.push(far) }
+    }
+    (scene, asked)
+}
+
+test "at half the scale all is the same on paper and twice as far apart on the ground" {
+    let ((one, near), (two, far)) = (plot_scaled(1.0)?, plot_scaled(2.0)?)
+    // Names reach 10 mm further than the rest, and the rivers they lie along 5 more.
+    assert near == [8.0, 8.0, 8.0, 8.0, 18.0, 23.0] && far == times(near, 2.0)
+    // Every one of the 14 draws has left a mark.
+    for class in 0u32..14 { assert one.marks.view_of().any { m => m.class == class } }
+    assert two.marks.len() == one.marks.len()
+    for i in 0..one.marks.len() {
+        let (a, b) = (one.marks[i], two.marks[i])
+        assert a.class == b.class && b.area == plot_box(a.area.min_x * 2.0, a.area.min_y * 2.0, a.area.max_x * 2.0, a.area.max_y * 2.0)
+        if a.shape is .Stroke { pen, lines, .. } { assert b.shape is .Stroke { pen: p, lines: l, .. } && p == pen && l == lines }
+    }
+    assert one.shapes.runs == two.shapes.runs && one.shapes.points.len() == two.shapes.points.len() && one.stamps.len() == two.stamps.len()
+    for i in 0..one.shapes.points.len() { assert two.shapes.points[i] == plot_at(one.shapes.points[i].x * 2.0, one.shapes.points[i].y * 2.0) }
+    for i in 0..one.stamps.len() {
+        let (a, b) = (one.stamps[i], two.stamps[i])
+        assert b.at == plot_at(a.at.x * 2.0, a.at.y * 2.0) && a.angle == b.angle && a.scale == b.scale
+    }
+}
