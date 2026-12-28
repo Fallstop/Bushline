@@ -59,7 +59,7 @@ pub struct Job { pub need: Need, pub work: Work }
 pub struct Done { pub need: Need, pub outcome: Outcome }
 
 priv const GZIP_LEVEL: u8 = 6
-priv const WARM_STEP: u64 = 256 * 1024
+priv const WARM_STEP: u64 = 64 * 1024
 
 /// `scratch` belongs to the thread: warmed bytes go through it.
 pub fn Job.run(move job: Job, mut scratch: std.bytes.Bytes) -> Done needs { std.sys.Fs } {

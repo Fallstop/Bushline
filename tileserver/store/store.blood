@@ -5,8 +5,8 @@ namespace tiles
 pub const RECHECK_NS: i64 = 1_000_000_000
 /// Files kept open for whole-object answers.
 priv const MOST_OBJECTS: u64 = 64
-/// Tiles up to this size are read on the reactor thread when the page cache has them; copying takes under 0.1 ms.
-pub const SCRATCH_BYTES: u64 = 1024 * 1024
+/// Tiles up to this size are read on the reactor thread when the page cache has them; copying takes under 0.05 ms.
+pub const SCRATCH_BYTES: u64 = 512 * 1024
 
 /// Everything the server knows of the store directory. One thread owns it; jobs carry what they need out and bring
 /// what they found back.
