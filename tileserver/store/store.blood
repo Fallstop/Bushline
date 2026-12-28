@@ -118,13 +118,13 @@ pub fn Store.take(mut s: Store, move done: Done, now: i64) -> Given needs { std.
         },
         .Gzip { .. } | .Forgotten => .Nothing,
         .Object { fd } => {
-            if need is .Object { name, size } { s.keep_object(name, s.files.add(fd, size)) }
+            if need is .Object { name, .. } { s.keep_object(name, s.files.add(fd)) }
             .Nothing
         },
         .Archive { fd, header, root } => {
-            if need is .Archive { tag, size } {
+            if need is .Archive { tag, .. } {
                 if s.archives.find(tag) is .Some(old) && s.archives.remove(old) is .Some(gone) { s.files.let_go(gone) }
-                if s.archives.add(tag, s.files.add(fd, size), header, move root) is .Some(gone) { s.files.let_go(gone) }
+                if s.archives.add(tag, s.files.add(fd), header, move root) is .Some(gone) { s.files.let_go(gone) }
             }
             .Nothing
         },

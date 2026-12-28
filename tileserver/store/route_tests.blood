@@ -24,6 +24,8 @@ test "paths that name nothing" {
         "/v1/r/a/layers/b", "/v1/r/a/layers/b/other.json", "/v1/r/a/t/b/1/2/0", "/v1/r/a/t/b/1/0/2",
         "/v1/r/a/t/b/32/0/0", "/v1/r/a/t/b/+1/0/0", "/v1/r/a/t/b/1/0/", "/v1/r/a/t/b/1/0/0/", "/v1/r/a/t/b/1/0/0.mvt",
         "/v1/r/a/t/b/9/0/99999999999999999999",
+        // Short ones, and letters of several bytes where the server cuts a path.
+        "//", "///", "////", "/////////", "/a//", "/aa\u{e9}//", "/a\u{20ac}//", "//\u{1f3d4}//", "/v1/r/a/layers/\u{e9}.json", "/v1/o/${"\u{e9}".repeat(32)}.avif",
     ]
     for p in paths {
         // `live/` alone has a name, the empty one, that no file has.

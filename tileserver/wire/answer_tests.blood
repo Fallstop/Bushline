@@ -28,6 +28,17 @@ test "heads" {
     assert head_of(ask.object(tag, .Avif, 3, 10)) == "HTTP/1.1 416 Range Not Satisfiable\r\ncache-control: no-store\r\ncontent-range: bytes */10\r\ncontent-length: 0\r\ndate: D\r\n\r\n"
 }
 
+test "a client gets a range only of the version it has" {
+    let tag = Tag.of("")
+    let mine = tag.quoted()
+    for (version, status) in [
+        (mine.clone(), 206u16), ("\"other\"", 200), ("*", 200), ("W/$mine", 200), ("$mine, $mine", 200), ("$mine ", 200), (tag.hash(), 200), ("", 200),
+    ] {
+        let ask = Ask { verb: .Get, path: "/", range: .Sent("bytes=2-4"), if_range: .Sent(version.clone()) }
+        assert ask.object(tag, .Avif, 3, 10).status == status
+    }
+}
+
 test "how the connection goes on" {
     for (staying, start, end) in [
         (Staying.Stays, "HTTP/1.1 ", ""), (.Closes, "HTTP/1.1 ", "connection: close\r\n"), (.OldStays, "HTTP/1.0 ", "connection: keep-alive\r\n"), (.OldCloses, "HTTP/1.0 ", ""),

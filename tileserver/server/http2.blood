@@ -31,9 +31,19 @@ pub struct Stream {
     pub id: u32
     pub asked: Option<Asked> = .None
     pub rest: Rest = .Nothing
-    /// A tile the client's window had no room for, for `Rest.Held`.
+    /// A tile there was no room to send at once, for `Rest.Held`.
     pub held: Vec<u8> = []
-    pub warmed: bool = false
+    pub fetch: Fetch = .Unneeded
+}
+
+/// How the next bytes of a stream's file come from disk.
+@derive(Copy, Eq, Show)
+pub enum Fetch {
+    Unneeded
+    /// A job reads them.
+    Ordered { bytes: u64 }
+    /// A job has just read them.
+    Done { bytes: u64 }
 }
 
 /// What the first bytes of a connection make of it.
@@ -49,6 +59,8 @@ pub fn Server.open_link(mut s: Server, i: u64) {
     let config = http.H2Config {
         max_streams: MOST_STREAMS, initial_stream_window: RECEIVE_WINDOW, connection_window: RECEIVE_WINDOW,
         max_header_list: FIELDS_TAKEN, max_header_fields: FIELDS_TAKEN / FIELD_COST,
+        // A client that moves over the map gives up any number of tiles, on a connection it keeps for hours.
+        max_resets: std.u64.MAX,
     }
     // The package would announce what it takes itself.
     let unsent = std.bytes.Bytes.new()
@@ -174,7 +186,8 @@ priv fn Server.end_stream(mut s: Server, i: u64, id: u32) needs { std.sys.Fs } {
 pub fn Server.answer_stream(mut s: Server, i: u64, id: u32, given: Given) needs { std.sys.Fs, std.sys.Clock, Kernel } {
     let k = s.conns[i].link[0].streams.find_index({ t => t.id == id }) ?? return
     let .Some(asked) = std.mem.replace(mut s.conns[i].link[0].streams[k].asked, .None) else {
-        if given is .Warmed { s.conns[i].link[0].streams[k].warmed = true } else { s.give_up(i, id) }
+        if given is .Warmed && s.conns[i].link[0].streams[k].fetch is .Ordered { bytes } { s.conns[i].link[0].streams[k].fetch = .Done { bytes } }
+        else { s.give_up(i, id) }
         return
     }
     let .Some(answer) = s.reply(mut asked, given, Waiter { conn: i.to_u32(), turn: s.conns[i].turn, stream: id }) else {
@@ -192,7 +205,10 @@ pub fn Server.answer_stream(mut s: Server, i: u64, id: u32, given: Given) needs 
     try {
         s.conns[i].link[0].h2.respond_head(id, answer.fields(s.calendar.date), body.is_empty() && rest.is_empty(), mut s.conns[i].tx)?
         if !body.is_empty() {
-            now = std.num.min(body.len(), std.num.max(s.conns[i].link[0].h2.send_credit(id), 0).to_u64())
+            let credit = std.num.max(s.conns[i].link[0].h2.send_credit(id), 0).to_u64()
+            // A client that does not read must not have the server gather every tile it asks for.
+            let room = AHEAD.saturating_sub(s.conns[i].tx.len() - s.conns[i].sent)
+            now = std.num.min(body.len(), std.num.min(credit, room))
             if now > 0 { s.conns[i].link[0].h2.respond_data(id, body[..now], now == body.len(), mut s.conns[i].tx)? }
         }
     } catch { http.H2Error { .. } => return s.give_up(i, id) }
@@ -233,7 +249,8 @@ priv fn Server.fill_from(mut s: Server, i: u64, k: u64) -> bool needs { std.sys.
     let id = s.conns[i].link[0].streams[k].id
     let rest = s.conns[i].link[0].streams[k].rest
     let credit = s.conns[i].link[0].h2.send_credit(id)
-    if rest.is_empty() || credit <= 0 || s.conns[i].link[0].streams[k].asked is .Some(_) { return false }
+    let fetch = s.conns[i].link[0].streams[k].fetch
+    if rest.is_empty() || credit <= 0 || fetch is .Ordered { .. } || s.conns[i].link[0].streams[k].asked is .Some(_) { return false }
     let n = std.num.min(std.num.min(credit.to_u64(), SHARE), rest.length())
     let bytes: [u8] = match rest {
         .Nothing => return false,
@@ -241,11 +258,16 @@ priv fn Server.fill_from(mut s: Server, i: u64, k: u64) -> bool needs { std.sys.
         .Held { at, .. } => s.conns[i].link[0].streams[k].held.view_of()[at..at + n],
         .File { file, at, .. } => {
             let fd = s.store.files.fd(file)
-            let warmed = std.mem.replace(mut s.conns[i].link[0].streams[k].warmed, false)
-            let ready = if warmed { read_all(fd, at, mut s.store.scratch[..n]) } else { read_cached(fd, at, mut s.store.scratch[..n]) == n }
-            if !ready {
-                if warmed { s.give_up(i, id) }
-                else { s.wait_for(.Warm { file, place: Section { at, length: n } }, Waiter { conn: i.to_u32(), turn: s.conns[i].turn, stream: id }) }
+            if fetch is .Done { bytes } {
+                n = std.num.min(n, bytes)
+                s.conns[i].link[0].streams[k].fetch = .Unneeded
+                if !read_all(fd, at, mut s.store.scratch[..n]) {
+                    s.give_up(i, id)
+                    return false
+                }
+            } else if read_cached(fd, at, mut s.store.scratch[..n]) != n {
+                s.conns[i].link[0].streams[k].fetch = .Ordered { bytes: n }
+                s.wait_for(.Warm { file, place: Section { at, length: n } }, Waiter { conn: i.to_u32(), turn: s.conns[i].turn, stream: id })
                 return false
             }
             s.store.scratch[..n]

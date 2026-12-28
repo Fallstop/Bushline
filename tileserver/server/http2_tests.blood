@@ -1,0 +1,135 @@
+namespace tiles
+
+/// A client's end of an HTTP/2 connection.
+priv linear struct Caller { fd: std.os.Fd, h2: http.H2Conn, rx: std.bytes.Bytes, tx: std.bytes.Bytes, at: u64 = 0 }
+
+/// `window` is how much a stream and the connection take before the client says so again.
+priv fn Running.call(r: Running, window: u32 = 65_535) -> Caller needs { std.sys.Net } fails { std.sys.IoError } {
+    let config = http.H2Config {
+        max_body: 1 << 24, max_buffered: 1 << 26, max_resets: std.u64.MAX, initial_stream_window: window, connection_window: window,
+    }
+    let tx = std.bytes.Bytes.new()
+    let h2 = http.H2Conn.open(.Client, config, mut tx)
+    Caller { fd: r.connect()?, h2: move h2, rx: std.bytes.Bytes.new(), tx: move tx }
+}
+
+priv fn Caller.hang_up(move c: Caller) needs { std.sys.Net } {
+    let Caller { fd, .. } = move c
+    std.sys.Net.close_quiet(move fd)
+}
+
+priv fn Caller.request(mut c: Caller, method: str, path: str) -> u32 fails { http.H2Error } {
+    let fields = [
+        http.H2Field.new(":method", method), http.H2Field.new(":scheme", "http"), http.H2Field.new(":authority", "a"), http.H2Field.new(":path", path),
+    ]
+    c.h2.request(http.H2Message { headers: fields.to_vec() }, mut c.tx)?
+}
+
+/// Send what is waiting to be sent and wait for the next whole answer: its stream, status and body.
+priv fn Caller.next(mut c: Caller) -> (u32, str, Vec<u8>) needs { std.sys.Net } fails { std.sys.IoError, http.H2Error } {
+    loop {
+        std.sys.Net.send(c.fd, c.tx)?
+        c.tx.clear()
+        match move c.h2.receive(c.rx, mut c.at, mut c.tx)? {
+            .Some(.Message { stream, message }) => return (stream, std.bytes.to_str(message.headers[0].value) ?? "", message.body.clone()),
+            .Some(_) => fail std.sys.io(.Invalid, "a stream was reset"),
+            .None => if std.sys.Net.recv(c.fd, mut c.rx)? == 0 { fail std.sys.io(.UnexpectedEof, "no answer") },
+        }
+    }
+}
+
+/// The answers to requests that are sent together, by status and body.
+priv fn Caller.ask(mut c: Caller, asks: Vec<(str, str)>) -> Vec<(str, Vec<u8>)> needs { std.sys.Net } fails { std.sys.IoError, http.H2Error } {
+    let ids: Vec<u32> = []
+    let out: Vec<(str, Vec<u8>)> = []
+    for (method, path) in asks {
+        ids.push(c.request(method, path)?)
+        out.push(("", []))
+    }
+    for _ in 0..ids.len() {
+        let (stream, status, body) = c.next()?
+        out[ids.find_index({ id => id == stream }) ?? 0] = (status, move body)
+    }
+    out
+}
+
+test "HTTP/2 for a client that knows the server speaks it" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let stock = Stock.plain("r1")
+        stock.overview = Vec.filled(3_000_000, 7)
+        stock.write(dir)?
+        let r = Running.start(dir)?
+        defer r.stop()
+        let whole = "/v1/o/${Tag.of(stock.overview).hash()}.pmtiles"
+        let c = r.call()?
+        defer c.hang_up()
+        let answers = c.ask([
+            ("GET", "/v1/release"), ("GET", whole.clone()), ("GET", "/v1/r/r1/t/osm/12/0/0"), ("HEAD", whole.clone()), ("GET", "/v1/r/r1/t/osm/13/0/0"),
+            ("GET", "/none"), ("POST", "/healthz"), ("GET", whole.clone()),
+        ])?
+        assert answers[0].0 == "200" && answers[0].1 == std.sys.Fs.read("$dir/current.json")?
+        assert answers[1].0 == "200" && answers[1].1 == stock.overview
+        assert answers[2].0 == "200" && answers[2].1 == tile_at(12, 0)
+        assert answers[3].0 == "200" && answers[3].1.is_empty()
+        assert answers[4].0 == "204" && answers[5].0 == "404" && answers[6].0 == "405"
+        assert answers[7].1 == stock.overview
+    }
+}
+
+test "a client may give up as many requests as it likes" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let stock = Stock.plain("r1")
+        stock.overview = Vec.filled(1_000_000, 7)
+        stock.write(dir)?
+        let r = Running.start(dir)?
+        defer r.stop()
+        let c = r.call()?
+        defer c.hang_up()
+        for n in 0u64..1000 {
+            let id = c.request("GET", if n % 2 == 0 { "/v1/o/${Tag.of(stock.overview).hash()}.pmtiles" } else { "/v1/r/r1/t/osm/12/0/0" })?
+            c.h2.reset(id, .Cancel, mut c.tx)
+            if n % 100 == 0 { assert c.ask([("GET", "/healthz")])?[0].0 == "200" }
+        }
+        assert c.ask([("GET", "/v1/r/r1/t/osm/12/0/0")])?[0].1 == tile_at(12, 0)
+    }
+}
+
+test "large bodies reach clients with small windows and with large ones" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let stock = Stock.plain("r1")
+        // Together more than the server makes before the socket takes it.
+        let tiles: Vec<Vec<u8>> = []
+        for n in 0u64..4 { tiles.push(counted_bytes(200_000 + n)) }
+        stock.cells[1].2 = archive_of([
+            (Spot { z: 12, x: 1, y: 0 }, tiles[0].clone()), (Spot { z: 13, x: 2, y: 0 }, tiles[1].clone()), (Spot { z: 13, x: 3, y: 0 }, tiles[2].clone()),
+            (Spot { z: 13, x: 2, y: 1 }, tiles[3].clone()),
+        ], 0)
+        stock.overview = counted_bytes(1_500_000)
+        stock.write(dir)?
+        let object = Named { kind: .Archive, tag: Tag.of(stock.overview) }
+        let file = std.sys.Fs.open(object.path(dir), .Read)?
+        defer std.sys.Fs.close_quiet(move file)
+        for window in [65_535u32, 1 << 24] {
+            // A server that has not sent these tiles before.
+            let r = Running.start(dir)?
+            defer r.stop()
+            let c = r.call(window)?
+            defer c.hang_up()
+            for _ in 0..2 {
+                chill(file)?
+                let answers = c.ask([
+                    ("GET", "/v1/r/r1/t/osm/12/1/0"), ("GET", "/v1/r/r1/t/osm/13/2/0"), ("GET", object.url()), ("GET", "/v1/r/r1/t/osm/13/3/0"),
+                    ("GET", "/v1/r/r1/t/osm/13/2/1"), ("GET", object.url()),
+                ])?
+                for (i, body) in [(0u64, 0u64), (1, 1), (3, 2), (4, 3)] { assert answers[i].0 == "200" && answers[i].1 == tiles[body] }
+                assert answers[2].1 == stock.overview && answers[5].1 == stock.overview
+            }
+        }
+    }
+}

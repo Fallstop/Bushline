@@ -28,7 +28,10 @@ test "gc finds and removes what no release needs, once the last change has settl
         std.sys.Fs.write_atomic("$dir/releases/zero/layers/x/cells.json", "{}")?
         std.sys.Fs.write_atomic("$dir/releases/zero/release.json", "{ }")?
         std.sys.Fs.make_dir_all("$dir/objects/folder")?
-        for delete in [false, true] { assert gc(dir, delete)? == Swept { files: 6, bytes: 19 } }
+        // Links count and go as what they are, wherever they lead.
+        std.os.symlink("nowhere", "$dir/releases/zero/broken")?
+        std.os.symlink("../one", "$dir/releases/zero/one")?
+        for delete in [false, true] { assert gc(dir, delete)? == Swept { files: 8, bytes: 32 } }
         assert gc(dir, true)? == Swept { files: 0, bytes: 0 }
         assert std.sys.Fs.list("$dir/releases")?.map({ e => e.name.clone() }) == ["one", "two"]
         for object in kept { assert Tag.of(std.sys.Fs.read(object.path(dir))?) == object.tag }

@@ -69,6 +69,9 @@ test "how much a request may be" {
     assert refusal("GET / HTTP/1.1\r\nA: ${"a".repeat(300_000)}\r\n\r\n") == 200
     // Also before the end of it has come.
     assert refusal("GET / HTTP/1.1\r\nA: ${"a".repeat(HEAD_LIMIT)}") == 431
+    // Empty lines in front of it count as well.
+    assert refusal("${"\r\n".repeat(1000)}GET / HTTP/1.1\r\n\r\n") == 200
+    assert refusal("\r\n".repeat(HEAD_LIMIT / 2)) == 431
 }
 
 test "lines that end with a line feed alone" {

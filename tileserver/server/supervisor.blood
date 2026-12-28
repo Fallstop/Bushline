@@ -28,13 +28,17 @@ pub fn supervise(listener: std.os.Fd, count: u64)
     let workers: Vec<Worker> = []
     defer { for w in move workers { w.child.abort() } }
     for _ in 0..count { workers.push(start_worker(command, 0)?) }
-    while std.sys.Signals.wait(signals, .Some(LOOK_NS))? is .None {
+    let stopping = false
+    while !stopping && std.sys.Signals.wait(signals, .Some(LOOK_NS))? is .None {
         for i in 0..workers.len() {
             let .Some(exit) = workers[i].child.try_wait()? else { continue }
             let settled = std.sys.Clock.now() - workers[i].born > SETTLED_NS
             let quick: u32 = if settled { 0 } else { std.num.min(workers[i].quick + 1, 7) }
             std.sys.Stdio.eprintln("bushline-tiles: a worker ended with $exit; starting another")
-            if quick > 0 { std.sys.Clock.sleep(std.time.Duration { ns: std.num.min(50_000_000u64 << quick.to_u64(), LONGEST_PAUSE_NS).to_i64() }) }
+            if quick > 0 {
+                stopping = std.sys.Signals.wait(signals, .Some(std.num.min(50_000_000u64 << quick.to_u64(), LONGEST_PAUSE_NS)))? is .Some(_)
+                if stopping { break }
+            }
             let gone = std.mem.replace(mut workers[i], start_worker(command, quick)?)
             let _ = gone.child.close_exit()?
         }

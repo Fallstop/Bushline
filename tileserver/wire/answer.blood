@@ -82,7 +82,7 @@ pub fn Ask.data(ask: Ask, tag: Tag, mime: Mime, keeping: Keeping, length: u64, p
 /// A whole object or the range of it the request wants.
 pub fn Ask.object(ask: Ask, tag: Tag, mime: Mime, file: u32, size: u64) -> Answer {
     if ask.settled(tag, .Immutable) is .Some(a) { return a }
-    let same = if ask.if_range is .Sent(v) { v != "*" && tag.listed(v, .Strong) && !v.contains(",") && v.trim_view() == v } else { true }
+    let same = if ask.if_range is .Sent(v) { v == tag.quoted() } else { true }
     let wanted: Wanted = if ask.verb is .Get && same && ask.range is .Sent(v) { Wanted.of(v, size) } else { .Whole }
     let full = Answer {
         status: 200, keeping: .Immutable, tag: .Some(tag), mime: .Some(mime), length: .Some(size),

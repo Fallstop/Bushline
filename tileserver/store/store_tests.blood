@@ -115,6 +115,39 @@ test "a file that ends early fails the read" {
     }
 }
 
+test "an open file is the published object only while it has the size the release states" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let _ = stock_file("$dir/file", "12345")?
+        let files = Files {}
+        let i = files.add(std.os.into_raw(std.sys.Fs.open("$dir/file", .Read)?))
+        assert files.intact(i, 5) && !files.intact(i, 6)
+        std.sys.Fs.write_atomic("$dir/file", "12345")?
+        assert !files.intact(i, 5)
+        files.let_go(i)
+    }
+}
+
+test "a file stays open until all that read from it are done" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let _ = stock_file("$dir/file", "12345")?
+        let files = Files {}
+        let i = files.add(std.os.into_raw(std.sys.Fs.open("$dir/file", .Read)?))
+        for _ in 0..2 { files.hold(i) }
+        files.let_go(i)
+        files.release(i)
+        assert files.intact(i, 5)
+        files.release(i)
+        // Nobody else has this number now, so the next file gets it.
+        let next = files.add(std.os.into_raw(std.sys.Fs.open("$dir/file", .Read)?))
+        assert next == i && files.intact(next, 5)
+        files.let_go(next)
+    }
+}
+
 test "a new release is seen by the next request" {
     provide { std.sys.Host, std.os.Libc, Kernel } {
         let dir = stock_folder()?
@@ -149,6 +182,27 @@ test "an edit of published metadata is noticed within a second" {
         for path in [layer.clone(), "/v1/release", "/healthz", "/v1/r/one/t/osm/12/0/0"] { assert (try settle(mut s, get(path), RECHECK_NS)).is_err() }
         std.sys.Fs.write(file, right)?
         assert settle(mut s, get(layer), RECHECK_NS)?.0.status == 200
+    }
+}
+
+test "a store may be made of links" {
+    provide { std.sys.Host, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        for release in ["one", "two"] { Stock.plain(release).write(dir)? }
+        for file in ["one/release.json", "one/layers/osm.json", "two/release.json"] {
+            std.sys.Fs.rename("$dir/releases/$file", "$dir/releases/$file.real")?
+            std.sys.Fs.symlink("$dir/releases/$file.real", "$dir/releases/$file")?
+        }
+        let s = Store.new(dir)
+        for release in ["one", "two", "one"] {
+            std.sys.Fs.remove("$dir/current.json")?
+            std.sys.Fs.symlink("releases/$release/release.json", "$dir/current.json")?
+            let layer = "/v1/r/$release/layers/osm.json"
+            assert settle(mut s, get(layer), 0)?.0.status == 200
+            let (again, jobs) = settle(mut s, get(layer), 2 * RECHECK_NS)?
+            assert again.status == 200 && jobs == 0
+        }
     }
 }
 
@@ -187,4 +241,21 @@ test "a tile's tag is known by its archive, start and length" {
     assert tags.find(two, place) == .None
     assert tags.find(one, Section { at: 127, length: 11 }) == .None
     assert tags.find(one, Section { at: 0, length: 0 }) == .None
+}
+
+test "a body taken off the shelf stays until it has been sent" {
+    let shelf = Shelf {}
+    let plain = shelf.add(b"plain".to_vec(), Tag.of(b"plain"))
+    let packed = shelf.add(b"packed".to_vec(), Tag.of(b"packed"))
+    shelf.set_zip(plain, .Made { body: packed })
+    for body in [plain, packed, packed] { shelf.hold(body) }
+    shelf.let_go(plain)
+    let other = shelf.add(b"other".to_vec(), Tag.of(b"other"))
+    shelf.release(packed)
+    assert shelf.bytes(plain) == b"plain" && shelf.bytes(packed) == b"packed" && shelf.bytes(other) == b"other"
+    // Then its place is taken by the next.
+    shelf.release(packed)
+    assert shelf.add(b"next".to_vec(), Tag.of(b"next")) == packed && shelf.bytes(plain) == b"plain"
+    shelf.release(plain)
+    assert shelf.add(b"last".to_vec(), Tag.of(b"last")) == plain && shelf.zip(plain) is .Unmade
 }

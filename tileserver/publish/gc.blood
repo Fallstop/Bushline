@@ -49,7 +49,7 @@ priv fn gc_count(path: str, kind: std.sys.FileKind, mut swept: Swept) needs { st
         for entry in std.sys.Fs.list(path)? { gc_count("$path/${entry.name}", entry.kind, mut swept)? }
     } else {
         swept.files += 1
-        swept.bytes += std.sys.Fs.stat(path)?.len
+        swept.bytes += std.sys.Fs.lstat(path)?.len
     }
 }
 

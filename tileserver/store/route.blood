@@ -32,7 +32,7 @@ pub fn Route.of(path: str) -> Route {
         starts[count] = at - 1 - p.len()
         count += 1
     }
-    if count < 4 || path[..4] != "/v1/" { return .Unknown }
+    if count < 4 || !path.starts_with("/v1/") { return .Unknown }
     let kind: view str = path[starts[2]..ends[2]]
     let first: view str = path[starts[3]..ends[3]]
     if count == 4 {

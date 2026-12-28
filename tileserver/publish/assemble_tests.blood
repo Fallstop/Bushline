@@ -30,6 +30,21 @@ test "what is wrong with an order is said before anything is made" {
     }
 }
 
+test "a release that would not be served is not made the current one" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.os.temp_dir("/tmp", "tiles")?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let configs = fixture_layers("$dir/in")?
+        assemble(dir, fixture_order("one", configs))?
+        let before = std.sys.Fs.read("$dir/current.json")?
+        std.sys.Fs.write_atomic("$dir/releases/one/layers/png.json", "{}")?
+        let next = fixture_order("two", configs)
+        next.retained = ["one"]
+        assert fixture_says(dir, next) == "metadata hash/size mismatch"
+        assert std.sys.Fs.read("$dir/current.json")? == before
+    }
+}
+
 test "configs with a mistake in them" {
     provide { std.sys.Host, std.os.Libc } {
         let dir = std.os.temp_dir("/tmp", "tiles")?

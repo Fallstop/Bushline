@@ -65,8 +65,8 @@ pub fn Layer.source(l: Layer, z: u8, x: u32, y: u32) -> Option<Source> {
 /// Whether every file is still the version the snapshot was read from.
 pub fn Snapshot.unchanged(s: Snapshot) -> bool needs { std.sys.Fs } {
     for (path, stamp) in s.sources {
-        let now = std.sys.Fs.stat(path) ?? return false
-        if Stamp.of(now) != stamp { return false }
+        let now = Stamp.at(path) ?? return false
+        if now != stamp { return false }
     }
     true
 }

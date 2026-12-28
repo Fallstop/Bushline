@@ -46,7 +46,7 @@ pub fn Store.resolve(mut s: Store, ask: Ask, given: Given, now: i64) -> Step nee
 
 /// Whether the snapshot has to be read before the next answer.
 priv fn Store.due(mut s: Store, now: i64) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
-    let seen = Stamp.of(std.sys.Fs.stat(s.pointer)?)
+    let seen = Stamp.at(s.pointer)?
     if s.stamp != .Some(seen) { return true }
     if now - s.checked < s.recheck { return false }
     if !s.snapshot.unchanged() { return true }
@@ -71,7 +71,7 @@ priv fn Store.json(s: Store, ask: Ask, body: u32, keeping: Keeping) -> Step {
 
 priv fn Store.object(mut s: Store, ask: Ask, name: Named, given: Given) -> Step needs { std.sys.Fs } {
     let size = s.snapshot.objects.get_cloned(name) ?? return .Ready(Answer.error(404))
-    if s.objects.get_cloned(name) is .Some(h) && s.files.intact(h.file) {
+    if s.objects.get_cloned(name) is .Some(h) && s.files.intact(h.file, size) {
         s.tick += 1
         s.objects.insert(name, Handle { file: h.file, used: s.tick })
         return .Ready(ask.object(name.tag, name.kind.mime(), h.file, size))
@@ -104,7 +104,7 @@ priv fn Store.tile(mut s: Store, ask: Ask, layer: view str, spot: Spot, given: G
     let mime = l.mime
     let packed = l.packed
     let source = l.source(spot.z, spot.x, spot.y) ?? return .Ready(ask.no_tile(mime))
-    let .Some(i) = s.opened(source.archive) else { return .Wait(.Archive { tag: source.archive, size: source.size }) }
+    let .Some(i) = s.opened(source.archive, source.size) else { return .Wait(.Archive { tag: source.archive, size: source.size }) }
     let file = s.archives.file(i)
     let passing: Option<view Passing> = if given is .Leaf(p) { .Some(p) } else { .None }
     match s.archives.locate(i, spot.id(), passing)? {
@@ -127,15 +127,15 @@ priv fn Store.tile(mut s: Store, ask: Ask, layer: view str, spot: Spot, given: G
 }
 
 /// The archive's place in `archives`, if it is open and its file is still the published one.
-priv fn Store.opened(s: Store, archive: Tag) -> Option<u32> needs { std.sys.Fs } {
+priv fn Store.opened(s: Store, archive: Tag, size: u64) -> Option<u32> needs { std.sys.Fs } {
     let i = s.archives.find(archive) ?? return .None
-    if s.files.intact(s.archives.file(i)) { .Some(i) } else { .None }
+    if s.files.intact(s.archives.file(i), size) { .Some(i) } else { .None }
 }
 
 /// The tile addresses of one page of an archive.
 priv fn Store.info(mut s: Store, ask: Ask, page: Page, given: Given) -> Step needs { std.sys.Fs } {
     let size = s.snapshot.objects.get_cloned(Named { kind: .Archive, tag: page.archive }) ?? return .Ready(Answer.error(404))
-    let .Some(i) = s.opened(page.archive) else { return .Wait(.Archive { tag: page.archive, size }) }
+    let .Some(i) = s.opened(page.archive, size) else { return .Wait(.Archive { tag: page.archive, size }) }
     if given is .TooLarge { return .Ready(Answer.error(413)) }
     if s.pages.find(page) is .Some(body) {
         return .Ready(ask.data(s.shelf.tag(body), .TileInfo, .Immutable, s.shelf.bytes(body).len(), .Shelved { body }))

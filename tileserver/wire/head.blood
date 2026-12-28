@@ -1,6 +1,7 @@
 namespace tiles
 
-/// Bytes a request may take before its blank line, lines it may have after the first, and bytes of its target.
+/// Bytes that may come before the end of a head, empty lines in front of it included; lines a head may have after its
+/// first; and bytes of its target.
 pub const HEAD_LIMIT: u64 = 408 * 1024
 priv const HEAD_LINES: u64 = 100
 priv const TARGET_LIMIT: u64 = 65534
@@ -49,11 +50,11 @@ pub fn Read.next(rx: [u8], mut seen: u64) -> Read {
     if end == rx.len() {
         let fresh = seen == 0
         seen = rx.len()
-        if end - start >= HEAD_LIMIT { return .Refused { status: 431 } }
+        if end >= HEAD_LIMIT { return .Refused { status: 431 } }
         // Something else than HTTP is told so at once, not when it gives up waiting.
         return if fresh && head_fault(rx[start..]) is .Some(status) { .Refused { status } } else { .More }
     }
-    if end - start > HEAD_LIMIT { return .Refused { status: 431 } }
+    if end > HEAD_LIMIT { return .Refused { status: 431 } }
     seen = 0
     try { .One(head_parse(rx, start, end, next)?) } catch { BadHead { status } => .Refused { status } }
 }

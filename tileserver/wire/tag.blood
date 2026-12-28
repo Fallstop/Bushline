@@ -27,6 +27,9 @@ pub fn Tag.write(tag: Tag, mut out: std.bytes.Bytes) {
 
 pub fn Tag.write_hash(tag: Tag, mut out: std.bytes.Bytes) { out.push_bytes(tag_hex(tag)) }
 
+/// The tag as clients send it back.
+pub fn Tag.quoted(tag: Tag) -> str { "$TAG_LEAD${tag.hash()}\"" }
+
 /// The hash alone, as in the names of objects.
 pub fn Tag.hash(tag: Tag) -> str { std.bytes.to_str(tag_hex(tag)) ?? "" }
 
@@ -78,13 +81,12 @@ pub enum Comparison { Strong, Weak }
 /// Whether the value of an `If-Match` or `If-None-Match` header names `tag`.
 pub fn Tag.listed(tag: Tag, value: str, how: Comparison) -> bool {
     if value == "*" { return true }
-    let mine = std.bytes.Bytes.with_capacity(80)
-    tag.write(mut mine)
+    let mine = tag.quoted()
     let at: u64 = 0
     while next_part(value, ',', mut at) is .Some(part) {
         let one = part.trim_view()
         let bare: view str = if how is .Weak && one.starts_with("W/") { one[2..] } else { one }
-        if std.bytes.eq(bare, mine) { return true }
+        if bare == mine { return true }
     }
     false
 }
