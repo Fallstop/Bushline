@@ -30,3 +30,13 @@ export function readPoints(chunk: Uint8Array): Point[] {
   } catch { /* Cut short. */ }
   return points;
 }
+
+/** `started`, in seconds, is its id. Figures are the watch's own. `given`: Bushline has it in its Library. */
+export interface RecordedWalk { started: number; name: string; metres: number; seconds: number; climb: number; descent: number; given?: boolean }
+
+/** A whole walk as Bushline takes it: "LINE" in docs/formats.md. */
+export function writeWalk(walk: RecordedWalk, points: Point[]): Uint8Array {
+  const to = new Writer().u8(1).str8(walk.name).u32(walk.metres).u32(walk.seconds).u16(walk.climb).u16(walk.descent);
+  points.forEach((p, i) => writePoint(to, p, i ? points[i - 1] : null));
+  return to.done();
+}

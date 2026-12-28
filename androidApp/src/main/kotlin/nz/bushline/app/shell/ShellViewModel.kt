@@ -165,10 +165,10 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
             combine(graph.library.walks, openWalk, ::Pair), graph.topo.packs, ::Triple,
         ),
         combine(mapRelease, combine(graph.doc, graph.guide, ::Pair), graph.tiles.net, ::Triple), combine(ticker, blocked, notificationsAllowed, ::Triple),
-        combine(graph.places.catalog, graph.places.busy, graph.watch.refused, ::Triple),
-    ) { (loc, compass, rec), (yours, walks, topo), (release, docs, net), (now, blockedNow, notify), (places, loading, pebbleRefuses) ->
+        combine(graph.places.catalog, graph.places.busy, combine(graph.watch.refused, graph.watch.there, ::Pair), ::Triple),
+    ) { (loc, compass, rec), (yours, walks, topo), (release, docs, net), (now, blockedNow, notify), (places, loading, watch) ->
         LiveUi(loc, compass, rec, now, blockedNow, notify, release.release, nz.bushline.app.map.TopoCredit.editions(topo), docs.first, docs.second,
-            yours.first, walks.first, net, hasServer, places, loading, yours.second, walks.second, yours.third, pebbleRefuses, overviewOnly = release.known && release.release == null)
+            yours.first, walks.first, net, hasServer, places, loading, yours.second, walks.second, yours.third, watch.first, watch.second, overviewOnly = release.known && release.release == null)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LiveUi())
 
     val actions = LiveActions(
@@ -191,6 +191,11 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         openLocationSettings = { settings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
         openAppSettings = { sentToSettings = true; settings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null))) },
         refreshMap = { graph.tiles.refresh(); graph.topo.recheck(); graph.topo.retryTiles() },
+        showOnWatch = { wish ->
+            viewModelScope.launch {
+                if (!graph.watch.show.show(wish)) android.widget.Toast.makeText(app, "Couldn’t reach the watch", android.widget.Toast.LENGTH_LONG).show()
+            }
+        },
         yours = YoursActions(
             savePlace = { p, done -> graph.library.update(done) { f -> f.copy(places = f.places.filterNot { it.id == p.id } + p) } },
             deletePlace = { id -> graph.library.update { f -> f.copy(places = f.places.filterNot { it.id == id }) } },

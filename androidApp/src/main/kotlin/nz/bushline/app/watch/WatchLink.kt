@@ -1,6 +1,8 @@
 package nz.bushline.app.watch
 
+import android.util.Log
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -30,6 +32,9 @@ class WatchLink(
     private val clock: () -> Long,
     private val log: (String) -> Unit,
     private val walk: WatchWalk,
+    private val library: WatchLibrary,
+    private val parts: LineParts,
+    private val show: WatchShow,
     private val send: suspend (type: Int, body: ByteArray) -> Sent,
 ) {
     private val wake = Channel<Unit>(Channel.CONFLATED)
@@ -38,6 +43,8 @@ class WatchLink(
     private var room = ROOM
     private var failures = 0
     private var refusals = 0
+    /** A fault costs an answer. Uncaught it would end the app, and the recording with it. */
+    private val faults = CoroutineExceptionHandler { _, fault -> if (fault is Exception) Log.e("Watch", "A question was not answered", fault) else throw fault }
 
     fun opened() {
         closed()
@@ -73,10 +80,13 @@ class WatchLink(
 
     /** The watch app from when it opens until it closes. */
     private inner class Visit {
-        private val life = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
+        private val life = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]) + faults)
         private val map = TileTopic(life, tiles, disk, { room }, clock, log, ::wake)
+        private val asked = listOf(PhoneTopic(life, walk, clock, log, ::wake), RouteTopic(life, walk, library, { room }, clock, log, ::wake),
+            ListTopic(life, library, { room }, clock, log, ::wake), map)
+        private val line = LineTopic(life, library, parts, disk, { asked.any(WatchTopic::busy) }, clock, log, ::wake)
         /** What goes first when there is something to say of several. */
-        private val topics = listOf(PhoneTopic(life, walk, clock, log, ::wake), RouteTopic(life, walk, { room }, clock, log, ::wake), map)
+        private val topics = listOf(ShowTopic(life, this@WatchLink, show, ::wake)) + asked + line
         /** What READY last said, or null if it is owed. */
         private var said: Holding? = null
 
@@ -141,12 +151,17 @@ class WatchLink(
         const val APP = 0x40
         const val ASK_HELLO = 1
         const val ASK_TILES = 3
+        const val ASK_LIST = 4
         const val ASK_ROUTE = 6
         const val ASK_KEEP = 8
         const val ASK_PHONE = 10
+        const val ASK_LINE = 11
         const val TELL_READY = 0x81
+        const val TELL_LIST = 0x84
         const val TELL_ROUTE = 0x86
         const val TELL_PHONE = 0x8a
+        const val TELL_LINE = 0x8b
+        const val TELL_SHOW = 0x8c
         const val TELL_SORRY = 0x8f
         /** The longest body any watch takes, until this one says. */
         private const val ROOM = 1900

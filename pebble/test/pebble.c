@@ -112,6 +112,11 @@ void *watch_malloc(size_t size) {
   return p + 2;
 }
 
+void *watch_calloc(size_t count, size_t size) {
+  void *p = watch_malloc(count * size);
+  return p ? memset(p, 0, count * size) : NULL;
+}
+
 void watch_free(void *p) {
   if (!p) return;
   size_t *from = (size_t *)p - 2;

@@ -23,7 +23,7 @@ const own: Row[] = [{ id: 7, kind: KIND.route, flags: PLACE.line, e: 1700000, n:
 const open = (most = 4200) => {
   sent = [];
   const radio = { most, send: async (type: number, bytes: Uint8Array) => { sent.push({ type, bytes, body: new Reader(bytes) }); return true; } };
-  return new Places(radio as unknown as Radio, new Store(0), { rows: () => own } as unknown as Routes, () => now);
+  return new Places(radio as unknown as Radio, new Store(0), { rows: (rest = false) => rest ? [] : own } as unknown as Routes, () => now);
 };
 const list = (what: number, e: number, n: number, words = '') => new Reader(new Writer().u8(what).i32(e).i32(n).str8(words).done());
 const card = (id: number) => new Reader(new Writer().u32(id).done());
@@ -82,6 +82,9 @@ test('your routes, and a search of them with the guide', async () => {
   const places = open();
   await places.list(list(LIST.yours, 0, 0));
   assert.deepEqual(rows(sent[0].body).map((r) => r.name), ['My loop']);
+  // Beside Bushline's list, of what that has not got.
+  await places.list(list(LIST.yours, 1, 0));
+  assert.deepEqual([...sent.pop()!.bytes], [LIST.yours]);
   await places.list(list(LIST.search, 1700000, 5400000, 'my loop'));
   assert.equal(rows(sent[1].body)[0].name, 'My loop');
   await places.list(list(LIST.search, 1700000, 5400000, 'miller hut'));

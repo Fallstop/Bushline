@@ -5,7 +5,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
@@ -27,9 +26,8 @@ class WatchLinkTest {
         val allowed = mutableListOf<Boolean>()
         val log = mutableListOf<String>()
         var take: suspend () -> Sent = { Sent.TAKEN }
-        private val dispatcher = StandardTestDispatcher(test.testScheduler)
-        val link = WatchLink(test.backgroundScope, this, dispatcher, { if (allowed.lastOrNull() != it) allowed += it }, { test.currentTime }, log::add, FakeWalk()) { type, body ->
-            if (type == 0xca) return@WatchLink Sent.TAKEN
+        val link = test.link(this, allowed = { if (allowed.lastOrNull() != it) allowed += it }, log = log::add) { type, body ->
+            if (type == 0xca) return@link Sent.TAKEN
             sent += "%02x ".format(type) + body.toHexString()
             times += test.currentTime
             take()

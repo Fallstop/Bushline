@@ -17,8 +17,9 @@ internal fun apart(a: NztmPoint, b: NztmPoint): Double {
 
 /** The stops of a line, by the rules of pebble/app/phone/stops.ts: WatchLineTest holds both to the same golden routes. */
 internal object WatchStops {
-    const val REACH_M = 150.0
-    private const val FINISH_M = 200.0
+    private const val REACH_M = 150.0
+    /** Around the end a stay counts from further off: the track often stops short of it. */
+    const val FINISH_M = 200.0
     /** Along the line: a hut and its campsite are one stop. */
     private const val SAME_M = 150.0
     private const val SAME_PASS_M = 25.0
@@ -69,9 +70,10 @@ internal object WatchStops {
         var ending = finish
         var last: Stop? = null
         for (spot in spots) {
-            val stop = Stop(spot, spot.along?.let { Pass(0.0, it) } ?: pass(line, spot.at) ?: continue)
             val away = apart(spot.at, line.last())
-            if (!loop && spot.kind != WatchRoute.WAYPOINT && away <= FINISH_M && away < apart(spot.at, line.first())) {
+            val ends = !loop && spot.kind != WatchRoute.WAYPOINT && away <= FINISH_M && away < apart(spot.at, line.first())
+            val stop = Stop(spot, spot.along?.let { Pass(0.0, it) } ?: pass(line, spot.at) ?: if (ends) Pass(away, metres) else continue)
+            if (ends) {
                 // Passed on the way as well, it is still where the walk ends.
                 if (metres - stop.along > FINISH_M) stop.along = metres
                 val best = last

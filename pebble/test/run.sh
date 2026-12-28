@@ -23,7 +23,8 @@ compile() {
 build() {
   mkdir -p "$out/$1"
   printf '%s\n' ../common/c/*.c trig.c sim.c pebble.c | grep -v /link.c | compile "$1" "$2"
-  printf '%s\n' link/phone.c ../common/c/link.c ../app/src/c/fetch.c ../app/src/c/keep.c ../app/src/c/ask.c | compile "$1" "$2 $linked"
+  printf '%s\n' link/phone.c ../common/c/link.c ../app/src/c/fetch.c ../app/src/c/keep.c ../app/src/c/ask.c \
+    ../app/src/c/places.c link/preview.c | compile "$1" "$2 $linked"
   # From an archive, a test only needs what it uses to have built.
   ar rcs "$out/$1/common.a" "$out/$1"/*.o
 }

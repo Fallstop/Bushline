@@ -23,6 +23,9 @@ Steps, done in order:
                              what is done with that walk on the phone
         stops                it can no longer record, as when Android has ended it. So it is after dead or off
         refuses              it does nothing with its walk that the watch asks for, until the next of these
+        library DIR          its Library has the GPX files that are there. One with times is a recorded walk
+        "takes walks"        it takes over what the phone script has and that lacks
+        shows NAME           a route or walk of its Library, or of the guide, is shown on the watch from the phone
     press BUTTON         up, down, select or back
     hold BUTTON          the same for 0.8 s
     tap X,Y              touch the screen
@@ -133,6 +136,14 @@ class Emulator:
                 now |= {"state": what, "after": int(after or 0)}
             case "on" | "off":
                 now["state"] = what
+            case "library":
+                file = self.home / f"library-{time.time_ns()}.json"
+                file.write_text(node("library.mjs", value))
+                now["library"] = str(file)
+            case "takes walks":
+                now["takes"] = True
+            case "shows":
+                now["shows"] = {"number": time.time_ns(), **shown(value, now.get("library"))}
             case "walks" | "follows" | "pauses" | "carries on" | "ends" | "stops" | "refuses":
                 now["walk"] = {"number": time.time_ns() // 1000000 % 2**32, "do": what, "route": route(value)}
             case _:
@@ -217,7 +228,22 @@ def route(file):
         return ""
     if not file.endswith(".json"):
         return Path(file).read_bytes().hex()
-    made = subprocess.run(["node", HERE / "route.mjs", Path(file).stem], input=Path(file).read_text(), capture_output=True, text=True)
+    return node("route.mjs", Path(file).stem, input=Path(file).read_text())
+
+
+def shown(name, library):
+    """The names of its Library are looked through first."""
+    for one in json.loads(Path(library).read_text()) if library else []:
+        if one["name"] == name:
+            return {"from": 4 if one["kind"] == 13 else 1, "id": one["id"], "name": name}
+    for number, _, _, walk, *_ in json.loads((PEBBLE / "app/phone/places.json").read_text())["walks"]:
+        if walk == name:
+            return {"from": 0, "id": number, "name": name}
+    raise SystemExit(f"Neither the Library nor the guide has {name!r}")
+
+
+def node(script, *args, input=None):
+    made = subprocess.run(["node", HERE / script, *args], input=input, capture_output=True, text=True)
     if made.returncode:
         raise SystemExit(made.stderr)
     return made.stdout
@@ -242,7 +268,7 @@ def main():
             case "install": emulator.install(value)
             case "at": emulator.at(*numbers(value))
             case "lost": emulator.phone_says({"message": value})
-            case "app": emulator.app(value, steps.pop(0) if value in ("from", "lacks", "walks", "follows") else None)
+            case "app": emulator.app(value, steps.pop(0) if value in ("from", "lacks", "walks", "follows", "library", "shows") else None)
             case "walk":
                 file, kmh, seconds = value.split(",")
                 emulator.walk(file, float(kmh), float(seconds))

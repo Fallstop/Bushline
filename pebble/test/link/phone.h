@@ -20,8 +20,9 @@ extern Side g_script, g_app;
 enum { BY_SCRIPT = 1, BY_THE_APP };  // who made a tile, which its third byte tells
 
 // Has the app do something else with what it alone is asked than send it back. It hears an ASK_HELLO when it says
-// that it is ready.
+// that it is ready. The same for the script, but for tiles.
 extern void (*g_app_hears)(uint8_t type, const uint8_t *body, int length);
+extern void (*g_script_hears)(uint8_t type, const uint8_t *body, int length);
 
 extern int g_now;
 void run(int ms);

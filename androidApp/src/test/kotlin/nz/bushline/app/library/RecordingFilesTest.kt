@@ -74,6 +74,23 @@ class RecordingFilesTest {
         assertArrayEquals(bytes, file.readBytes())
     }
 
+    @Test fun aWalkLastsAsLongAsItDidThoughThePhonesClockIsSetOrThePhoneRestarted() {
+        SessionJournal(file, JournalBatch(10_000, 1024 * 1024)).use { journal ->
+            fun add(kind: RecordKind, at: ClockReading) =
+                journal.append(SessionRecord(journal.nextSequence, kind, at, "w", fix = if (kind == RecordKind.FIX) PositionFix(-41.0, 173.0, at, "gps", false, 3.25) else null), durable = false)
+            add(RecordKind.START, ClockReading("a", 5_000_000_000, 1_790_000_000_000))
+            // Two hours back, in the walk. Parts of a millisecond are not lost at each position.
+            repeat(4000) { add(RecordKind.FIX, ClockReading("a", 5_000_000_000 + (it + 1) * 1_000_900_000L, 1_789_992_800_000 + it * 1000)) }
+            // The clock on the wall is all there is to say how long the phone was off.
+            add(RecordKind.PAUSE, ClockReading("b", 70_000_000_000, 1_789_996_860_000))
+            add(RecordKind.STOP, ClockReading("b", 80_000_000_000, 1_789_996_870_000))
+        }
+        val walk = files.summary(file)!!
+        assertEquals(1_790_000_000_000, walk.startedMillis)
+        assertEquals(4_003_600L + 61_000 + 10_000, walk.endedMillis - walk.startedMillis)
+        assertEquals(walk, files.summary(file))
+    }
+
     @Test fun damagedCacheIsDisposableAndNeverRepairsAnIncompleteJournal() {
         record(finish = false)
         val item = files.summary(file)!!

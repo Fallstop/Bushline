@@ -11,7 +11,8 @@ import type { Radio } from '../common/phone/radio.ts';
 import { decode, encode, FINISH, MARK, WAYPOINT } from '../common/phone/route.ts';
 import { Store } from '../common/phone/store.ts';
 import { Routes } from '../app/phone/routes.ts';
-import type { RecordedWalk, Walks } from '../app/phone/walks.ts';
+import type { RecordedWalk } from '../app/phone/fixes.ts';
+import type { Walks } from '../app/phone/walks.ts';
 import places from '../app/phone/places.json' with { type: 'json' };
 
 (globalThis as any).ORIGIN = '';
@@ -141,6 +142,9 @@ test('the way back is the walk so far turned round, without the rests', async ()
   assert.deepEqual(routes.rows().map((row) => [row.id, row.kind, row.name, row.note]), [[88, KIND.recorded, 'Walk', 'Tue 10 Nov, 2.10 km, 2 h 5 min']]);
   all[0].name = 'Routeburn Falls Hut, Mon 9 Nov, 16:05';
   assert.deepEqual([routes.rows()[0].name, routes.rows()[0].note], ['Routeburn Falls Hut', 'Mon 9 Nov, 16:05, 2.10 km']);
+  // Too long for a route, whose name ends with a whole word then.
+  all[0].name = 'Upper Travers Valley and Blue Lake Hut, Mon 9 Nov';
+  assert.equal(decode(await ask(routes, ROUTE.recorded, 88) as Uint8Array).name, 'Upper Travers Valley and Blue Lake Hut');
 });
 
 test('the way back is reckoned at the pace of the way here, less its rests and gaps', async () => {
@@ -181,6 +185,9 @@ test('a GPX file becomes routes, with its places for stops and its gaps marked',
   routes.rename(gap.id, 'Ōtaki – high route');
   assert.equal(routes.rows()[0].name, 'Ōtaki - high route');
   assert.equal(decode(await ask(routes, ROUTE.yours, gap.id) as Uint8Array).name, 'Ōtaki - high route');
+  routes.rename(gap.id, 'Ōtaki Forks to Kime Hut by the high route');
+  assert.equal(decode(await ask(routes, ROUTE.yours, gap.id) as Uint8Array).name, 'Ōtaki Forks to Kime Hut by the high');
+  assert.equal(routes.rows()[0].name, 'Ōtaki Forks to Kime Hut by the high route');
   routes.remove(gap.id);
   assert.equal(await ask(routes, ROUTE.yours, gap.id), SORRY.gone);
   assert.deepEqual(start().own(), added);
@@ -232,4 +239,18 @@ test('what cannot be followed says why, and leaves nothing behind', async () => 
   assert.equal(stored.length, routes.own().length);
   assert.ok([...kept].reduce((sum, [key, text]) => sum + (/route/.test(key) ? text.length : 0), 0) < 120000);
   assert.ok(utf8(kept.get('doc/routes')!).length < 10000);
+
+  // Those that Bushline has make room, the oldest first, and no more of them than it takes.
+  const [oldest, second, third] = routes.own().reverse(), count = routes.own().length;
+  for (const { id } of [second, third]) routes.give(id);
+  assert.deepEqual(routes.rows(true).map((row) => row.id), routes.own().filter((route) => !route.given).map((route) => route.id));
+  assert.equal(routes.rows(true).length, count - 2);
+  const [added] = await routes.add(line(jagged(100), 'Late'));
+  assert.deepEqual(routes.own().map((route) => route.id).filter((id) => [added.id, oldest.id, second.id, third.id].includes(id)), [added.id, third.id, oldest.id]);
+  assert.equal(await ask(routes, ROUTE.yours, second.id), SORRY.gone);
+  assert.ok(routes.bytes(third.id));
+  await routes.add(line(jagged(101), 'Later'));
+  await assert.rejects(routes.add(line(jagged(102), 'Last')), /no room/);
+  assert.equal([...kept.keys()].filter((key) => key.startsWith('doc/route/')).length, routes.own().length);
+  assert.ok(routes.bytes(oldest.id));
 });

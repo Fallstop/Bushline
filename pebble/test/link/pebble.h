@@ -35,3 +35,25 @@ typedef struct { void (*pebblekit_connection_handler)(bool); } ConnectionHandler
 void connection_service_subscribe(ConnectionHandlers h);
 void connection_service_unsubscribe(void);
 bool connection_service_peek_pebblekit_connection(void);
+
+// As much of the screen as the lists and the look at a route name. screens.h has a stack of windows, and draws nothing.
+typedef struct Window Window;
+typedef struct Layer Layer;
+typedef void *GFont, *ClickRecognizerRef;
+typedef enum { GTextAlignmentLeft, GTextAlignmentCenter } GTextAlignment;
+typedef enum { GTextOverflowModeWordWrap, GTextOverflowModeTrailingEllipsis } GTextOverflowMode;
+typedef void (*LayerUpdateProc)(Layer *, GContext *);
+typedef void (*ClickConfigProvider)(void *);
+typedef void (*ClickHandler)(ClickRecognizerRef, void *);
+typedef struct { void (*load)(Window *), (*appear)(Window *), (*disappear)(Window *), (*unload)(Window *); } WindowHandlers;
+enum { BUTTON_ID_BACK, BUTTON_ID_UP, BUTTON_ID_SELECT, BUTTON_ID_DOWN, GCornerNone = 0, RESOURCE_ID_PRIORS = 1 };
+Layer *window_get_root_layer(const Window *window);
+void layer_mark_dirty(Layer *layer);
+void window_destroy(Window *window);
+bool window_stack_remove(Window *window, bool animated);
+void window_single_click_subscribe(int button, ClickHandler f);
+void graphics_context_set_fill_color(GContext *ctx, GColor colour);
+void graphics_context_set_text_color(GContext *ctx, GColor colour);
+void graphics_fill_rect(GContext *ctx, GRect box, int radius, int corners);
+void graphics_draw_text(GContext *ctx, const char *text, GFont font, GRect box, GTextOverflowMode how, GTextAlignment align, void *more);
+GSize graphics_text_layout_get_content_size(const char *text, GFont font, GRect box, GTextOverflowMode how, GTextAlignment align);

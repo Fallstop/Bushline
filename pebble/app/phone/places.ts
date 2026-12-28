@@ -103,7 +103,7 @@ export class Places {
   }
 
   private rows(what: number, e: number, n: number, words: string): Row[] {
-    if (what === LIST.yours) return this.routes.rows();
+    if (what === LIST.yours) return this.routes.rows(e === 1);
     const away = (row: Row) => row.e ? distance([e, n], [row.e, row.n]) : 0;
     // A walk can be turned round, so it is as near as the nearer of its ends.
     const nearer = ({ row, end }: Entry): Row => (e && end && distance([e, n], end) < away(row) ? { ...row, e: end[0], n: end[1], flags: row.flags | PLACE.end } : row);
