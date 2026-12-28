@@ -131,7 +131,7 @@ A walk's `E`, `N` is the start of its line, or DOC's marker, which is not at the
 
 ## Messages
 
-Between the watch and the phone script, both ways, an AppMessage of a `Type` (u8) and a `Body` (bytes). Every one from the watch also has `Room` (u16), the longest body it can take. The phone sends one at a time, the next when the last is acknowledged. An answer is the word that a request was heard: an acknowledgement is not. The phone script starts from nothing each time the app does. It says READY then, in answer to HELLO, and when it hears of a new map.
+Between the watch and the phone script, both ways, an AppMessage of a `Type` (key 10000, u8) and a `Body` (10001, bytes). Every one from the watch also has `Room` (10002, u16), the longest body it can take. The phone sends one at a time, the next when the last is acknowledged. An answer is the word that a request was heard: an acknowledgement is not. The phone script starts from nothing each time the app does. It says READY then, in answer to HELLO, and when it hears of a new map.
 
 From the watch:
 
@@ -188,3 +188,24 @@ RELIEF is the shape of the ground for the contours of the watchface's white look
 A place is `u32 id, u8 kind, u8 flags, i32 E, i32 N, i16 height or -32768, str8 name, str8 note`. Kinds are those of map labels, and 11 a walk of the guide, 12 a route of yours, 13 a recorded walk. Flags: 1 closed, 2 bookable, 4 has an alert, 8 has a line to follow, 16 not a DOC hut, 32 the place is the far end of a walk, which is nearer than its start.
 
 The phone sees every fix the watch does while the app is open, so it keeps the line of a recorded walk, with times and heights. WALK tells it when. The watch's own line is for drawing.
+
+### Bushline's own app
+
+The phone may have two who answer the watch's app: the phone script, and Bushline on Android. The phone gives both of them every message. A `Type` with the bit `0x40` is to or from Bushline, and one without it to or from the script. HELLO never has the bit. These are all there are:
+
+```text
+0x43 TILES, 0x48 KEEP   from the watch, as without the bit
+0xc1 READY  u8 protocol;  u32 edition of the map that it draws
+            u32 what it answers now, a bit for each type of request: 0x108 for TILES and KEEP, or 0
+0xc3 TILES, 0xc8 KEEP   as from the script: as many tiles as fit in Room, in the order they were asked for
+0xcf SORRY  u8 type of the request, without the bit: 3 or 8;  u8 why: 3
+```
+
+- **READY** is said when the watch's app opens, in answer to HELLO, and on hearing anything if this process of Bushline has not said it since the watch's app opened. It is said again when what is in it changes.
+- **Tiles that Bushline lacks** are left out, for a length of 0 is open sea. SORRY follows once, after the others. The watch then asks the script for those at once, and only the script's SORRY means that they cannot be had now.
+- **An acknowledgement** says no more than that somebody was there. Both acknowledge every message at once, also what is for the other, and the watch goes by the first word that comes. If Bushline has died, the phone refuses messages for it.
+- **Bushline says something within 6 seconds** while it owes tiles, or the script is asked for them. Any word from it, and it is asked again. After three such silences with no answer between them it is not, until the watch's app is opened again or the phone comes back.
+- **The script leaves a request with the bit alone,** and stops what it was sending of that type. Bushline does not stop for one without the bit: SORRY does not say which request it is about, so the watch may take one for its newest, and ground that Bushline has would then wait for a signal.
+- **The two do not wait for each other,** so one can find the watch's inbox full. The message is refused then, and is to be sent again a moment later.
+
+[`test/golden/link.json`](../test/golden/link.json) has some of these as bytes, for the tests of both.

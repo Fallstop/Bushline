@@ -30,7 +30,7 @@ The server's address is `BUSHLINE_WEB_DOMAIN` from the repository's `.env`, or a
 
 The watchface uses only the first.
 
-Without a watch, [`tools/emulator/emu.py`](tools/emulator/emu.py) drives the SDK's emulator: it sets the position, walks a line, presses, drags and takes screenshots.
+Without a watch, [`tools/emulator/emu.py`](tools/emulator/emu.py) drives the SDK's emulator: it sets the position, walks a line, presses, drags and takes screenshots. `app from FILE` puts Bushline's own app on its phone, which then answers from a pack of the map, and can lack tiles, fall silent or die.
 
 ```sh
 python3 tools/emulator/emu.py mine install app at -44.7265,168.1980,700 wait 3 shot map.png
@@ -61,7 +61,7 @@ It draws every look of the watchface on a fixed piece of the map, and prints how
 | --- | --- |
 | [docs/formats.md](docs/formats.md) | The files, and the messages between watch and phone |
 | [docs/watch.md](docs/watch.md) | Memory, storage and the link |
-| `common/c` | Shared by both apps: map, labels, tile cache, messages, following, recording, sun and compass sums |
+| `common/c` | Shared by both apps: map, labels, tiles in memory and flash, messages, following, recording, sun and compass sums |
 | `common/phone` | The phone script's parts: files read by range, position, ways over the tracks, GPX, alerts |
 | `app`, `watchface` | The two apps, each with `src/c`, `phone` and its settings page in `config` |
 | [`toporender/crates/topo-watch`](../toporender/crates/topo-watch) | Draws the country in the watch's colours at eight scales and packs it |

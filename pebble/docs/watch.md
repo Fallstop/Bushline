@@ -8,7 +8,7 @@ An app has 128 KB for code, data and heap together, and a stack of 4 KB. `node t
 |---|---|
 | the picture of the map, given back while another screen is on top ([cells.c](../common/c/cells.c)) | 18 above the panel, 24 for the whole screen |
 | fonts, and glyphs for text over the map | 6 |
-| the inbox and outbox of messages | 5 |
+| the inbox and outbox of messages | 4.5 |
 | the walk being recorded | 4 |
 | a route being followed | 1 to 4, and 4 more for a moment as it loads |
 | the directory of tiles in flash | 2.5 |
@@ -39,10 +39,12 @@ What a frame of the watchface takes, in milliseconds of 250,000 instructions, as
 
 ## Storage
 
-Flash holds values of up to 256 bytes under a number, and [store.c](../common/c/store.c) spreads tiles over them:
+Flash holds values of up to 256 bytes under a number, and [slots.c](../common/c/slots.c) spreads tiles over them. [store.c](../common/c/store.c) has those in memory.
 
 ```text
-99              the edition of the map
+97              the edition of the map that Bushline's own app draws
+98              what that app answered when it was last there
+99              the edition of the server's map
 100 up          the directory: 8 bytes for each slot, 32 slots to a record
 1000 + 12 n     the first record of slot n: the tile's key (4 bytes), then the tile
 1001 + 12 n ... the rest of it
@@ -58,7 +60,7 @@ The app's own keys are in [app.h](../app/src/c/app.h), but for two: 120 to 138 a
 
 **A power cut can come between any two writes.** The directory is written after the tiles, so it can list a tile that another has taken the place of. The key at the start of the tile tells, and it is then fetched again.
 
-**A new edition of the map** makes every tile an old one, and is noted last. An old tile is drawn, and kept, until its new one is here: that is asked for when the tile is in view, and by [keep.c](../app/src/c/keep.c) when it is one to keep. The new one is written to another slot before the old one is let go, for half of each under one key would pass for a whole tile. So with no signal nothing is lost.
+**A new edition of the map** makes every tile an old one, and is noted last. An old tile is drawn, and kept, until its new one is here: that is asked for when the tile is in view, and by [keep.c](../app/src/c/keep.c) when it is one to keep. The new one is written to another slot before the old one is let go, for half of each under one key would pass for a whole tile. So with no signal nothing is lost. The server's map and what Bushline's own app draws have an edition each: that the other of the two answers now makes no tile old.
 
 **What is kept and what passes.** Up to four fifths of the room, 160 KB, are for tiles to keep, and are never written over. The rest is for what was looked at, the oldest going first. In average country the 160 KB hold one of these:
 
@@ -76,14 +78,22 @@ For a route these are 16 and 8 m a pixel, to follow it by, then 64 and 32, then 
 
 ## The link
 
-Each message makes the link fast, and costly, for ten seconds: the watch asks for that itself whenever it sends, and to say that a message has come is to send. Tiles are therefore asked for 16 at a time, and sent in as few messages as they fit in. They come at 25 to 30 KB a second.
+Each message makes the link fast, and costly, for ten seconds: the watch asks for that itself whenever it sends, and to say that a message has come is to send. Tiles are therefore asked for 16 at a time, and sent in as few messages as they fit in. They come at 25 to 30 KB a second. The outbox has 256 bytes, which is room for a body of 231. The longest is a request for 17 tiles, 85 bytes, and the build checks those whose length can vary.
 
-**What is on screen** ([fetch.c](../app/src/c/fetch.c)). A request takes the place of the one before it, on the phone too, so what was dragged past is not waited for. Tiles missing from the view go first. What is left of the 16 goes to the ground ahead of a drag, then to the next zooms. The map says that it has no signal when there is nothing to show and a request has failed, or has had no answer for 8 seconds. After a failure it asks again in 15 seconds, then twice as long each time up to 4 minutes, but in 4 seconds for new ground. When the phone comes back it asks at once.
+**Who answers** ([link.c](../common/c/link.c)). The phone may have the phone script, which reads the server's map, and Bushline's own app, which draws the map from what the phone holds. The app is asked first for what it says it answers, which is tiles. Everything else is for the script. What the app lacks goes to the script at once, so a screen of such ground takes one message more each way. A request is kept, less the tiles that have come, until all are here or the script says that it cannot get them.
 
-**What is kept** ([keep.c](../app/src/c/keep.c)). A place is kept when the wearer says so, and a route while it is followed and for a day after. Both wait while the map is being moved or filled. After a failure they wait 30 seconds, then twice as long each time up to 16 minutes. What to keep is saved, and which tiles are here is known from the directory, so it goes on after a restart where it was. What is missing comes before what is of an older map. A route that does not fit is planned again every 3 km.
+- An app that was there last time has 1.5 seconds to say so, from when the script does. Until then no tiles are asked for, as the script would do the work twice.
+- An app that owes tiles and has said nothing for 6 seconds, or whose phone has refused three times in a row, is taken to be gone, and the script is asked for the rest. [formats.md](formats.md#bushlines-own-app) says when it is asked again.
+- The phone also refuses for a dead app what is for the script. The script refuses nothing, so a request to it that was refused has been heard. If it were sent again, the script would begin again.
+
+The watchface asks only the script, and is built without any of this.
+
+**What is on screen** ([fetch.c](../app/src/c/fetch.c)). A request takes the place of the one before it, on the phone too, so what was dragged past is not waited for. Tiles missing from the view go first. What is left of the 16 goes to the ground ahead of a drag, then to the next zooms. The map says that it has no signal when there is nothing to show and a request has failed, or has had no answer for 8 seconds. After a failure it asks again in 15 seconds, then twice as long each time up to 4 minutes, but for new ground in 4 seconds, or at once if Bushline's app answers. When the phone comes back it asks at once.
+
+**What is kept** ([keep.c](../app/src/c/keep.c)). A place is kept when the wearer says so, and a route while it is followed and for a day after. Both wait while the map is being moved or filled. After a failure they wait 30 seconds, then twice as long each time up to 16 minutes. What to keep is saved, and which tiles are here is known from the directory, so it goes on after a restart where it was. What is missing comes before what is of an older map. With no signal, Bushline's app is still asked for all of it: tiles that it lacks are passed over, and tried again after the wait. A route that does not fit is planned again every 3 km.
 
 **The launcher's line** ([glance.c](../app/src/c/glance.c)) is written as the app closes. A distance shows for 20 minutes after the position it was measured from, and then gives way to the route's name, or to nothing.
 
 ## Tests
 
-`test/run.sh` runs the C on this machine, once with checks of memory and once without, as the watch gets it: some mistakes show in only one of them. `test/pebble.h` and `test/pebble.c` stand in for the watch: a flash that counts calls and can fill up, be spoiled or lose power at any write, and a heap that can run out.
+`test/run.sh` runs the C on this machine, once with checks of memory and once without, as the watch gets it: some mistakes show in only one of them. `test/pebble.h` and `test/pebble.c` stand in for the watch: a flash that counts calls and can fill up, be spoiled or lose power at any write, and a heap that can run out. [`test/link/phone.h`](../test/link/phone.h) is the phone: a script and an app that each may be slow, silent, dead or not there, and an app that lacks some of the tiles. `link_test.c` has named cases, `link_any_test.c` 20,000 phones made at random, and `sources_test.c` runs `fetch.c` and `keep.c` over the link.
