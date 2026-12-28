@@ -3,8 +3,9 @@
 The original loading and rendering experiments follow. For the later local-first search, reference tiles, offline basemaps, recovery and GPU measurements see [field performance](field-performance.md).
 
 How fast the web app (`web/`) loads and moves, how that is measured, and what each change bought.
-Started 2026-11-24. Earlier renderer work (2026-11-16/17) is in the git history of `web/` and
-`toporender/crates`.
+Started 2026-11-24. Everything before [The Blood renderer](#the-blood-renderer) was measured with the renderer
+the site had until 2026-12-24, which was written in Rust and is no longer in the tree. Its own first
+measurements (2026-11-16/17) are in the git history of `web/` and `toporender/crates`.
 
 ## Measuring
 
@@ -133,7 +134,7 @@ when it would not, leaving a blank map until the renderer arrived to say so (map
 
 Every pack level a zoom passed through was downloaded, decoded and uploaded, and usually gone before
 it could show. A zoom faster than 1.5 octaves of scale a second that has already covered more than an
-octave now asks for nothing new until it slows (`MapView::hold_requests`). One step (a double tap,
+octave now asks for nothing new until it slows (`zoom_hold` in `toporender/blood/web/layer.blood`). One step (a double tap,
 the zoom buttons) is an octave and loads as it goes, as before. Pack bytes requested during one
 animated zoom, desktop profile, against what the view it ends on needs:
 
@@ -250,24 +251,27 @@ The other tables, what each change gave and what was dropped are in
 
 ## Left alone, and why
 
-These notes are about the Rust renderer, which `BUSHLINE_TOPO=rust` still builds.
-
-- **The renderer's size.** naga (shader translation) is 28% of the module and wgpu-core 21%.
-  `wasm-opt` -O3 and -Oz shrink the raw module 6 and 10% but not its compressed size (Brotli 1,023
-  and 1,025 kB against 1,011 kB at quality 5). wgpu 30's GL backend cannot be handed GLSL made at
-  build time (the passthrough exists in wgpu-hal but is not exposed, and skips the binding
-  reflection the backend needs), so naga stays. Building everything for size instead of speed gives
-  761 kB (`opt-level = "s"`) or 714 kB (`"z"`) against 867 kB, and was measured and not taken: over
-  41 tiles of three views, decoding took 1,910 ms against 1,610 ms (`"s"`, 18% more) and 2,590 ms
-  (`"z"`, 60% more), with the layer's time per frame of a pan up 10% and 50% (two quiet rounds each;
-  a third, noisy one agreed in direction). A tenth of a second saved once on a slow link's first
-  visit does not buy slower tiles on every view after it.
-- **Shader compilation at start** (about 270 ms of a 4x-slowed first frame, 70 ms unslowed): wgpu
-  links each program and waits for it. It already overlaps the first tiles' download and decoding.
 - **Topo250's tiles are large**: one zoom 9.5 view is 4 to 9 MB (single tiles of 1.0 and 1.6 MB).
   That is the pack's levels and tile size, which belong to the pack's publisher.
-- **`headBytes`** is written by `toporender/tools/national-pack.sh` from the next publish; until a
-  pack is published with it the first request still asks for 256 kB. On the live 4G trace above the
-  header (requested once the app's code runs) finishes just after the renderer, so its extra 136 kB
-  is on the path to the first tile.
+- **`headBytes`**: `toporender/tools/national-pack.sh` writes it, but the packs of that round were published
+  before it did, so their first request asked for 256 kB. On the live 4G trace above the header (requested
+  once the app's code runs) finishes just after the renderer, so its extra 136 kB was on the path to the
+  first tile.
 - **Real devices.** That round ran nothing on a phone. The Blood renderer's figures above did.
+
+Two more notes are about the earlier renderer only. They say why it was as large and as slow to start as the
+tables show. For the present one see
+[toporender/blood/PERFORMANCE.md](../toporender/blood/PERFORMANCE.md), which came to the same decision about
+building for size.
+
+- **Its size.** naga (shader translation) was 28% of the module and wgpu-core 21%. `wasm-opt` -O3 and -Oz
+  shrank the raw module 6 and 10% but not its compressed size (Brotli 1,023 and 1,025 kB against 1,011 kB at
+  quality 5). wgpu 30's GL backend could not be handed GLSL made at build time (the passthrough existed in
+  wgpu-hal but was not exposed, and skipped the binding reflection the backend needs), so naga stayed.
+  Building everything for size instead of speed gave 761 kB (`opt-level = "s"`) or 714 kB (`"z"`) against
+  867 kB, and was not taken: over 41 tiles of three views, decoding took 1,910 ms against 1,610 ms (`"s"`,
+  18% more) and 2,590 ms (`"z"`, 60% more), with the layer's time per frame of a pan up 10% and 50% (two
+  quiet rounds each; a third, noisy one agreed in direction). A tenth of a second saved once on a slow
+  link's first visit does not buy slower tiles on every view after it.
+- **Its shader compilation at start** (about 270 ms of a 4x-slowed first frame, 70 ms unslowed): wgpu linked
+  each program and waited for it. That already overlapped the first tiles' download and decoding.
