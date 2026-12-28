@@ -11,8 +11,10 @@ class WatchGround(val climb: Double, val descent: Double, val heights: List<Doub
 class WatchTold(
     val name: String, val metres: Double? = null, val marks: List<WatchRoute.Mark> = emptyList(), val spots: List<WatchSpot> = emptyList(),
     /** Whether it may be one that comes back to its start. */
-    val loops: Boolean = false, val finish: String = "Finish",
-)
+    val loops: Boolean = false, val finish: String = FINISH,
+) {
+    internal companion object { const val FINISH = "Finish" }
+}
 
 /** A line on the grid for the watch to follow, by the rules of pebble/app/phone/lines.ts. [breaks]: the points that start afresh after a gap. */
 class WatchLine(val points: List<NztmPoint>, val breaks: List<Int> = emptyList()) {

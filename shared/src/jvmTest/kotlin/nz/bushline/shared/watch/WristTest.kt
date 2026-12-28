@@ -82,6 +82,13 @@ class WristTest {
         assertEquals(3500.0, saved.length, 10.0)
     }
 
+    /** The script names the end after a place that is marked there. */
+    @Test fun theNameOfTheEndIsKept() {
+        fun names(end: String) = route(0, 0, 1000, 0, stops = listOf(WatchRoute.Stop(1000.0, WatchRoute.FINISH, 0, end))).saved("watch-1", 9).pointNames
+        assertEquals(mapOf(1 to "Car park"), names("Car park"))
+        assertEquals(emptyMap(), names("Finish"))
+    }
+
     @Test fun aPlainRouteIsOneLegAndOneWithGapsAtItsEndsKeepsTheRest() {
         val plain = route(0, 0, 1000, 10, 2000, 0).saved("watch-1", 9)
         assertEquals(listOf(LegMode.IMPORTED), plain.legs.map { it.mode })

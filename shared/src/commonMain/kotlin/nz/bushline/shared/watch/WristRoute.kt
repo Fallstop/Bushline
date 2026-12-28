@@ -15,7 +15,8 @@ private const val SAME_M = 1.5
 /** This route as an imported one of the Library, with its gaps and what its maker named along it. The rest the Library finds for itself. */
 fun WatchRoute.saved(id: String, now: Long): SavedRoute {
     val gaps = marks.filter { it.kind == WatchRoute.NO_TRACK && it.to > it.from }.sortedBy { it.from }
-    val named = stops.filter { it.kind and (WatchRoute.ASIDE - 1) == WatchRoute.WAYPOINT }
+    // What is marked at the end has given that its name.
+    val named = stops.filter { val kind = it.kind and (WatchRoute.ASIDE - 1); kind == WatchRoute.WAYPOINT || kind == WatchRoute.FINISH && it.name != WatchTold.FINISH }
     val line = Measured(points, metres)
     gaps.forEach { line.cut(it.from); line.cut(it.to) }
     named.forEach { stop -> if (gaps.none { stop.along > it.from && stop.along < it.to }) line.cut(stop.along) }
