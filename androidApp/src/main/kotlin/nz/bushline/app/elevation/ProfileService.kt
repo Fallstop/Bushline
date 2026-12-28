@@ -72,7 +72,11 @@ class ProfileService(context: Context, private val tiles: TileRuntime) {
 
     private fun today() = LocalDate.now(ZoneId.of("Pacific/Auckland")).let { PolicyDate(it.year, it.monthValue, it.dayOfMonth) }
 
-    suspend fun profile(parts: List<List<LatLon>>, source: SourceKind): ProfileState = withContext(Dispatchers.IO) {
+    /** The whole profile of [line], if this phone has it without asking the network. */
+    suspend fun here(line: List<LatLon>, source: SourceKind): DemProfile? =
+        (profile(listOf(line), source, network = false) as? ProfileState.Ready)?.profile?.takeIf { it.complete }
+
+    suspend fun profile(parts: List<List<LatLon>>, source: SourceKind, network: Boolean = true): ProfileState = withContext(Dispatchers.IO) {
         if (!tiles.loaded.value) return@withContext ProfileState.Loading
         val release = tiles.release.value ?: return@withContext ProfileState.NoRelease
         val live = release.indices.firstOrNull { it.layer.id == LAYER } ?: return@withContext ProfileState.NoElevation
@@ -90,13 +94,14 @@ class ProfileService(context: Context, private val tiles: TileRuntime) {
             cached()?.let { return@withLock it }
             val today = today()
             val s = store?.takeIf { it.layer == index.layer } ?: DemTileStore(tiles.http, tiles.renderOrigin, index, encoding).also { store = it }
+            val from = if (network) s else s.here
             val started = SystemClock.elapsedRealtimeNanos()
             coroutineScope {
                 val warm = if (index === live) first else null
-                (warm?.take(s.capacity) ?: prefetchTiles(parts, index, s.capacity)).map { (z, x, y) -> async(fetching) { s.fetch(z, x, y) } }.awaitAll()
+                (warm?.take(s.capacity) ?: prefetchTiles(parts, index, s.capacity)).map { (z, x, y) -> async(fetching) { from.fetch(z, x, y) } }.awaitAll()
             }
             val fetched = SystemClock.elapsedRealtimeNanos()
-            val built = DemProfiles.build(parts, DemSampler(index, s), DemAlignment(source, index.layer.release, index.layer.index.blob.sha256), today,
+            val built = DemProfiles.build(parts, DemSampler(index, from), DemAlignment(source, index.layer.release, index.layer.index.blob.sha256), today,
                 check = { ensureActive() })
             when (built) {
                 is DemProfileResult.Refused -> ProfileState.Refused(built.reason)
