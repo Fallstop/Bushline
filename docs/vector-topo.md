@@ -178,7 +178,8 @@ Both native outputs stay out of git. A build without `libbushline_topo.so`, or w
 `tooling/blood.sh` fetches the Blood compiler that `toporender/blood/workspace.blood` names into `build/blood`,
 and checks its SHA-256; `build.sh` and CI both use it. The library with its symbols stays in
 `build/native-topo/symbols`, with the build ID of the stripped one, for profiles and crash dumps. The same
-source gives the same library, whatever folder it is built in.
+source gives the same library, whatever folder it is built in. `build.sh` fails if a function that Kotlin declares is not in
+it, or the other way round.
 
 ## On an emulator
 

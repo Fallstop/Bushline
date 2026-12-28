@@ -282,8 +282,7 @@ The real-pack flight test needs a local BP25 pack with overviews. Build
 one with `target/release/topo pack --sheet BP25 -o out/bp25-lod.tpk`
 if necessary.
 The CLI comparison also requires the [reference data](README.md#data-not-in-the-repo).
-Run the native library build from this directory with the Android NDK and
-both Rust Android targets installed.
+Run these from this directory.
 
 ```sh
 cargo fmt --all -- --check
@@ -294,7 +293,6 @@ TOPO_TEST_PACK="$PWD/out/bp25-lod.tpk" TOPO_REQUIRE_GLSLANG=1 \
 cargo build --release --locked -p topo-cli
 RAYON_NUM_THREADS=4 target/release/topo gpu --sheet BP25 --window 2600,3300,900,700 \
   --pack "$P50" --out out/paired/BP25
-sh ../tooling/topo/build.sh
 ```
 
 To reproduce the local-file RSS check on Linux, build `topo-cli` in
