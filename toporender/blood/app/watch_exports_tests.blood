@@ -1,0 +1,33 @@
+namespace app
+
+/// A kit for a pack with one tile, whose style is told by its one pattern.
+priv fn watch_handle() -> u64 {
+    let items: Vec<topo.PatternItem> = []
+    for down in [2.0f32, 1.0] { items.push(topo.PatternItem { symbol: 0, m: [1.0f32, 0.0, 0.0, 1.0, 0.0, down] }) }
+    let style = topo.Style {
+        metres_per_mm: 50.0, fonts: [], symbols: [], patterns: [topo.Pattern { width: 2.5191, height: 2.5191, items: move items }]
+        inks: topo.Inks { plates: [], colours: [] }
+    }
+    let entry = topo.Entry { key: topo.Key { level: 0, x: 200, y: 700 }, offset: 0, len: 1 }
+    let .Some(kit) = watch.Kit.of(topo.Pack.of(topo.Ground { x: 0.0, y: 0.0 }, 8000.0, move style, [entry])) else { return 0 }
+    std.hot.box_new_shared(move kit)
+}
+
+test "a watch's kit answers each call with a status" {
+    let kit = watch_handle()
+    let (coded, length, places) = (std.Vec.filled(16384, 0u8), 7u32, [watch.Place { x: 0, y: 0 }; 2])
+    assert topo_watch_begin(kit, 3) == BAD_CALL && topo_watch_begin(kit, 2) == DONE
+    // In the middle of the pack's tile at 16 m, and at sea.
+    let (x, y) = (783u32, 1263u32)
+    assert topo_watch_needs(kit, x, y, mut places) == 1 && places[0] == watch.Place { x: 200, y: 700 }
+    assert topo_watch_tile(kit, x, y, mut coded, mut length) == MISSING && length == 0
+    assert topo_watch_add(kit, 200, 700, b"no block") == BAD_BLOCK
+    assert topo_watch_add(kit, 201, 700, b"") == BAD_CALL
+    assert topo_watch_tile(kit, 10, 10, mut coded, mut length) == DONE && length > 0
+    assert topo_watch_tile(kit, 10, 10, mut coded[..1], mut length) == BAD_CALL
+    assert topo_watch_tile(kit, 65536, 10, mut coded, mut length) == BAD_CALL
+    topo_watch_close(kit)
+    assert topo_watch_begin(kit, 0) == 0 && topo_watch_needs(kit, x, y, mut places) == 0
+    assert topo_watch_tile(kit, 10, 10, mut coded, mut length) == 0
+    assert topo_watch_open(b"no pack") == 0
+}

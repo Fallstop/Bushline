@@ -1,0 +1,69 @@
+namespace app
+
+// Tiles for a watch, drawn from a Topo50 pack without a GPU or an engine. A kit is for one thread at a time.
+//
+// For each tile, ask `topo_watch_needs` and add the blocks that it names until it names none, then take `topo_watch_tile`.
+// Blocks may be added in any order, and before they are asked for: a tile comes out the same.
+
+/// A kit for the pack that starts with `head`. 0 if the watch cannot be drawn from it: it is not told, or not Topo50.
+@export("topo_watch_open")
+pub fn topo_watch_open(head: [u8]) -> u64 {
+    let .Some(kit) = watch.Kit.open(head) else { return 0 }
+    match std.hot.try_box_new_shared(move kit) {
+        .Ok(handle) => handle
+        .Err(_) => 0
+    }
+}
+
+@export("topo_watch_close")
+pub fn topo_watch_close(kit: u64) { let _ = std.hot.try_box_drop<watch.Kit>(kit) }
+
+/// Go on at level 0, 1 or 2: 4, 8 or 16 m to the pixel.
+@export("topo_watch_begin")
+pub fn topo_watch_begin(kit: u64, level: u32) -> i32 {
+    let .Some(k) = std.hot.try_box_take<watch.Kit>(kit) else { return 0 }
+    let begun = k.begin(level.to_u64())
+    std.hot.box_put(kit, move k)
+    if begun { DONE } else { BAD_CALL }
+}
+
+/// Write into `out` which level 0 tiles of the pack the watch's tile at `x`, `y` still lacks, and answer how many. What does
+/// not fit waits for the next call.
+@export("topo_watch_needs")
+pub fn topo_watch_needs(kit: u64, x: u32, y: u32, mut out: [watch.Place]) -> u64 {
+    let .Some(k) = std.hot.try_box_take<watch.Kit>(kit) else { return 0 }
+    let count = std.slice.copy_from(mut out, k.needs(x, y))
+    std.hot.box_put(kit, move k)
+    count
+}
+
+/// Read the compressed block of the pack's level 0 tile at `x`, `y`.
+@export("topo_watch_add")
+pub fn topo_watch_add(kit: u64, x: i32, y: i32, block: [u8]) -> i32 {
+    let .Some(k) = std.hot.try_box_take<watch.Kit>(kit) else { return 0 }
+    let added = try k.add(watch.Place { x, y }, block)
+    std.hot.box_put(kit, move k)
+    match added {
+        .Ok(known) => if known { DONE } else { BAD_CALL }
+        .Err(_) => BAD_BLOCK
+    }
+}
+
+/// Draw the watch's tile at `x`, `y` and write its code into `coded`, and into `length` how many bytes that is: 0 for plain
+/// paper. Open sea has a code of its own, and is only drawn where the pack has no tile.
+@export("topo_watch_tile")
+pub fn topo_watch_tile(kit: u64, x: u32, y: u32, mut coded: [u8], mut length: u32) -> i32 {
+    length = 0
+    let .Some(k) = std.hot.try_box_take<watch.Kit>(kit) else { return 0 }
+    let drawn = k.tile(x, y)
+    let status = if !drawn {
+        if k.needs(x, y).is_empty() { BAD_CALL } else { MISSING }
+    } else if k.code().len() > coded.len() {
+        BAD_CALL
+    } else {
+        length = std.slice.copy_bytes(mut coded, k.code()).to_u32()
+        DONE
+    }
+    std.hot.box_put(kit, move k)
+    status
+}

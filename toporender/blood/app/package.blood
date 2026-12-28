@@ -3,6 +3,6 @@ Package {
     name: "app"
     version: "0.1.0"
     entry: "app.module"
-    deps: [Dep { name: "topo" }, Dep { name: "vulkan", allow_ffi: true }]
+    deps: [Dep { name: "topo" }, Dep { name: "watch" }, Dep { name: "vulkan", allow_ffi: true }]
     ffi: Ffi { symbols: ["malloc", "free", "memcpy", "vk*", "topo_*"] }
 }

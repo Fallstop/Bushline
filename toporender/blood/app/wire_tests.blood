@@ -6,6 +6,7 @@ test "the structs are the size Rust has them" {
     assert std.mem.size_of<WireOptions>() == 72
     assert std.mem.size_of<WireFrameDone>() == 80
     assert std.mem.size_of<WireOrder>() == 32
+    assert std.mem.size_of<watch.Place>() == 8
 }
 
 test "an order comes back as the entry it was made from" {

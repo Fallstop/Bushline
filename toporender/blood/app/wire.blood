@@ -11,6 +11,10 @@ priv const STALE_HANDLE: i32 = 5
 /// The block itself does not decode.
 priv const BAD_BLOCK: i32 = 6
 priv const NOT_WRITTEN: i32 = 7
+/// A number out of range, or no room for the answer.
+priv const BAD_CALL: i32 = 8
+/// A watch tile needs blocks that have not been added.
+priv const MISSING: i32 = 9
 
 /// Vulkan's own code, which is negative, for what it refused.
 priv fn press_status(why: topo.PressError) -> i32 {
