@@ -55,6 +55,21 @@ priv fn sample_walk(mut r: std.rand.Rng, n: u64, far: f64) -> Vec<topo.Ground> {
     points
 }
 
+/// Move points onto the sides of a box: a few of all, and those beyond one side, or none.
+priv fn sample_edges(mut r: std.rand.Rng, b: topo.Box, mut points: Vec<topo.Ground>) {
+    let side = r.below(6)
+    for p in mut points {
+        match r.below(30) { 0 => p.x = b.min_x, 1 => p.x = b.max_x, 2 => p.y = b.min_y, 3 => p.y = b.max_y, _ => {} }
+        match side {
+            0 => p.x = box_most(p.x, b.min_x)
+            1 => p.x = box_least(p.x, b.max_x)
+            2 => p.y = box_most(p.y, b.min_y)
+            3 => p.y = box_least(p.y, b.max_y)
+            _ => {}
+        }
+    }
+}
+
 /// Whether two scenes draw the same. Places are compared as a pack rounds them.
 priv fn sample_same(a: Scene, b: Scene) -> bool {
     let (x, y) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())

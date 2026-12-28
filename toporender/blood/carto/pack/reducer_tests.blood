@@ -34,6 +34,44 @@ test "what is under a pixel goes" {
     assert out.letters.len() == 1 && out.letters[0].size == 6.0
 }
 
+test "a polygon goes with its outer ring, and holes that do not show go alone" {
+    let s = Scene.new()
+    let (speck, large) = ([0.0f64, 0.0, 6.0, 0.0, 6.0, 6.0], [100.0f64, 100.0, 300.0, 100.0, 300.0, 300.0, 100.0, 300.0])
+    // The last ring is long but so thin that only its ends are left.
+    for xy in [speck, [0.0f64, 0.0, 60.0, 1.0, 120.0, 0.0]] { let _ = sample_run(mut s, xy) }
+    for _ in 0..2 { let _ = sample_run(mut s, large) }
+    s.shapes.runs = [s.shapes.runs[0], s.shapes.runs[2], s.shapes.runs[3], s.shapes.runs[0], s.shapes.runs[2], s.shapes.runs[1]]
+    s.shapes.polygons = [span_of(0, 2), span_of(2, 5), span_of(5, 6), span_of(6, 6)]
+    sample_mark(mut s, 1, .KnockOut, .Fill { colour: SAMPLE_BLUE, polygons: span_of(0, 4) })
+    let out = reduce_one([s], 10.0)
+    assert out.shapes.polygons == [span_of(0, 2)] && out.shapes.runs.len() == 2
+    for i in 0..2u32 { assert out.shapes.run(i) == sample_points(large).view_of() }
+}
+
+test "what shows is a pixel across or more, to the last bit" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    for _ in 0..300 {
+        let p = sample_at(r.range_f64(-9.0, 9.0), r.range_f64(-9.0, 9.0))
+        let across = hypot(p.x, p.y)
+        let line = [sample_at(0.0, 0.0), p]
+        assert reduce_shows(line, across) && !reduce_shows(line, std.f64.from_bits(across.to_bits() + 1))
+    }
+}
+
+test "the relief of all children is one tint, stacked as the first child has it" {
+    let (r, scenes) = (std.rand.seeded(1), Vec<Scene>.new())
+    for i in 0..2 {
+        let s = Scene.new()
+        s.tints.push(mosaic_tint(mut r, 8.0, 10, 10))
+        s.tints[0].samples.corner = sample_at(80.0 * i.to_f64(), 80.0)
+        sample_mark(mut s, 5 - i.to_i32(), .Overprint, .Relief(0))
+        scenes.push(move s)
+    }
+    let out = reduce_one([scenes[0], scenes[1]], 1.0)
+    assert out.marks.len() == 1 && out.marks[0].z == 5 && out.tints.len() == 1 && out.tints[0].samples.width == 10
+    assert out.marks[0].area == sample_box(0.0, 0.0, 160.0, 80.0)
+}
+
 test "marks without colour are not for the eye" {
     let s = Scene.new()
     let unseen = topo.Colour { a: 0, ..SAMPLE_BLUE }

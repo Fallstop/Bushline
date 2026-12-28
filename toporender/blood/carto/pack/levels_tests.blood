@@ -9,13 +9,22 @@ priv fn levels_tile(x: i32, y: i32, red: u8) -> TileScene {
 }
 
 test "four tiles make one, in order of column and then row" {
-    let below = [levels_tile(1, 1, 3), levels_tile(0, 1, 1), levels_tile(-1, -1, 9), levels_tile(1, 0, 2), levels_tile(0, 0, 0)]
+    let below = [levels_tile(1, 1, 3), levels_tile(2, -1, 7), levels_tile(0, 1, 1), levels_tile(-1, -1, 9), levels_tile(1, 0, 2), levels_tile(0, 0, 0)]
     let r = Reducer.new()
     let made = r.next_level(below, sample_at(0.0, 0.0), 1000.0, Sizes { metres_per_mm: 25.0, radii: [] })
-    assert made.len() == 2
-    assert made[0].key == topo.Key { level: 1, x: -1, y: -1 } && made[1].key == topo.Key { level: 1, x: 0, y: 0 }
+    assert made.len() == 3 && made[0].key == topo.Key { level: 1, x: -1, y: -1 }
+    assert made[1].key == topo.Key { level: 1, x: 0, y: 0 } && made[2].key == topo.Key { level: 1, x: 1, y: -1 }
     let reds: Vec<u8> = []
     for mark in made[1].scene.marks { if mark.shape is .Fill { colour, .. } { reds.push(colour.r) } }
     assert reds == [0, 1, 2, 3]
     assert tile_ground(topo.TileGrid.of(sample_at(0.0, 0.0), 1000.0, 1), -1, 0) == sample_box(-2000.0, 0.0, 0.0, 2000.0)
+}
+
+test "a fill cut just past a tile's edge reaches six pixels past it a level up" {
+    let below = [levels_tile(0, 0, 0)]
+    for p in mut below[0].scene.shapes.points { if p.x == 0.0 { p.x = -1.0 } }
+    let r = Reducer.new()
+    let made = r.next_level(below, sample_at(0.0, 0.0), 1000.0, Sizes { metres_per_mm: 25.0, radii: [] })
+    // A pixel at the finest scale of the level above is 1000 m over 800.
+    assert box_of(made[0].scene.shapes.points).min_x == -7.5
 }

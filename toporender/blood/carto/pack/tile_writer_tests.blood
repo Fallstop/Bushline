@@ -57,7 +57,8 @@ priv fn writer_there_and_back(mut cut: Scene, mut back: topo.Scene) -> topo.Pack
     provide { Compressor.Std } {
         let style = style_without_fonts(50.0, kit.symbols, kit.patterns, kit.inks)
         let font = style_font("Regular", 1000)
-        let outline = Path { verbs: [.Move, .Line, .Close], nodes: [Spot { x: 0.0, y: 0.0 }, Spot { x: 500.25, y: 700.0 }] }
+        let outline = Path { verbs: [.Move, .Line, .Quad, .Cubic, .Close], nodes: [Spot { x: 0.0, y: 0.0 }] }
+        for i in 0..6 { outline.nodes.push(Spot { x: 500.25, y: 700.0 + i.to_f64() }) }
         style_glyph(mut font, 42, outline)
         style.fonts.push(move font)
         let key = topo.Key { level: 0, x: 0, y: 0 }
@@ -100,7 +101,8 @@ test "a pack's style is the kit's, as far as a pack rounds" {
     let kit = writer_kit()
     assert style.metres_per_mm == 50.0
     assert style.fonts[0].name == "Regular" && style.fonts[0].units_per_em == 1000.0
-    assert style.fonts[0].nodes[1] == topo.Point { x: 2001, y: 2800 }
+    assert style.fonts[0].verbs == [topo.Verb.Move, .Line, .Quad, .Cubic, .Close]
+    assert style.fonts[0].nodes[1] == topo.Point { x: 2001, y: 2800 } && style.fonts[0].nodes[6].y == 2820
     let part: view topo.Part = style.symbols[0].parts[0]
     assert part.verbs == [topo.Verb.Move, .Line, .Line, .Close] && part.nodes[2].x == 0.3f32
     assert part.fill == .Some(SAMPLE_BLACK) && !part.even_odd

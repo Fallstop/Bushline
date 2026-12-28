@@ -65,7 +65,7 @@ priv fn merge_sample(mut r: std.rand.Rng, marks: u64) -> Scene {
             2 => {
                 let from = s.dashes.len()
                 // Zero has two signs, which are one style.
-                for _ in 0..2 * r.below(2) { s.dashes.push(if r.below(2) == 0 { 0.0 } else { -0.0 }) }
+                for _ in 0..2 * r.below(2) { s.dashes.push([0.0f64, -0.0, 1.0][r.below(3)]) }
                 let pen = Pen { dash_offset: r.below(2).to_f64(), ..sample_pen(colour, 0.25) }
                 .Stroke { pen, dashes: span_of(from, s.dashes.len()), closed: r.below(3) == 0, lines: sample_run(mut s, xy) }
             }

@@ -45,6 +45,16 @@ test "lines keep the points the plain recursion keeps" (seed: u64) {
     }
 }
 
+test "a point goes if it is just as far off as may be, and stays if it is a bit farther" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    for _ in 0..300 {
+        let p = sample_at(r.range_f64(-9.0, 9.0), r.range_f64(-9.0, 9.0))
+        let line = [sample_at(0.0, 0.0), p, sample_at(0.0, 0.0)]
+        let d = hypot(p.x, p.y)
+        assert simplified(line, d).len() == 2 && simplified(line, std.f64.from_bits(d.to_bits() - 1)).len() == 3
+    }
+}
+
 test "corners stay and wiggles go" {
     let out = simplified(sample_points([0.0, 0.0, 10.0, 0.2, 20.0, -0.2, 30.0, 0.0, 30.0, 30.0]), 1.0)
     assert out == sample_points([0.0, 0.0, 30.0, 0.0, 30.0, 30.0])

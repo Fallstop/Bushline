@@ -36,11 +36,12 @@ priv fn clip_line_plain(line: [topo.Ground], cut: LineCut) -> Vec<PlainRun> {
 }
 
 test "lines are cut as segment by segment cuts them" (seed: u64) {
-    let r = std.rand.seeded(seed)
+    let (r, reach) = (std.rand.seeded(seed), sample_box(-5.0, -4.0, 5.0, 6.0))
     for _ in 0..400 {
         let line = sample_walk(mut r, r.below(80), 12.0)
+        sample_edges(mut r, reach, mut line)
         for (closed, join) in [(false, false), (false, true), (true, false), (true, true)] {
-            let cut = LineCut { reach: sample_box(-5.0, -4.0, 5.0, 6.0), closed, join }
+            let cut = LineCut { reach, closed, join }
             let (points, runs) = (Vec<topo.Ground>.new(), Vec<LineRun>.new())
             clip_line(line, cut, mut points, mut runs)
             let want = clip_line_plain(line, cut)

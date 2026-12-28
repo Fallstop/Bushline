@@ -10,10 +10,10 @@ test "points are written as the plain loop writes them" (seed: u64) {
     let (a, b) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
     let (s, t) = (Steps { origin, x: 0, y: 0 }, Steps { origin, x: 0, y: 0 })
     for _ in 0..20 {
-        let points: Vec<topo.Ground> = []
-        // Differences of every length, and now and then half way between two steps.
+        let (points, most) = (Vec<topo.Ground>.new(), 1 + r.below(60))
+        // Differences of every length up to one, and now and then half way between two steps.
         for _ in 0..r.below(800) {
-            let far = (1u64 << r.below(50)).to_f64() / 4.0
+            let far = (1u64 << r.below(most)).to_f64() / 4.0
             let p = sample_at(origin.x + r.range_f64(-far, far), origin.y + r.range_f64(-far, far))
             points.push(if r.below(4) == 0 { sample_at((p.x * 4.0).round() / 4.0, p.y) } else { p })
         }
@@ -21,6 +21,18 @@ test "points are written as the plain loop writes them" (seed: u64) {
         put_points_plain(mut b, points, mut t)
         assert a.view_of() == b.view_of()
         assert s.x == t.x && s.y == t.y
+    }
+}
+
+test "a run after a point far off is written as the plain loop writes it" {
+    for far in [1.0e10f64, -1.0e14, 1.0e17] {
+        let (a, b) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+        let (s, t) = (Steps { origin: sample_at(0.0, 0.0), x: 0, y: 0 }, Steps { origin: sample_at(0.0, 0.0), x: 0, y: 0 })
+        for run in [sample_points([far, far]), sample_points([1.0, 2.0, 3.0, 4.0])] {
+            put_points(mut a, run, mut s)
+            put_points_plain(mut b, run, mut t)
+        }
+        assert a.view_of() == b.view_of()
     }
 }
 
