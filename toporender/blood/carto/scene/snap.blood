@@ -1,22 +1,23 @@
 namespace carto
 
-/// The lines that a layer's points are laid along.
+/// The lines that a layer's points are laid along, with their boxes known.
 @derive(Copy)
-priv struct Snapping { table: view Table, plan: SnapPlan, metres_per_mm: f64 }
+priv struct Snapping { held: view Held, plan: SnapPlan, metres_per_mm: f64 }
 
 /// Lay a point along the nearest line within reach: the stretch of it about the point's foot, as long as the layer asks,
 /// running from left to right. `None`, and nothing added, where no line is near. `q` is the point's own row.
 priv fn snap_point(s: Snapping, q: Asked, p: topo.Ground, mut out: Shapes) -> Option<Row> {
     let (best, near): (Foot, Option<u32>) = (Foot { distance: std.f64.INFINITY, along: 0.0 }, .None)
-    for i in 0..s.table.rows.len() {
-        let row = s.table.rows[i]
+    let table: view Table = s.held.table
+    // A metre to spare, so that rounding can take no line away.
+    let reach = box_grown(topo.Box { min_x: p.x, min_y: p.y, max_x: p.x, max_y: p.y }, s.plan.radius + 1.0)
+    for i in 0..table.rows.len() {
+        let row = table.rows[i]
         if row.kind != .Lines { continue }
-        let own = Asked { exprs: q.exprs, slots: q.slots, cells: s.table.row_values(i), joined: [] }
-        if !says_yes(own, s.plan.filter) { continue }
         for r in row.span.start..row.span.end {
-            let line = s.table.shapes.run(r)
-            // A metre to spare, so that rounding can take no line away.
-            if line.len() < 2 || !box_touches(box_grown(box_of(line), s.plan.radius + 1.0), topo.Box { min_x: p.x, min_y: p.y, max_x: p.x, max_y: p.y }) { continue }
+            let line = table.shapes.run(r)
+            if line.len() < 2 || !box_touches(s.held.reaches.boxes[r], reach) { continue }
+            if !says_yes(Asked { exprs: q.exprs, slots: q.slots, cells: table.row_values(i), joined: [] }, s.plan.filter) { break }
             let foot = foot_on(line, p)
             if foot.distance <= s.plan.radius && (foot.distance < best.distance || near is .None) {
                 best = foot
@@ -26,7 +27,7 @@ priv fn snap_point(s: Snapping, q: Asked, p: topo.Ground, mut out: Shapes) -> Op
     }
     let .Some(r) = near else { return .None }
     let want = (ask_number(q, s.plan.length) ?? 0.0) * s.metres_per_mm
-    let line = s.table.shapes.run(r)
+    let line = table.shapes.run(r)
     let total = line_length(line)
     let start = (best.along - want / 2.0).clamp(0.0, (total - want).max(0.0))
     let from = out.points.len()
