@@ -1,12 +1,13 @@
-namespace watchbuild
+namespace watch
 
-// The decisions by which the coder of `watch` tells a tile, for chances other than its own. That file says what they are.
-// Most of a map is quiet: a pixel and the six that it is guessed from are all alike. Quiet pixels are found many at once.
+// The binary decisions that tell a tile. A pixel is guessed from the six drawn before it, each distinct guess by one
+// decision, and a pixel that none of them match is spelt out in four. Most of a map is quiet: a pixel and the six around it
+// are all alike. Quiet pixels are found many at once.
 
 /// Contexts of the guesses. Those for spelling follow, by the pixel to the left.
-priv const GUESSES: u64 = 384 * 4
+pub const GUESSES: u64 = 384 * 4
 /// Contexts, each with a chance of its own.
-priv const CONTEXTS: u64 = GUESSES + 256
+pub const CONTEXTS: u64 = GUESSES + 256
 
 /// Something that takes the decisions of tiles in turn.
 pub trait Decisions {
@@ -15,28 +16,30 @@ pub trait Decisions {
     fn take_quiet(mut d: Self, n: u64);
 }
 
-/// Pixels along a tile, and along a framed one: two before each row and one after it.
-priv const SIDE: u64 = 128
-priv const FRAMED: u64 = SIDE + 3
+/// Pixels along a side.
+pub const TILE: u64 = 128
+
+/// Pixels along a framed tile: two before each row and one after it.
+priv const FRAMED: u64 = TILE + 3
 
 /// Tiles with a frame, so that the pixels around one are found alike everywhere.
 pub struct Walk { priv framed: Vec<u8> }
 
-pub fn Walk.new() -> Walk { Walk { framed: Vec.filled((SIDE + 2) * FRAMED, PAPER) } }
+pub fn Walk.new() -> Walk { Walk { framed: Vec.filled((TILE + 2) * FRAMED, PAPER) } }
 
 /// Give every decision of a tile to `to`.
 pub fn Walk.tile<D: Decisions>(mut w: Walk, px: [u8], mut to: D) {
-    for y in 0..SIDE { w.framed.items.copy_from_slice((y + 2) * FRAMED + 2, px, y * SIDE, SIDE) }
-    for y in 0..SIDE {
+    for y in 0..TILE { w.framed.items.copy_from_slice((y + 2) * FRAMED + 2, px, y * TILE, TILE) }
+    for y in 0..TILE {
         // Off either side is the end pixel of the row above.
         let row = (y + 2) * FRAMED + 2
         let up = row - FRAMED
-        let (first, last) = (w.framed[up], w.framed[up + SIDE - 1])
+        let (first, last) = (w.framed[up], w.framed[up + TILE - 1])
         w.framed[row - 2] = first
         w.framed[row - 1] = first
         w.framed[up - 1] = first
-        w.framed[up + SIDE] = last
-        for part in 0..SIDE / 32 { walk_part(w.framed, row + part * 32, mut to) }
+        w.framed[up + TILE] = last
+        for part in 0..TILE / 32 { walk_part(w.framed, row + part * 32, mut to) }
     }
 }
 
