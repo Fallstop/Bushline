@@ -1,6 +1,6 @@
 # Release build
 
-Current Android builds target API 37 and support API 33 and above on arm64-v8a and x86_64. The November device checks below document earlier revisions. See [current measurements](field-performance.md) for the new package and device checks.
+Current Android builds target API 37 and support API 33 and above on arm64-v8a and x86_64; the vector Topo library is for arm64-v8a alone ([vector-topo.md](vector-topo.md)). The November device checks below document earlier revisions. See [current measurements](field-performance.md) for the new package and device checks.
 
 ## Building
 
@@ -58,6 +58,7 @@ These notices are vendored or written by hand:
 - `assets/notices/maplibre-native-components.md` fills the gaps. The library's symbols and C++ namespaces show ICU 61.1, glslang, Vulkan Memory Allocator, Vulkan-Headers, PMTiles (`pmtiles::`), the MapLibre Tile decoder (`mlt::`) and jni.hpp (`jni::`), which upstream's Android notice omits. Their licences were copied from the commits that `android-v13.7.1` pins, followed by the FastPFOR, SIMDe, nlohmann/json and HarfBuzz entries from the root `LICENSES.core.md` at that tag. **When MapLibre is upgraded, refresh both files and check the `.so` for new components** (list the C++ namespaces in its demangled symbols and search its strings for library names, as was done here).
 - `assets/notices/maplibre-gestures-android.md`: the gestures library's `LICENSE.md` at tag `0.0.4`, verbatim, for its BSD copyright lines.
 - `assets/notices/protobuf.txt`: the `LICENSE` of Protocol Buffers at tag `v28.2`, verbatim. PebbleKit stores a setting with AndroidX DataStore, which contains protobuf-javalite 4.28.2 under another package name (`androidx.datastore:datastore-preferences-external-protobuf` 1.1.7, the one BSD-3-Clause library). The version is in its `RuntimeVersion` class.
+- `assets/notices/topo-renderer.txt`: what `libbushline_topo.so` has in it besides Bushline's own code. That is parts of Blood's standard library, with constants from FDLIBM and musl, and functions after FreeBSD's msun (`toporender/blood/net/msun.blood`). **When Blood is upgraded, go through its `THIRD-PARTY-NOTICES.md` again** for parts of the library that the app uses: the names of its functions are in the library under `build/native-topo/symbols`.
 - The Public Suffix List, which OkHttp embeds (`okhttp3/internal/publicsuffix`) under MPL-2.0 although its POM says Apache-2.0. The page names it, gives its source address and shows the MPL-2.0 text, which the plugin adds through `additionalLicenses`.
 - `assets/glyphs/OFL.txt`: the Noto Sans licence, which already ships next to the glyphs.
 

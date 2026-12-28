@@ -11,7 +11,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 class NetWireTest {
-    /** Little-endian bytes, as topo-net writes them. */
+    /** Little-endian bytes, as the native network writes them. */
     private class Bytes {
         private val out = ByteArrayOutputStream()
         fun u8(v: Int) = apply { out.write(v) }

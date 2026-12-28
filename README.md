@@ -46,7 +46,7 @@ Bushline never bulk-downloads from public OSM tile servers.
 | Android app | `androidApp/` | Kotlin, Jetpack Compose and MapLibre Native 13.7.1. minSdk 33 (Android 13), target 37. One map with a bottom sheet of pages; no tabs, no WebView. Topo is a MapLibre custom layer drawn by the native `toporender` renderer inside MapLibre's own frame. |
 | Shared module | `shared/` | Kotlin Multiplatform (JVM and Android targets; iOS not yet). Tile API client, offline area planning and downloads, DOC data, route planning, GPX, elevation sampling, tracking and recording. |
 | Tile server | `tileserver/` | Rust (Axum), serving PMTiles v3 archives under [tile API v1](docs/tile-api.md): immutable releases with content-addressed objects. Ships as a Docker image. |
-| Topo renderer | `toporender/` | Rust, with the renderer for phones and the web in Blood. Builds Topo packs from LINZ vector data and draws them on the GPU, for the app and the web. A pack is one immutable file: about 1.5 GB for national Topo50 and 97 MB for Topo250. The app reads it a tile at a time by range request and keeps the tiles it has read on disk. |
+| Topo renderer | `toporender/` | Rust and Blood. Builds Topo packs from LINZ vector data (Rust), draws them on the GPU and finds the way over the walking network, for the app and the web (Blood). A pack is one immutable file: about 1.5 GB for national Topo50 and 97 MB for Topo250. The app reads it a tile at a time by range request and keeps the tiles it has read on disk. |
 | Web app | `web/` | React and MapLibre GL JS with WebAssembly for vector Topo and routing. IndexedDB and Cache Storage keep personal and offline data. Served by a Cloudflare Worker that proxies the tile API. See [web/README.md](web/README.md). |
 | Pebble | `pebble/` | A topo watchface and a walking app for the Pebble Round 2, in C with a TypeScript phone script. Map tiles come from `toporender/crates/topo-watch`; where the Android app is installed, the walking app takes from it what the phone holds of the map ([docs/pebble-link.md](docs/pebble-link.md)). See [pebble/README.md](pebble/README.md). |
 | Data pipelines | `tooling/` | Python builders for aerial and satellite AVIF cells, the lossless Terrain-RGB elevation layer, and DOC snapshots, with inputs pinned in lock files. |
@@ -78,14 +78,15 @@ The app reads its tile server from the Gradle property `bushline.apiOrigin`. Kee
 export JAVA_HOME=/path/to/jdk-21 ANDROID_HOME=$HOME/Android/Sdk
 sdkmanager 'ndk;28.2.13676358'
 uv run --no-project --with meson==1.10.2 python3 tooling/maplibre/build.py --jobs 4
-rustup target add aarch64-linux-android x86_64-linux-android
-tooling/topo/build.sh                     # the vector Topo renderer, see docs/vector-topo.md
+tooling/topo/build.sh                     # the vector Topo library for arm64, see docs/vector-topo.md
 set -a; . ./.env; set +a
 ./gradlew :androidApp:assembleDebug -Pbushline.apiOrigin="$BUSHLINE_API_ORIGIN"
 ./gradlew :shared:allTests :androidApp:testDebugUnitTest :androidApp:lintDebug   # tests and lint
 ```
 
 Rerun the native recipe after changing its sources or pins, or after deleting `build/native-maven`; cached native objects make unchanged builds incremental. `-Pbushline.nativeAvif=false` selects upstream MapLibre for controlled comparisons without the native build step; its Android 13 decoder loses alpha on the tested phone.
+
+An emulator that runs the app as x86_64 has no Topo map and no routes along tracks, as that library is for arm64 only.
 
 A fresh install needs an origin for national map data. Debug builds also accept `http://127.0.0.1:8088` for a local tile server (with `adb reverse tcp:8088 tcp:8088` on an emulator). The server is in `tileserver/`, but its tile store is not in the repository: you build one with the pipelines. See [tile-server.md](docs/tile-server.md).
 

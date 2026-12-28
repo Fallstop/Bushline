@@ -12,9 +12,11 @@ frame. The raster Topo50 tiles are no longer drawn, downloaded or offered. Measu
 | Pack store | `androidApp/.../topo/TopoPacks.kt` | Finds the current packs, keeps their headers so the map starts offline, and keeps tile blocks on disk (512 MB, least recently read first out). |
 | Layer | `androidApp/.../topo/TopoLayer.kt` | A MapLibre `CustomLayer`, in the style only while Topo is the basemap, so its GPU memory goes when it does. |
 | Host | `tooling/maplibre/topo_host.cpp`, in the MapLibre fork | Forwards the custom layer's callbacks to the renderer, with MapLibre's Vulkan instance, device, queue family, render pass and command buffer. |
-| Shim | `toporender/crates/topo-android` (`libbushline_topo.so`) | Answers the app and MapLibre: settings, packs, the threads that fetch and prepare tiles, and what stops when the renderer fails. Also holds the walking network, and on phones draws the closer tiles of the [Pebble watch's map](pebble-link.md#closer-tiles). |
-| Renderer, phones (arm64-v8a) | `toporender/blood` (`libbushline_topo_blood.so`) | Written in Blood. On MapLibre's own Vulkan device, draws the map into cells and places the cells in MapLibre's render pass; also decodes and meshes the tiles. `app/` is the C interface the shim calls. |
-| Renderer, emulators (x86_64) | `topo-android/src/rust`, over `topo-layer`, `topo-view`, `topo-gpu` | The same job with wgpu, built into `libbushline_topo.so`. Blood 0.0.25 does not compile for Android on x86_64. |
+| Library | `toporender/blood/app` (`libbushline_topo.so`) | Written in Blood, with everything below in it. Answers Kotlin (JNI) and MapLibre: settings, packs, the threads that fetch and prepare tiles, and what stops when the renderer fails. Also finds the way over the [walking network](../toporender/NETWORK.md) and draws the closer tiles of the [Pebble watch's map](pebble-link.md#closer-tiles). |
+| Renderer | `toporender/blood/topo`, `vulkan` | Decodes and meshes the tiles, draws the map into cells on MapLibre's own Vulkan device and places the cells in MapLibre's render pass. |
+
+The library is for arm64-v8a. Blood 0.0.25 does not compile for Android on x86_64, so an app that runs as x86_64 has no
+Topo, no routes over the walking network and no closer tiles for the watch.
 
 Topo250 is drawn below zoom 11.1 and Topo50 above 11.4, as on the web map, and nothing wider than
 640 ground metres per device pixel (about zoom 5 on a phone), where the vector backdrop shows.
@@ -30,22 +32,23 @@ show them have finished.
 
 **Hatches.** Forest, swamp and tidal hatches are printed once into a small texture at every size. The
 OnePlus 6T's driver writes nothing when a multisampled image is resolved straight into one level of such a
-texture, so the Blood renderer resolves to an image of its own and copies. The Rust renderer does not, and
-drew no hatches on that phone.
+texture, so the renderer resolves to an image of its own and copies.
 
-**When the renderer fails.** A bug in the Blood code that would be a panic in Rust is caught where the
-shim called in. The layer then stops for good, the app hears that map detail is missing, and the rest of
-the map goes on; what the renderer had on the GPU stays there until MapLibre's device goes. A bug over
-one tile loses that tile alone; if the Rust reader finds the tile's block damaged, it is dropped from the
-phone's store and fetched again. Running out of stack is not caught and ends the app, as it does in Rust.
+**When the renderer fails.** A bug that Blood catches (a trap: an index out of range, a number that does not
+fit) goes no further than the library's own function that was called, and each of its jobs is one. In a
+frame it stops the layer for good: the app hears that map detail is missing, and the rest of the map goes on;
+what the renderer had on the GPU stays there until MapLibre's device goes. Over one tile it costs that
+tile alone; if its block does not read by itself either, it is dropped from the phone's store and fetched
+again. In a question from Kotlin the answer is that there is none. The log has the reason each time (tag
+`BushlineTopo`). Running out of stack is not caught and ends the app.
 
 Running out of GPU memory is not a failure. The renderer asks for smaller blocks, then gives up every
 cell and tile that is not on show and does without what it draws ahead for 600 frames. It stops only when
 120 frames in a row could not be drawn.
 
 **When MapLibre loses the device.** In a stress test that changed the basemap three times a second, the OnePlus 6T's
-graphics driver reset the GPU every few hundred changes, with either renderer and also with no Topo layer. In
-more than 5,000 changes it lost the device three times, never while the Blood renderer drew. MapLibre Native cannot go on after that and logs an error for every
+graphics driver reset the GPU every few hundred changes, also with no Topo layer. In
+more than 5,000 changes it lost the device three times, never while this renderer drew. MapLibre Native cannot go on after that and logs an error for every
 frame. `MapDevice.kt` listens for that error and builds the map anew, at most
 once in five seconds. The cause, in the driver or in MapLibre, was not found.
 
@@ -162,8 +165,7 @@ see [app-performance.md](app-performance.md).*
 ## Building
 
 ```sh
-rustup target add aarch64-linux-android x86_64-linux-android
-tooling/topo/build.sh                     # the shim and renderer for both ABIs, into build/native-topo
+tooling/topo/build.sh                     # libbushline_topo.so for arm64-v8a, into build/native-topo
 uv run --no-project --with meson==1.10.2 python3 tooling/maplibre/build.py --jobs 4   # the fork, with the host
 ./gradlew :androidApp:assembleBenchmark -Pbushline.apiOrigin="$BUSHLINE_API_ORIGIN"
 ```
@@ -172,10 +174,9 @@ Both native outputs stay out of git. A build without `libbushline_topo.so`, or w
 (`-Pbushline.nativeAvif=false`), still runs but has no Topo basemap.
 
 `tooling/blood.sh` fetches the Blood compiler that `toporender/blood/workspace.blood` names into `build/blood`,
-and checks its SHA-256; `build.sh` and CI both use it. The unstripped renderer stays in
-`build/native-topo/symbols` and the shim in `toporender/target`; each has the build ID of the stripped one,
-for profiles and crash dumps. `TOPO_RENDERER=rust tooling/topo/build.sh arm64-v8a` puts the Rust renderer on
-phones too, to compare the two or to go back. An app holds one of them, never both.
+and checks its SHA-256; `build.sh` and CI both use it. The library with its symbols stays in
+`build/native-topo/symbols`, with the build ID of the stripped one, for profiles and crash dumps. The same
+source gives the same library, whatever folder it is built in.
 
 ## Testing on a desktop
 
@@ -192,6 +193,7 @@ PATH="$(tooling/blood.sh):$PATH"
 toporender/blood/app/player/run.sh TOPO50.tpk TOPO250.tpk OUT           # the checks; pictures go to OUT as rows of RGBA
 toporender/blood/app/player/run.sh --cost TOPO50.tpk TOPO250.tpk OUT    # times and memory instead, without validation
 (cd toporender/blood && blood test)
+toporender/blood/app/jvm/run.sh           # Kotlin's side: the library in a Java virtual machine, its checks on
 ```
 
 ## Measuring on a device

@@ -22,8 +22,8 @@ against the dev tile server, release `2026.11-nz15`. Earlier baselines and the e
 - **Cold start.** `am start -W` after `am force-stop` and 3 s, ten launches after one warm-up, reading
   `TotalTime` and the `Perf` marks (`log.tag.BushlinePerf DEBUG`).
 - **Profiles.** `simpleperf record --app nz.bushline.app.bench -g`, reported against the unstripped
-  `libmaplibre.so` (the fork's build directory) and `libbushline_topo.so` (`toporender/target`), which the
-  packaged libraries match by build ID.
+  `libmaplibre.so` (the fork's build directory) and `libbushline_topo.so` (`build/native-topo/symbols`), which
+  the packaged libraries match by build ID.
 
 Battery current is the phone's reading net of the charge, so only differences mean anything, and they
 were noisy here: runs of the same build differed by up to 80 mA, more than any change below moved it.

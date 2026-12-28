@@ -16,7 +16,7 @@ tool and the readers of source data is without I/O:
 | `blood/net/web` | `crates/topo-net-web` | The browser module, with its JavaScript |
 | `blood/net/tool` | `topo net-info`, `topo route` | Looking into a file, and checks |
 
-The website uses the Blood; Android and `topo`, which builds the network, use
+The app and the website use the Blood; `topo`, which builds the network, uses
 the Rust.
 
 ```sh
@@ -211,7 +211,7 @@ The Android app reads the pointer, the header and then tiles by range request
 phone that keeps an offline area, or is on a network that is not metered,
 fetches the whole file once and checks it against the pointer's SHA-256, so
 legs route anywhere without a signal.
-`Session` (`blood/net/session.blood`, `crates/topo-net/src/session.rs`) is what
+`Session` (`blood/net/session.blood`) is what
 the app and the website drive: points in degrees, tiles in, bytes out.
 
 ## Known gaps

@@ -7,7 +7,7 @@ import nz.bushline.shared.plan.NetworkPiece
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** What the native network says back, as bytes (topo-net's `session.rs` is the other end). */
+/** What the native network says back, as bytes (toporender/blood/net/session.blood is the other end). */
 internal sealed interface NetWire {
     /** Tiles to hand over before asking again. */
     data class Need(val tiles: List<Block>) : NetWire

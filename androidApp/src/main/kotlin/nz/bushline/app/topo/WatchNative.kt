@@ -33,7 +33,7 @@ interface WatchDrawing {
     }
 }
 
-/** The real one, in the same library as the Topo renderer (toporender/crates/topo-android). */
+/** The real one, in the same library as the Topo renderer (toporender/blood/app). */
 internal object WatchNative : WatchDrawing {
     override fun open(head: ByteArray): Long =
         // A build whose library predates this has no such function.
