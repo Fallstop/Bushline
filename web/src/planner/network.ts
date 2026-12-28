@@ -12,8 +12,8 @@ export interface Engine {
 type RangeRead = (offset: number, length: number) => Promise<Uint8Array | PackBlock>;
 const kinds: RunKind[] = ['track', 'route', 'cycle', 'vehicle', 'road', 'road', 'road', 'road', 'road', 'ferry', 'straight'];
 const utf8 = new TextDecoder();
-/** Tiles fetched together. A search asks for up to about this many: what it needs and what it may need next. */
-const TOGETHER = 16;
+/** Tiles fetched for one answer. The whole network is about two thirds of this. */
+const MOST_TILES = 2000;
 
 /** The little-endian answers that toporender/blood/net/session.blood describes. */
 class Bytes {
@@ -38,9 +38,11 @@ class Bytes {
   end() { if (this.p !== this.view.byteLength) throw new Error('Unexpected network response length'); }
 }
 
-/** Bound concurrency, exactly one search per session. A missing tile invalidates the entire answer. */
+/** Asks until there is an answer, again each time a tile has come: the search may go on with that one, or know better
+ * what to ask for. A missing tile invalidates the entire answer. */
 async function drive(engine: Engine, read: RangeRead, next: () => Uint8Array | undefined, expected: number) {
-  for (let round = 0; round < 400; round++) {
+  const coming = new Map<number, Promise<void>>();
+  for (let asked = 0; asked < MOST_TILES;) {
     const bytes = next();
     if (!bytes) throw new Error('Missing network response');
     const view = new Bytes(bytes);
@@ -49,18 +51,18 @@ async function drive(engine: Engine, read: RangeRead, next: () => Uint8Array | u
     if (tag !== 0) throw new Error('Unexpected network response');
     const count = view.word();
     if (!count || count > 8192 || bytes.length !== 5 + count * 16) throw new Error('Invalid tile list');
-    for (let i = 0; i < count; i += TOGETHER) {
-      const blocks = [];
-      for (let j = i; j < Math.min(count, i + TOGETHER); j++) {
-        const id = view.word(), offset = view.word(), high = view.word(), size = view.word();
-        if (high || !size || size > 16 << 20) throw new Error('Invalid network offset');
-        blocks.push(read(offset, size).then((block) => ({ id, block })));
-      }
-      for (const { id, block } of await Promise.all(blocks)) {
+    for (let i = 0; i < count; i++) {
+      const id = view.word(), offset = view.word(), high = view.word(), size = view.word();
+      if (high || !size || size > 16 << 20) throw new Error('Invalid network offset');
+      if (coming.has(id)) continue;
+      asked++;
+      coming.set(id, read(offset, size).then((block) => {
+        coming.delete(id);
         if (block instanceof Uint8Array) engine.insert(id, block);
-        else block.decode(bytes => engine.insert(id,bytes));
-      }
+        else block.decode(bytes => engine.insert(id, bytes));
+      }));
     }
+    await Promise.race(coming.values());
   }
   throw new Error('Route too long');
 }

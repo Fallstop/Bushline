@@ -65,6 +65,27 @@ test('bad wire lengths fail without accepting a partial route', async () => {
   await assert.rejects(snap(engine, read, { at: a }), RangeError);
 });
 
+test('a search goes on with each tile that comes and fetches none twice', async () => {
+  const held = new Set<number>(), log: string[] = [], slow = Promise.withResolvers<void>();
+  const need = (tiles: number[]) => new Uint8Array(new Uint32Array(tiles.flatMap(id => [id, id * 100, 0, 9])).buffer);
+  // It wants tile 1 and may want 2, then wants 3, then has its way without the slow 2: nothing followed, 0 metres, 0 runs.
+  const engine = { begin() {}, insert(id: number) { held.add(id); }, snap: () => undefined!, step() {
+    log.push([...held].join());
+    if (held.has(3)) return new Uint8Array(14).fill(1, 0, 1);
+    const tiles = held.has(1) ? [2, 3] : [1, 2];
+    return new Uint8Array([0, tiles.length, 0, 0, 0, ...need(tiles)]);
+  } };
+  const reads: number[] = [];
+  const read = async (offset: number) => { reads.push(offset); if (offset === 200) await slow.promise; return new Uint8Array(9); };
+  assert.deepEqual(await follow(engine, read, a, b), direct(a, b));
+  assert.deepEqual(reads, [100, 200, 300]);
+  assert.deepEqual(log, ['', '1', '1,3']);
+  // One that comes after the answer is kept for the next search.
+  slow.resolve();
+  await new Promise(setImmediate);
+  assert.ok(held.has(2));
+});
+
 test('a leg that is no longer wanted leaves the search to the next one', async () => {
   // One tile more each time, numbered 7, at byte 64 of the file, 9 bytes long.
   const more = new Uint8Array([0, 1,0,0,0, 7,0,0,0, 64,0,0,0, 0,0,0,0, 9,0,0,0]);
