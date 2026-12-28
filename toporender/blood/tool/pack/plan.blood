@@ -1,0 +1,91 @@
+namespace tool
+
+/// Tiles are finished in blocks, each the ground of one tile of this level, so that a build that stops can go on. The
+/// levels above are made at the end, from those tiles of the blocks.
+priv const BLOCK_LEVEL: u8 = 3
+
+/// Readers of packs refuse higher levels.
+priv const PACK_TOP: u8 = 8
+
+/// What a pack is to hold.
+pub struct PackPlan {
+    pub tile_size: f64
+    /// The overview levels to store, as they were asked for.
+    pub levels: Vec<u8>
+    /// The highest of them.
+    pub top: u8
+    /// By row, then column.
+    pub blocks: Vec<PackBlock>
+}
+
+/// The tile `x`, `y` of level `BLOCK_LEVEL`, and those of full detail below it, neighbours close to each other.
+pub struct PackBlock { pub x: i32, pub y: i32, pub tiles: Vec<topo.Key> }
+
+/// What to make for `tiles`. With `whole` that is every tile below the rectangle of top tiles that they touch.
+priv fn pack_plan(tile_size: f64, levels: [u8], move tiles: Vec<topo.Key>, whole: bool) -> PackPlan fails { Trouble } {
+    let top: u8 = 0
+    for level in levels {
+        if level > PACK_TOP { fail Trouble { why: "a pack has no level above $PACK_TOP, and --levels asks for $level" } }
+        top = std.num.max(top, level)
+    }
+    if top > BLOCK_LEVEL && !levels.any({ l => l == BLOCK_LEVEL }) {
+        fail Trouble { why: "levels above $BLOCK_LEVEL are made from level $BLOCK_LEVEL, so --levels must have that too" }
+    }
+    if whole { tiles = below_top_tiles(tiles, top) }
+    tiles.sort_by_key(|k| (above(k.y, BLOCK_LEVEL), above(k.x, BLOCK_LEVEL), near_order(k)))
+    let blocks: Vec<PackBlock> = []
+    for key in tiles {
+        let (x, y) = (above(key.x, BLOCK_LEVEL), above(key.y, BLOCK_LEVEL))
+        let last = blocks.len()
+        if last == 0 || blocks[last - 1].x != x || blocks[last - 1].y != y {
+            blocks.push(PackBlock { x, y, tiles: [] })
+            last += 1
+        }
+        blocks[last - 1].tiles.push(key)
+    }
+    PackPlan { tile_size, levels: levels.to_vec(), top, blocks }
+}
+
+/// The column or row of the tile that lies `levels` above the one in column or row `at`.
+@inline priv fn above(at: i32, levels: u8) -> i32 { at >> levels.to_i32() }
+
+/// Every tile of full detail below the rectangle of tiles of level `top` that `tiles` touch.
+priv fn below_top_tiles(tiles: [topo.Key], top: u8) -> Vec<topo.Key> {
+    let all: Vec<topo.Key> = []
+    if tiles.is_empty() { return all }
+    let (x0, y0, x1, y1) = (std.i32.MAX, std.i32.MAX, std.i32.MIN, std.i32.MIN)
+    for k in tiles {
+        x0 = std.num.min(x0, above(k.x, top))
+        y0 = std.num.min(y0, above(k.y, top))
+        x1 = std.num.max(x1, above(k.x, top))
+        y1 = std.num.max(y1, above(k.y, top))
+    }
+    let side = 1i32 << top.to_i32()
+    for y in y0 * side..(y1 + 1) * side { for x in x0 * side..(x1 + 1) * side { all.push(topo.Key { level: 0, x, y }) } }
+    all
+}
+
+/// A tile's place in its block along a curve that finishes four tiles of a level, then the four beside them.
+priv fn near_order(k: topo.Key) -> u32 {
+    let side = 1i32 << BLOCK_LEVEL.to_i32()
+    let (x, y, at) = ((k.x & side - 1).to_u32(), (k.y & side - 1).to_u32(), 0u32)
+    for bit in 0u32..BLOCK_LEVEL.to_u32() { at |= (x >> bit & 1) << 2 * bit | (y >> bit & 1) << 2 * bit + 1 }
+    at
+}
+
+/// The highest level that a block makes itself.
+pub fn PackPlan.block_top(p: PackPlan) -> u8 { std.num.min(p.top, BLOCK_LEVEL) }
+
+pub fn PackPlan.stores(p: PackPlan, level: u8) -> bool { p.levels.contains(level) }
+
+pub fn PackPlan.grid(p: PackPlan, level: u8) -> topo.TileGrid { topo.TileGrid.of(PACK_ORIGIN, p.tile_size, level) }
+
+/// Tiles are counted from the origin of NZTM.
+priv const PACK_ORIGIN: topo.Ground = topo.Ground { x: 0.0, y: 0.0 }
+
+/// How many tiles of full detail there are.
+pub fn PackPlan.count(p: PackPlan) -> u64 {
+    let n: u64 = 0
+    for b in p.blocks { n += b.tiles.len() }
+    n
+}

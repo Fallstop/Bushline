@@ -1,0 +1,89 @@
+namespace tool
+
+/// The folder where a build keeps its finished blocks until the pack is put together.
+pub struct WorkFolder { pub path: str }
+
+/// Everything that a block depends on, so that a build that goes on cannot mix blocks of different code, data or style.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct BuildStamp {
+    tile_size: f64
+    levels: Vec<u8>
+    layers: Vec<str>
+    /// Column and row of each tile of full detail.
+    tiles: Vec<Vec<i32>>
+    program: Vec<FileStamp>
+    databases: Vec<FileStamp>
+    style: Vec<FileStamp>
+    fonts: Vec<FileStamp>
+    symbols: Vec<FileStamp>
+    relief: Vec<FileStamp>
+}
+
+/// `modified` is in nanoseconds since 1970.
+@derive(std.Json)
+priv struct FileStamp { path: str, bytes: u64, modified: i64 }
+
+/// The stamp of a build by the program at `program`, as the text that its folder keeps.
+priv fn build_stamp(s: Session, style: str, layers: [str], plan: PackPlan, program: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let tiles: Vec<Vec<i32>> = []
+    for block in plan.blocks { for key in block.tiles { tiles.push([key.x, key.y]) } }
+    std.json.encode(BuildStamp {
+        tile_size: plan.tile_size
+        levels: plan.levels.clone()
+        layers: layers.to_vec()
+        tiles
+        program: [file_stamp(program)?]
+        databases: [file_stamp("${s.folders.data}/${d.value}")? for d in s.style.databases]
+        style: folder_stamp(style)?
+        fonts: folder_stamp(s.folders.fonts)?
+        symbols: folder_stamp(s.folders.symbols)?
+        relief: if std.sys.Fs.exists(s.folders.relief)? { folder_stamp(s.folders.relief)? } else { [] }
+    })
+}
+
+/// A link stands for the file that it leads to.
+priv fn file_stamp(path: str) -> FileStamp needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?
+    FileStamp { path: path.clone(), bytes: file.len, modified: file.modified.ns }
+}
+
+priv fn folder_stamp(folder: str) -> Vec<FileStamp> needs { std.sys.Fs } fails { std.sys.IoError } {
+    [file_stamp("$folder/${entry.name}")? for entry in std.sys.Fs.list(folder)?]
+}
+
+/// Take a folder for the build that `stamp` tells of: one that is new or empty, or that such a build left. No other
+/// will do, since the folder goes when the pack is done.
+pub fn WorkFolder.claim(path: str, stamp: str) -> WorkFolder needs { std.sys.Fs } fails { std.sys.IoError, Trouble } {
+    let file = "$path/$STAMP"
+    if std.sys.Fs.exists(file)? {
+        if std.sys.Fs.read(file)? != std.bytes.of_str(stamp) {
+            fail Trouble { why: "$path holds a build with other options, data, style or program; delete it to start again" }
+        }
+        return WorkFolder { path: path.clone() }
+    }
+    std.sys.Fs.make_dir_all(path)?
+    if !std.sys.Fs.list(path)?.is_empty() { fail Trouble { why: "$path is not empty and holds no build; choose another --work" } }
+    write_file("$file.part", std.bytes.of_str(stamp))?
+    std.sys.Fs.rename("$file.part", file)?
+    WorkFolder { path: path.clone() }
+}
+
+priv const STAMP: str = "params.json"
+
+/// The file of a finished block.
+pub fn WorkFolder.block(w: WorkFolder, b: PackBlock) -> str { "${w.path}/${b.x}_${b.y}.blk" }
+
+/// The file of the levels that no block makes.
+pub fn WorkFolder.upper(w: WorkFolder) -> str { "${w.path}/upper.blk" }
+
+/// Delete what the build wrote, and the folder if that leaves it empty.
+pub fn WorkFolder.release(w: WorkFolder) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let others = false
+    for entry in std.sys.Fs.list(w.path)? {
+        if entry.name == STAMP || entry.name.ends_with(".blk") || entry.name.ends_with(".part") {
+            std.sys.Fs.remove("${w.path}/${entry.name}")?
+        } else { others = true }
+    }
+    if !others { std.sys.Fs.remove(w.path)? }
+}

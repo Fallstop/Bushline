@@ -1,9 +1,69 @@
 namespace tool
 
-/// `topo pack`: a pack of the tiles that an area needs.
+/// `topo pack`: a pack of the tiles that an area needs. Finished blocks go to files of their own, from which the pack is
+/// put together at the end, so memory holds little more than the tiles that are being made, and a build that stopped
+/// goes on from there.
 priv fn run_pack(args: PackArgs, common: Common)
 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, linz.Libm, carto.Compressor }
 fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, carto.BlockError, Trouble }
 {
-    fail Trouble { why: "pack is not written yet" }
+    let began = std.sys.Clock.now()
+    let session = Session.open(common)?
+    let coverage = args.coverage(session)?
+    let grid = topo.TileGrid.of(PACK_ORIGIN, args.tile_size, 0)
+    let plan = pack_plan(args.tile_size, args.levels.items, coverage.tiles(grid)?, args.whole_top_tiles)?
+    if plan.blocks.is_empty() { fail Trouble { why: "there are no tiles to make" } }
+    let path = args.work.clone() ?? std.path.with_extension(args.out, "work") ?? "${args.out}.work"
+    let folder = WorkFolder.claim(path, build_stamp(session, common.style_folder(), args.layers, plan, "/proc/self/exe")?)?
+    if args.summary is .Some(old) {
+        // One that an earlier build left must not tell of this pack.
+        if std.sys.Fs.exists(old)? { std.sys.Fs.remove(old)? }
+    }
+    let workers = std.num.max(args.jobs ?? std.tasks.Tasks.width(), 1)
+    let work = Work.of(move plan, move folder, began)?
+    let whole = "${coverage.areas.len()} sheets, ${work.plan.count()} tiles of ${fixed(args.tile_size / 1000.0, 0)} km in ${work.plan.blocks.len()} blocks"
+    say("$whole; ${work.pending.len()} blocks (${work.tiles()} tiles) to build, $workers workers, work dir $path")
+    if build_blocks(session, args.layers, work, workers) is .Some(why) {
+        fail Trouble { why: "$why\nFinished blocks are kept in $path; run the same command again to go on from them" }
+    }
+    let files = [work.folder.block(b) for b in work.plan.blocks]
+    if work.plan.top > BLOCK_LEVEL {
+        let upper = work.folder.upper()
+        if !std.sys.Fs.exists(upper)? {
+            let tiles = make_upper(work.plan, files, upper, workers)?
+            say("levels ${BLOCK_LEVEL + 1} to ${work.plan.top}: $tiles tiles")
+        }
+        files.push(upper)
+    }
+    let built = std.sys.Clock.now() - began
+    let pack = carto.assemble(args.out, PACK_ORIGIN, args.tile_size, files)?
+    work.folder.release()?
+    let total = std.sys.Clock.now() - began
+    tell_pack(pack, coverage, built, total)?
+    if args.summary is .Some(file) { write_file(file, std.bytes.of_str(summary_text(pack, coverage, total)))? }
+}
+
+/// Make the blocks that are not there yet, and answer what went wrong, if anything did.
+priv fn build_blocks(session: Session, layers: [str], work: Work, workers: u64) -> Option<str>
+needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, linz.Libm, carto.Compressor }
+{
+    let shelves = linz.open_shelves(SHELF_BYTES)
+    defer linz.close_shelves(move shelves)
+    let blocks = work.open_blocks()
+    defer close_blocks(move blocks)
+    let troubles = std.tasks.run_workers(workers, { _ => pack_worker(session, layers, work, shelves, blocks) })
+    for t in move troubles { if move t is .Some(why) { return .Some(why) } }
+    .None
+}
+
+/// Room for the long lines that many tiles ask for: the contours of the Southern Alps.
+priv const SHELF_BYTES: u64 = 1 << 30
+
+/// One worker: a library cannot be shared, so each opens its own.
+priv fn pack_worker(session: Session, layers: [str], work: Work, shelves: Vec<Mutex<linz.Shelf>>, blocks: Vec<Mutex<OpenBlock>>) -> Option<str>
+needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, linz.Libm, carto.Compressor }
+{
+    let library = session.library() catch { e => return .Some(e.why) }
+    defer linz.Library.close(move library)
+    provide { linz.FromShelves(library, shelves), linz.FromRelief(session.relief) } { work.share(session.kit, layers, blocks) }
 }
