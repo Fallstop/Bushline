@@ -1,0 +1,21 @@
+Bushline is a free, open-source offline hiking map for Aotearoa New Zealand, built for Android 13 or newer on 64-bit phones. There are no ads and no account is required.
+
+Maps and DOC data
+• LINZ Topo50 and Topo250 maps drawn from vector data, OpenStreetMap, aerial photos, satellite imagery and relief shading.
+• Department of Conservation (DOC) tracks, huts, campsites, walks and alerts.
+• 45,646 NZ Gazetteer place names searched on your phone.
+
+Planning and walking
+• Plan a route along mapped tracks and roads, or draw straight lines, with an elevation profile and walking time estimate.
+• Measure distance, bearing and area.
+• Save an area for offline use: pick layers and see the download size first so saved maps, routing and place search work with no signal.
+• Follow a route to see distance remaining and the next stop, or record a walk with the screen off.
+• Import and export GPX files, add your own map picture or online tile layer, and use the optional Pebble Round 2 watch app.
+
+Bushline also runs in the browser, with its own offline maps. The source code is available under the GPL-3.0 licence at github.com/Fallstop/Bushline, developed by Jasper M-W.
+
+Limits
+This is a development version and has not yet been field-tested outdoors. Do not rely on Bushline as your only means of navigation. Mapped tracks can be closed, so check DOC before you go. Aerial photos do not cover everywhere, and a mapped line is not permission to cross land.
+
+Credits
+Bushline is not affiliated with DOC or Toitū Te Whenua Land Information New Zealand (LINZ). Data comes from LINZ and DOC under CC BY 4.0, and from OpenStreetMap contributors under ODbL.
