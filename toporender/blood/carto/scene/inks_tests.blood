@@ -1,0 +1,53 @@
+namespace carto
+
+priv fn ink_colour(r: u8, g: u8, b: u8) -> topo.Colour { topo.Colour { r, g, b, a: 255 } }
+
+/// The colour a plate prints at a coverage.
+priv fn ink_at(inks: topo.Inks, ink: topo.Ink) -> [u8; 3] {
+    let at = 3 * ink.coverage.to_u64()
+    let ramp = inks.plates[ink.plate].ramp.view_of();
+    [ramp[at], ramp[at + 1], ramp[at + 2]]
+}
+
+test "colours keep their ink and value" {
+    let (blue, orange, black) = (ink_colour(0, 139, 202), ink_colour(241, 145, 0), ink_colour(0, 0, 0))
+    let (sea, grey) = (ink_colour(209, 231, 245), ink_colour(200, 200, 200))
+    let inks = ink_model(
+        [Named { name: "blue", value: blue }, Named { name: "orange", value: orange }, Named { name: "black", value: black }]
+        [sea, blue, orange, grey, black], [RasterDef { id: "relief", z: 0, absorb: [0.76, 0.65, 0.79] }]
+    )
+    let ink = inks.assign(sea)
+    assert ink.plate == 0 && ink_at(inks, ink) == [209, 231, 245]
+    assert ink_at(inks, inks.assign(blue)) == [0, 139, 202] && inks.assign(blue).coverage > ink.coverage
+    assert inks.assign(grey).plate == 2 && ink_at(inks, inks.assign(grey)) == [200, 200, 200]
+    assert inks.assign(ink_colour(255, 255, 255)) == topo.Ink { plate: 0, coverage: 0 }
+    // Flat relief, a sample of 230, over bare paper.
+    assert inks.plates[3].name == "relief" && ink_at(inks, topo.Ink { plate: 3, coverage: 25 }) == [236, 239, 235]
+}
+
+test "every ramp starts at paper and ends at its ink" {
+    let green = ink_colour(164, 190, 92)
+    let inks = ink_model([Named { name: "green", value: green }, Named { name: "spare", value: SAMPLE_BLUE }], [ink_colour(225, 235, 195)], [])
+    for plate in 0..2u8 { assert ink_at(inks, topo.Ink { plate, coverage: 0 }) == [255, 255, 255] }
+    assert ink_at(inks, topo.Ink { plate: 0, coverage: 255 }) == [164, 190, 92]
+    assert ink_at(inks, topo.Ink { plate: 1, coverage: 255 }) == [0, 139, 202]
+    // Without colours of its own, a ramp is straight.
+    assert ink_at(inks, topo.Ink { plate: 1, coverage: 51 }) == [204, 232, 244]
+}
+
+test "a tint is what it looks like on paper" {
+    let half = topo.Colour { a: 128, ..SAMPLE_BLACK }
+    let inks = ink_model([Named { name: "black", value: SAMPLE_BLACK }], [half, topo.Colour { a: 0, ..SAMPLE_BLUE }], [])
+    assert inks.colours.len() == 1
+    assert ink_at(inks, inks.assign(half)) == [127, 127, 127]
+}
+
+test "colours as strong as the ink rank in the order given" {
+    let inks = [Named { name: "orange", value: ink_colour(241, 145, 0) }]
+    let (a, b) = (ink_colour(228, 98, 0), ink_colour(234, 99, 0))
+    let (one, other) = (ink_model(inks, [a, b, a], []), ink_model(inks, [b, a], []))
+    assert one.assign(a).coverage == 254 && one.assign(b).coverage == 255
+    assert other.assign(a).coverage == 255 && other.assign(b).coverage == 254
+    // In the model they lie by colour.
+    assert one.colours.len() == 2 && one.colours[0].r == 228 && other.colours[0].r == 228
+}
