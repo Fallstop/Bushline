@@ -91,6 +91,8 @@ test "tiles drawn one by one, each by a kit of its own, meet as though drawn at 
         }
         // Land and shade, water, lines and roads: not a blank picture.
         assert seen.len() >= 11
+        // And the picture that it was. Only a change to how the map looks may change these.
+        assert coder_digest(whole.pixels()) == [0x1ad7_4088_b321_2081u64, 0x327e_8db2_b501_426a, 0xd63d_cb2c_d89b_5878][level]
     }
 }
 
@@ -120,6 +122,44 @@ test "a tile of plain paper has no bytes" {
     let (x, y) = kit_middle(0)
     assert kit.tile(x - 4, y + 4)
     assert kit.code().is_empty() && plain_decode(kit.code()) == Vec.filled(16384, PAPER)
+}
+
+test "what lies just outside a tile's ground has a say in it" {
+    let places = [Place { x: 202, y: 700 }, Place { x: 203, y: 700 }]
+    let kit = made_kit(places)
+    // At 16 m to a pixel this tile starts 64 m east of where the two pack tiles meet.
+    assert kit.begin(2) && kit.needs(793, 1263) == places
+    for p in places {
+        let scene = made_scene(p)
+        made_relief(mut scene, p) { x, _ => if x < 203 * SAMPLES { 0 } else { SHADE_BELOW.to_u8() + 1 } }
+        made_take(mut kit, p, move scene)
+    }
+    assert kit.tile(793, 1263)
+    // The blur of its first pixels, and of no others, reaches the dark ground.
+    for row in 0u64..128 { assert kit.pixels()[row * 128] == PAPER + 1 && kit.pixels()[row * 128 + 1] == PAPER }
+}
+
+test "roads are as wide as on the published map" {
+    let road = [(KIT_X - 3000.0, KIT_Y - 7000.0), (KIT_X - 3000.0, KIT_Y - 1000.0)]
+    // Pixels of its edges and of its middle, by level.
+    let widths = [(HIGHWAY, 514i32, 0.6f32, [(2u64, 4u64), (2, 3), (2, 2)]), (ORANGE, 512, 0.4, [(2, 2), (2, 1), (1, 0)])]
+    for (colour, z, width, wanted) in widths {
+        for level in 0u64..3 {
+            let kit = made_kit([KIT_PLACES[0]])
+            assert kit.begin(level)
+            let scene = made_scene(KIT_PLACES[0])
+            made_line(mut scene, z, made_colour(colour, 255), width, road)
+            made_take(mut kit, KIT_PLACES[0], move scene)
+            let m = METRES[level]
+            assert kit.draw((KIT_X.to_i64() - 3000) / m - 64, -(KIT_Y.to_i64() - 4000) / m, 128, 1)
+            let (edges, middle) = (0u64, 0u64)
+            for v in kit.pixels() {
+                if v == INK { edges += 1 }
+                if v == ROAD { middle += 1 }
+            }
+            assert (edges, middle) == wanted[level]
+        }
+    }
 }
 
 test "a bridge between two pack tiles is drawn from both, on either's side" {

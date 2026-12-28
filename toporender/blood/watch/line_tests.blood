@@ -40,6 +40,12 @@ test "vertices that hardly bend a line are dropped" {
     line_thin(mut thinner, line, 2.0, mut out)
     assert out.len() == 3
     assert out[0].at == 2.0 && out[1].at == 12.0 && out[2].at == 20.0
+    // As the published map is thinned: to 0.35 pixels.
+    for (off, left) in [(0.34f64, 2u64), (0.36, 3)] {
+        out.clear()
+        line_thin(mut thinner, [Spot { x: 0.0, y: 0.0 }, Spot { x: 5.0, y: off }, Spot { x: 10.0, y: 0.0 }], 0.0, mut out)
+        assert out.len() == left
+    }
 }
 
 test "a speck is one pixel" {
