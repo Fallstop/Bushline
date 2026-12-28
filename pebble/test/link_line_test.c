@@ -120,6 +120,20 @@ static void one_goes(void) {
   close("lines when one goes");
 }
 
+// Bushline has died, and the script talks on: of where the watch is, and what it still wants to say to Bushline. The
+// watch sees all the same that nobody takes what Bushline is asked for.
+static void one_goes_unseen(void) {
+  static const uint8_t PIECE[] = { 1, 2, 3, 4, 5, 6 };
+  begin();
+  phone_dies(&g_app);
+  g_app.ack = 10;
+  for (int i = 0; i < 20; i++) phone_says(&g_script, i * 500, i % 2 ? TELL_LINE : ASK_WHERE | 0x80, PIECE, 6);
+  ask(ASK_TILES, 2, 0, 8);
+  int took = over(ASK_TILES, 20000);
+  CHECK(took < 3000 && came(2, 0, 8, NULL, NULL) == 8, "the script's tiles after %d ms", took);
+  close("lines to nobody");
+}
+
 // 18 kB as the two do it: four pieces for each request, and each piece when the last is on its way. A map is drawn
 // meanwhile.
 static int s_at, s_from, s_pieces;
@@ -188,6 +202,7 @@ int main(void) {
   as_it_is();
   not_now();
   one_goes();
+  one_goes_unseen();
   a_walk();
   return DONE();
 }

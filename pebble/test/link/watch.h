@@ -67,7 +67,7 @@ static void open(Side script, Side app, bool app_was_there) {
   memset(s_refused, 0, sizeof s_refused);
   s_changes = s_count = 0;
   // The watch's app starts from nothing.
-  s_turn = s_sending_turn = s_sending = s_failures = s_hellos = s_doubts = 0;
+  s_turn = s_sending_turn = s_sending = s_failures[0] = s_failures[1] = s_hellos = s_doubts = 0;
   s_state = LINK_AWAY;
   s_timer = s_silence = NULL;
   link_open(INBOX, take, change);

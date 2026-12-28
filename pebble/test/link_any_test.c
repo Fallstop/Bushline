@@ -4,6 +4,7 @@
 // What the two say to each other through the watch comes as it was said, or not at all.
 static int s_lines[2], s_passed;
 static uint32_t s_ever;  // what this app has answered at one time or another
+static uint8_t s_word;   // the last that the script heard of the walk, or of how often to say where it is
 static void line(int who) {
   uint8_t body[LINK_MOST + 1];
   int length = 1 + rand() % sizeof body;
@@ -13,6 +14,7 @@ static void line(int who) {
 }
 static void hears(int who, uint8_t type, const uint8_t *body, int length) {
   if (type == ASK_HELLO) return;
+  if (type == ASK_WALK || type == ASK_WHERE) s_word = *body;
   if (type != ASK_LINE) return phone_says(who ? &g_app : &g_script, 20, type | 0x80, body, length);
   s_passed++;
   bool same = length <= LINK_MOST && body[0] == !who && s_ever >> ASK_LINE & 1;
@@ -26,7 +28,7 @@ static void app_hears(uint8_t type, const uint8_t *body, int length) { hears(1, 
 int main(void) {
   g_script_hears = script_hears;
   g_app_hears = app_hears;
-  int alone = 0, could = 0, refused = 0, worst = 0, asked = 0, spread[4] = { 0 }, lacked = 0, twice = 0;
+  int alone = 0, could = 0, refused = 0, worst = 0, asked = 0, spread[4] = { 0 }, lacked = 0, twice = 0, late = 0;
   for (unsigned seed = 1; seed <= 20000; seed++) {
     srand(seed);
     Side app = APP, script = SCRIPT;
@@ -70,6 +72,18 @@ int main(void) {
       if (rand() % 8 == 0) link_knock();
       if (rand() % 3 == 0) line(0);
       if (rand() % 3 == 0 && app.there && !g_app.dead && !g_app.mute) line(1);
+      // What the script alone is told gets there, however much the two say and whatever the app was asked before.
+      if (rand() % 4 == 0) {
+        static uint8_t word;
+        word++;
+        link_send(rand() % 2 ? ASK_WALK : ASK_WHERE, &word, 1);
+        int from = g_now;
+        for (; s_word != word && g_now - from < 30000; run(20)) {
+          if (rand() % 20 == 0) line(rand() % 2);
+        }
+        CHECK(s_word == word, "phone %u: the script has not heard of the walk", seed);
+        if (g_now - from > late) late = g_now - from;
+      }
       // The app alone is asked this, and there is always a word on it: from it, or that there is none.
       if (rand() % 2) {
         static const uint8_t ROUTES[] = { ROUTE_PHONE, ROUTE_BACK, ROUTE_YOURS, ROUTE_RECORDED };
@@ -115,6 +129,6 @@ int main(void) {
   printf("20000 phones: %d questions, %d that nobody could answer whole, the slowest over after %d ms; "
     "%d in 1 s, %d in 4, %d in 10, %d later; %d tiles came twice\n", asked, lacked, worst, spread[0], spread[1], spread[2], spread[3], twice);
   printf("  %d questions for the app alone waited for, %d of an app that was well; %d of all without its answer\n", alone, could, refused);
-  printf("  %d of %d lines passed on\n", s_passed, s_lines[0] + s_lines[1]);
+  printf("  %d of %d lines passed on, and word of the walk heard after %d ms at the latest\n", s_passed, s_lines[0] + s_lines[1], late);
   return DONE();
 }
