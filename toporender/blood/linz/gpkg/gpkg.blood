@@ -96,6 +96,25 @@ pub fn Gpkg.read(
     }
 }
 
+/// The keys of the features of `table` that touch `ground`, ascending: for workers to divide between them.
+pub fn Gpkg.keys(g: Gpkg, table: str, ground: topo.Box, mut reader: Reader) -> Vec<i64> needs { Libm } fails { GpkgError } {
+    let layer = catalogue_find(g.catalogue, table)?
+    gpkg_find(g.map.view_of(), layer, reach_of(ground, layer.geographic), mut reader)?
+    reader.hits.clone()
+}
+
+/// `read` for those of the features whose `keys`, ascending, are given.
+pub fn Gpkg.read_keys(
+    g: Gpkg, table: str, ground: topo.Box, keys: [i64], mut reader: Reader, mut out: carto.Table
+) needs { Libm } fails { GpkgError } {
+    let layer = catalogue_find(g.catalogue, table)?
+    gpkg_clear(layer, mut out)
+    reader.hits.clear()
+    for key in keys { reader.hits.push(key) }
+    gpkg_rows(g.map.view_of(), layer, reach_of(ground, layer.geographic), mut reader, mut out)?
+    if layer.geographic { project_points(mut out.shapes.points, 0, out.shapes.points.len()) }
+}
+
 /// The same, with the metres of long lines from `shelves` where they have them. `file` tells the GeoPackages that share
 /// the shelves apart.
 pub fn Gpkg.read_with(
@@ -120,22 +139,34 @@ pub fn Gpkg.read_with(
 priv fn gpkg_degrees(
     g: Gpkg, table: str, ground: Option<topo.Box>, mut reader: Reader, mut out: carto.Table
 ) -> bool needs { Libm } fails { GpkgError } {
-    out.columns.clear()
-    out.shapes.clear()
-    out.rows.clear()
-    out.values.clear()
     let layer = catalogue_find(g.catalogue, table)?
-    for c in layer.columns { out.columns.push(c.clone()) }
+    gpkg_clear(layer, mut out)
     let reach = if ground is .Some(area) { reach_of(area, layer.geographic) } else { REACH_ALL }
+    gpkg_find(g.map.view_of(), layer, reach, mut reader)?
     gpkg_rows(g.map.view_of(), layer, reach, mut reader, mut out)?
     layer.geographic
 }
 
+/// Empty `out` for features of a table.
+priv fn gpkg_clear(layer: Layer, mut out: carto.Table) {
+    out.columns.clear()
+    out.shapes.clear()
+    out.rows.clear()
+    out.values.clear()
+    for c in layer.columns { out.columns.push(c.clone()) }
+}
+
+/// Look up the keys of the features within reach.
+priv fn gpkg_find(file: [u8], layer: Layer, reach: Reach, mut reader: Reader) fails { GpkgError } {
+    let pages = pages_of(file) catch { e => fail .Sqlite(e) }
+    rtree_find(mut reader.search, pages, layer.index, reach.area, mut reader.hits) catch { e => fail .Sqlite(e) }
+}
+
+/// Read the features whose keys are in `reader.hits`.
 priv fn gpkg_rows(file: [u8], layer: Layer, reach: Reach, mut reader: Reader, mut out: carto.Table) fails { GpkgError } {
     let pages = pages_of(file) catch { e => fail .Sqlite(e) }
     reader.ids.clear()
     reader.places.clear()
-    rtree_find(mut reader.search, pages, layer.index, reach.area, mut reader.hits) catch { e => fail .Sqlite(e) }
     walk_restart(mut reader.walk, pages, layer.rows) catch { e => fail .Sqlite(e) }
     for id in reader.hits {
         let found = walk_to(mut reader.walk, pages, id) catch { e => fail .Sqlite(e) }

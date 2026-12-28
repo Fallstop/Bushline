@@ -44,6 +44,22 @@ pub fn Library.read(
     l.files[i].read(table, area, mut reader, mut out) catch { e => fail library_trouble(database, table, e) }
 }
 
+/// The keys of the features of a table that touch `area`, ascending: for workers with a library each to divide between
+/// them.
+pub fn Library.keys(l: Library, database: str, table: str, area: topo.Box, mut reader: Reader) -> Vec<i64>
+needs { Libm } fails { carto.SourceError } {
+    let i = library_file(l, database)?
+    l.files[i].keys(table, area, mut reader) catch { e => fail library_trouble(database, table, e) }
+}
+
+/// `read` for those of the features whose `keys`, ascending, are given.
+pub fn Library.read_keys(
+    l: Library, database: str, table: str, area: topo.Box, keys: [i64], mut reader: Reader, mut out: carto.Table
+) needs { Libm } fails { carto.SourceError } {
+    let i = library_file(l, database)?
+    l.files[i].read_keys(table, area, keys, mut reader, mut out) catch { e => fail library_trouble(database, table, e) }
+}
+
 priv fn library_file(l: Library, database: str) -> u64 fails { carto.SourceError } {
     let .Some(i) = l.names.find_index { n => n == database } else {
         fail carto.SourceError { why: "the style names no database `$database`" }
