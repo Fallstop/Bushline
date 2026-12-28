@@ -464,11 +464,7 @@ under the OFL.
 - Overview levels are new and tuned by eye on one sheet only. Between 10 and
   20 m per pixel the full-detail tiles are still drawn (nothing can be
   dropped there without changing the look), so that band is the heaviest to
-  draw. The CPU reference draws sub-pixel lines a full pixel wide, so it is
-  no yardstick for zoomed-out views; they have no score yet.
-- Browser tiles are still decoded and meshed on the render thread (one per
-  frame), which can hitch when new tiles come into view. Native viewers use
-  workers; GPU uploads remain on the render thread.
+  draw. They have no score yet.
 - Type: a constant outward growth of the glyphs was tried and measured on
   four sheets; the best value was zero, so the remaining label mismatch is
   font and placement, not weight.
