@@ -1,9 +1,9 @@
 #!/bin/sh
 # Builds the site's WebAssembly modules into src/topo/pkg: the vector Topo
 # renderer, written in Blood (toporender/blood), and routing, in Rust
-# (toporender/crates/topo-net-web). Needs node, clang 20 or newer, Rust 1.100 or
-# newer with the target wasm32-unknown-unknown (an older Rust will do beside
-# wasm-ld 23), and wasm-bindgen-cli matching the wasm-bindgen crate version.
+# (toporender/crates/topo-net-web). Needs node, clang 18 or newer, a wasm-ld no
+# older than it (Rust brings one), Rust with the target wasm32-unknown-unknown,
+# and wasm-bindgen-cli matching the wasm-bindgen crate version.
 # tooling/blood.sh brings the Blood compiler.
 #
 # BUSHLINE_TOPO=rust also builds the renderer's Rust version
