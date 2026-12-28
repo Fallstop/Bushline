@@ -1,0 +1,17 @@
+namespace carto
+
+priv fn glyphs_scene(font: u32, ids: [u32]) -> Scene {
+    let s = Scene.new()
+    for glyph in ids { s.letters.push(Letter { glyph, at: sample_at(0.0, 0.0), angle: 0.0, size: 1.0, stretch: 1.0 }) }
+    sample_mark(mut s, 1, .Overprint, .Type { font, colour: SAMPLE_BLACK, halo: 0.0, letters: span_of(0, s.letters.len()) })
+    s
+}
+
+test "glyphs come out once each, rising, by face" {
+    let (a, b) = (GlyphsUsed.new(), GlyphsUsed.new())
+    a.add(glyphs_scene(1, [700, 3, 64, 3]))
+    b.add(glyphs_scene(1, [63, 700]))
+    b.add(glyphs_scene(2, [0]))
+    a.join(b)
+    assert a.glyphs(0).is_empty() && a.glyphs(1) == [3, 63, 64, 700] && a.glyphs(2) == [0] && a.glyphs(3).is_empty()
+}

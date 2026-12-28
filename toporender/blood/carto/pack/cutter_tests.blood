@@ -1,0 +1,124 @@
+namespace carto
+
+/// The scene cut to a tile of 1000 m with 50 m to spare. Its one symbol is 2 mm in radius: at 10 m to the mm, 20 m.
+priv fn cutter_cut(s: Scene) -> Scene {
+    let (c, out) = (Cutter.new(), Scene.new())
+    c.cut(s, Sizes { metres_per_mm: 10.0, radii: [2.0] }, sample_box(0.0, 0.0, 1000.0, 1000.0), 50.0, mut out)
+    out
+}
+
+/// A line in steps of 100 m from the west side of the tile out to 2000 m, and back 100 m further north.
+priv fn cutter_hairpin(mut s: Scene) -> topo.Span {
+    let xy: Vec<f64> = []
+    for i in 0..21 { xy.push(i.to_f64() * 100.0); xy.push(100.0) }
+    for i in 0..21 { xy.push(2000.0 - i.to_f64() * 100.0); xy.push(200.0) }
+    sample_run(mut s, xy)
+}
+
+test "areas are cut ring by ring, with a margin" {
+    let s = Scene.new()
+    let _ = sample_run(mut s, [-500.0, -500.0, 500.0, -500.0, 500.0, 500.0, -500.0, 500.0])
+    let _ = sample_run(mut s, [-400.0, -400.0, -300.0, -400.0, -300.0, -300.0])
+    let hole = [100.0f64, 100.0, 200.0, 100.0, 200.0, 200.0]
+    let _ = sample_run(mut s, hole)
+    s.shapes.polygons.push(span_of(0, 3))
+    let away = sample_polygon(mut s, [2000.0, 0.0, 3000.0, 0.0, 3000.0, 500.0])
+    sample_mark(mut s, 1, .KnockOut, .Hatch { pattern: 3, polygons: span_of(0, 2) })
+    sample_mark(mut s, 2, .KnockOut, .Fill { colour: SAMPLE_BLUE, polygons: away })
+    let out = cutter_cut(s)
+    // The hole beyond the margin, the polygon away from the tile and the mark of nothing else are gone.
+    assert out.marks.len() == 1 && out.shapes.runs.len() == 2 && out.shapes.polygons == [span_of(0, 2)]
+    let .Hatch { pattern, polygons } = out.marks[0].shape else { assert false; return }
+    assert pattern == 3 && polygons == span_of(0, 1)
+    assert out.marks[0].area == sample_box(-50.0, -50.0, 500.0, 500.0) && box_of(out.shapes.run(0)) == out.marks[0].area
+    assert out.shapes.run(1) == sample_points(hole).view_of()
+}
+
+test "a mark whose area lies elsewhere is left out" {
+    let s = Scene.new()
+    for east in [1050.0f64, 1050.5] {
+        let polygons = sample_polygon(mut s, [0.0, 0.0, 500.0, 0.0, 500.0, 500.0])
+        sample_mark(mut s, 1, .Overprint, .Fill { colour: SAMPLE_BLUE, polygons })
+        s.marks[s.marks.len() - 1].area = sample_box(east, 0.0, 2000.0, 1000.0)
+    }
+    assert cutter_cut(s).marks.len() == 1
+}
+
+test "a line is kept as far off as its width reaches" {
+    let s = Scene.new()
+    for east in [1090.0f64, 1090.5] {
+        let lines = sample_run(mut s, [east, 0.0, east, 500.0])
+        sample_mark(mut s, 1, .Overprint, .Stroke { pen: sample_pen(SAMPLE_BLUE, 4.0), dashes: span_of(0, 0), closed: false, lines })
+    }
+    let out = cutter_cut(s)
+    assert out.marks.len() == 1 && out.marks[0].area == sample_box(1050.0, -40.0, 1130.0, 540.0)
+}
+
+test "what is left of a plain line is one mark" {
+    let s = Scene.new()
+    let lines = cutter_hairpin(mut s)
+    // One dash is no pattern.
+    s.dashes.push(2.0)
+    let pen = Pen { dash_offset: 3.0, ..sample_pen(SAMPLE_BLUE, 1.0) }
+    sample_mark(mut s, 1, .Overprint, .Stroke { pen, dashes: span_of(0, 1), closed: false, lines })
+    let out = cutter_cut(s)
+    assert out.marks.len() == 1
+    let .Stroke { pen: kept, closed, lines: runs, .. } = out.marks[0].shape else { assert false; return }
+    assert kept == pen && !closed && runs == span_of(0, 2)
+    // The segments that touch the margin and the width beyond it are whole.
+    assert out.shapes.run(0).len() == 12 && out.shapes.run(1).len() == 12 && out.shapes.run(1)[0] == sample_at(1100.0, 200.0)
+    assert out.marks[0].area == sample_box(-10.0, 90.0, 1110.0, 210.0)
+}
+
+test "what is left of a dashed line keeps its phase" {
+    let s = Scene.new()
+    let lines = cutter_hairpin(mut s)
+    s.dashes = [2.0, 1.0]
+    let pen = Pen { dash_offset: 3.0, ..sample_pen(SAMPLE_BLUE, 1.0) }
+    sample_mark(mut s, 1, .Overprint, .Stroke { pen, dashes: span_of(0, 2), closed: false, lines })
+    let out = cutter_cut(s)
+    let offsets: Vec<f64> = []
+    for mark in out.marks { if mark.shape is .Stroke { pen: p, .. } { offsets.push(p.dash_offset) } }
+    // The second run starts 3000 m along, 300 mm.
+    assert offsets == [3.0, 303.0] && out.marks[1].area == sample_box(-10.0, 190.0, 1110.0, 210.0)
+}
+
+test "rings seen whole stay rings, each a mark of its own" {
+    let s = Scene.new()
+    let part = cutter_hairpin(mut s)
+    for x in [100.0f64, 300.0] { let _ = sample_run(mut s, [x, 0.0, x + 50.0, 0.0, x + 50.0, 50.0]) }
+    sample_mark(mut s, 1, .Overprint, .Stroke { pen: sample_pen(SAMPLE_BLUE, 1.0), dashes: span_of(0, 0), closed: true, lines: span_of(part.start.to_u64(), 3) })
+    let out = cutter_cut(s)
+    let rings: Vec<bool> = []
+    for mark in out.marks { if mark.shape is .Stroke { closed, .. } { rings.push(closed) } }
+    assert rings == [true, true, false] && out.marks[0].area == sample_box(90.0, -10.0, 160.0, 60.0)
+}
+
+test "symbols and letters stay as far off as they reach" {
+    let s = Scene.new()
+    for scale in [1.0f32, 2.0] { s.stamps.push(Stamp { at: sample_at(1080.0, 500.0), angle: 0.0, scale }) }
+    sample_mark(mut s, 1, .Overprint, .Stamps { symbol: 0, stamps: span_of(0, 2) })
+    // An em and a half and a halo of 1 mm: 40 m.
+    for (glyph, x) in [(7u32, 1090.0f64), (8, 1090.5)] { s.letters.push(Letter { glyph, at: sample_at(x, 500.0), angle: 0.0, size: 2.0, stretch: 1.0 }) }
+    sample_mark(mut s, 2, .Overprint, .Type { font: 1, colour: SAMPLE_BLACK, halo: 1.0, letters: span_of(0, 2) })
+    let out = cutter_cut(s)
+    assert out.stamps.len() == 1 && out.stamps[0].scale == 2.0 && out.marks[0].area == sample_box(1060.0, 480.0, 1100.0, 520.0)
+    assert out.letters.len() == 1 && out.letters[0].glyph == 7 && out.marks[1].area == sample_box(1050.0, 460.0, 1130.0, 540.0)
+}
+
+test "a tint keeps the samples over the tile, and one more on each side" {
+    let s = Scene.new()
+    for plate in 0..2u8 {
+        let data: Vec<u8> = []
+        for i in 0..90_000u64 { data.push((i % 300 + 7 * (i / 300) & 255).to_u8()) }
+        s.tints.push(Tint { samples: Samples { corner: sample_at(-500.0, 1500.0), pixel: 10.0, width: 300, height: 300, data: move data }, plate })
+    }
+    // Two marks may print one tint.
+    for z in 0..2i32 { sample_mark(mut s, z, .Overprint, .Relief(1)) }
+    let out = cutter_cut(s)
+    assert out.tints.len() == 1 && out.tints[0].plate == 1 && out.marks.len() == 2
+    let t: view Samples = out.tints[0].samples
+    assert t.width == 113 && t.height == 113 && t.corner == sample_at(-60.0, 1060.0)
+    for (x, y) in [(0u64, 0u64), (112, 0), (0, 112), (112, 112)] { assert t.data[y * 113 + x] == (x + 44 + 7 * (y + 44) & 255).to_u8() }
+    for mark in out.marks { assert mark.shape is .Relief(tint) && tint == 0 && mark.area == sample_box(-60.0, -70.0, 1070.0, 1060.0) }
+}

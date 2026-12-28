@@ -1,0 +1,15 @@
+namespace carto
+
+// Which of two numbers is the smaller, where none is NaN and the two zeros are alike: `min` and `max` see to both.
+
+@inline(always) priv fn box_least(a: f64, b: f64) -> f64 { if b < a { b } else { a } }
+@inline(always) priv fn box_most(a: f64, b: f64) -> f64 { if b > a { b } else { a } }
+
+@inline(always) priv fn box_with(b: topo.Box, p: topo.Ground) -> topo.Box {
+    topo.Box { min_x: box_least(b.min_x, p.x), min_y: box_least(b.min_y, p.y), max_x: box_most(b.max_x, p.x), max_y: box_most(b.max_y, p.y) }
+}
+
+/// Whether `b` grown by `reach` on every side holds `p`.
+@inline priv fn box_reaches(b: topo.Box, reach: f64, p: topo.Ground) -> bool {
+    b.min_x - reach <= p.x && b.max_x + reach >= p.x && b.min_y - reach <= p.y && b.max_y + reach >= p.y
+}

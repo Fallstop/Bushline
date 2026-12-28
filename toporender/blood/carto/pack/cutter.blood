@@ -1,0 +1,187 @@
+namespace carto
+
+/// What a style's paper sizes come to on the ground. `radii` is each symbol's reach from its anchor, mm.
+@derive(Copy)
+pub struct Sizes { pub metres_per_mm: f64, pub radii: [f64] }
+
+pub fn Kit.sizes(k: Kit) -> Sizes from { k } { Sizes { metres_per_mm: k.metres_per_mm, radii: k.radii } }
+
+/// Cuts scenes into tiles. Keep one for each worker: it reuses its buffers.
+pub struct Cutter {
+    priv runs: Vec<LineRun>
+    /// The runs of a mark that stay together.
+    priv kept: Vec<topo.Span>
+    /// What each tint of the scene became, or `TINT_UNCUT`.
+    priv tints: Vec<u32>
+}
+
+priv const TINT_UNCUT: u32 = std.u32.MAX
+
+pub fn Cutter.new() -> Cutter { Cutter { runs: [], kept: [], tints: [] } }
+
+/// Fill `out` with what of `scene` can paint inside `tile`, in the same order. Shapes are cut with `margin` metres to
+/// spare, so neighbouring tiles overlap a little rather than leave a gap.
+pub fn Cutter.cut(mut c: Cutter, scene: Scene, sizes: Sizes, tile: topo.Box, margin: f64, mut out: Scene) {
+    out.clear()
+    c.tints.clear()
+    for _ in scene.tints { c.tints.push(TINT_UNCUT) }
+    let keep = tile.grown(margin, margin)
+    for mark in scene.marks {
+        if !box_touches(mark.area, keep) { continue }
+        match mark.shape {
+            .Fill { colour, polygons } => {
+                if cut_polygons(scene.shapes, polygons, keep, mut out.shapes) is .Some(cut) {
+                    out.marks.push(Mark { area: cut.area, shape: .Fill { colour, polygons: cut.span }, ..mark })
+                }
+            }
+            .Hatch { pattern, polygons } => {
+                if cut_polygons(scene.shapes, polygons, keep, mut out.shapes) is .Some(cut) {
+                    out.marks.push(Mark { area: cut.area, shape: .Hatch { pattern, polygons: cut.span }, ..mark })
+                }
+            }
+            .Stroke { pen, dashes, closed, lines } => {
+                let line = Line { mark, pen, dashes: cut_dashes(scene.dashes, dashes, mut out.dashes), closed, lines }
+                cut_stroke(mut c, scene.shapes, line, sizes.metres_per_mm, keep, mut out)
+            }
+            .Stamps { symbol, stamps } => {
+                cut_stamps(scene.stamps.view_of()[stamps.start..stamps.end], mark, symbol, sizes, keep, mut out)
+            }
+            .Relief(tint) => {
+                if c.tints[tint] == TINT_UNCUT {
+                    c.tints[tint] = out.tints.len().to_u32()
+                    out.tints.push(cut_tint(scene.tints[tint], keep))
+                }
+                let area = out.tints[c.tints[tint]].samples.ground()
+                out.marks.push(Mark { area, shape: .Relief(c.tints[tint]), ..mark })
+            }
+            .Type { font, colour, halo, letters } => {
+                let from = out.letters.len()
+                let (area, em) = cut_letters(scene.letters.view_of()[letters.start..letters.end], halo, sizes, keep, mut out.letters)
+                let span = span_of(from, out.letters.len())
+                if !span.is_empty() {
+                    out.marks.push(Mark { area: area.grown(em, em), shape: .Type { font, colour, halo, letters: span }, ..mark })
+                }
+            }
+        }
+    }
+}
+
+/// What is left of a list of shapes, and the box round it.
+@derive(Copy)
+priv struct CutShapes { priv span: topo.Span, priv area: topo.Box }
+
+priv fn cut_polygons(shapes: Shapes, polygons: topo.Span, keep: topo.Box, mut out: Shapes) -> Option<CutShapes> {
+    let (first_polygon, first_point) = (out.polygons.len(), out.points.len())
+    for polygon in shapes.polygons.view_of()[polygons.start..polygons.end] {
+        let first_run = out.runs.len()
+        for i in polygon.start..polygon.end {
+            let from = out.points.len()
+            clip_ring(shapes.run(i), keep, mut out.points)
+            if out.points.len() < from + 3 { out.points.truncate(from) } else { out.end_run(from) }
+        }
+        if out.runs.len() > first_run { out.end_polygon(first_run) }
+    }
+    if out.polygons.len() == first_polygon { return .None }
+    .Some(CutShapes { span: span_of(first_polygon, out.polygons.len()), area: box_of(out.points.view_of()[first_point..]) })
+}
+
+priv fn cut_dashes(dashes: [f64], span: topo.Span, mut out: Vec<f64>) -> topo.Span {
+    let from = out.len()
+    for d in dashes[span.start..span.end] { out.push(d) }
+    span_of(from, out.len())
+}
+
+/// A stroke to cut. `dashes` is where the cut scene has them.
+priv struct Line { priv mark: Mark, priv pen: Pen, priv dashes: topo.Span, priv closed: bool, priv lines: topo.Span }
+
+priv fn cut_stroke(mut c: Cutter, shapes: Shapes, line: Line, metres_per_mm: f64, keep: topo.Box, mut out: Scene) {
+    let width = line.pen.width * metres_per_mm
+    let dashed = line.dashes.len() >= 2
+    let cut = LineCut { reach: keep.grown(width, width), closed: line.closed, join: !dashed }
+    let kept_area = BOX_NONE
+    c.kept.clear()
+    for i in line.lines.start..line.lines.end {
+        c.runs.clear()
+        clip_line(shapes.run(i), cut, mut out.shapes.points, mut c.runs)
+        for run in c.runs {
+            let area = box_of(out.shapes.points.view_of()[run.points.start..run.points.end])
+            if !run.whole_ring && !dashed {
+                c.kept.push(run.points)
+                kept_area = box_union(kept_area, area)
+                continue
+            }
+            // A run cut out of a dashed line carries its own phase.
+            let pen = if run.whole_ring { line.pen } else { Pen { dash_offset: line.pen.dash_offset + run.start / metres_per_mm, ..line.pen } }
+            let from = out.shapes.runs.len()
+            out.shapes.runs.push(run.points)
+            let shape: Shape = .Stroke { pen, dashes: line.dashes, closed: run.whole_ring, lines: span_of(from, from + 1) }
+            out.marks.push(Mark { area: area.grown(width, width), shape, ..line.mark })
+        }
+    }
+    if c.kept.is_empty() { return }
+    let from = out.shapes.runs.len()
+    for run in c.kept { out.shapes.runs.push(run) }
+    let lines = span_of(from, out.shapes.runs.len())
+    let shape: Shape = .Stroke { pen: line.pen, dashes: line.dashes, closed: false, lines }
+    out.marks.push(Mark { area: kept_area.grown(width, width), shape, ..line.mark })
+}
+
+priv fn cut_stamps(stamps: [Stamp], mark: Mark, symbol: u32, sizes: Sizes, keep: topo.Box, mut out: Scene) {
+    let radius = sizes.radii[symbol] * sizes.metres_per_mm
+    let (from, area) = (out.stamps.len(), BOX_NONE)
+    for s in stamps {
+        if box_reaches(keep, radius * s.scale.to_f64(), s.at) {
+            out.stamps.push(s)
+            area = box_with(area, s.at)
+        }
+    }
+    let span = span_of(from, out.stamps.len())
+    if !span.is_empty() {
+        out.marks.push(Mark { area: area.grown(radius, radius), shape: .Stamps { symbol, stamps: span }, ..mark })
+    }
+}
+
+/// Keep the letters that can be seen: the box of their places, and the farthest that one reaches, metres.
+priv fn cut_letters(letters: [Letter], halo: f32, sizes: Sizes, keep: topo.Box, mut out: Vec<Letter>) -> (topo.Box, f64) {
+    let (area, most) = (BOX_NONE, 0.0f64)
+    for l in letters {
+        let reach = (l.size.to_f64() * 1.5 + halo.to_f64()) * sizes.metres_per_mm
+        if box_reaches(keep, reach, l.at) {
+            out.push(l)
+            area = box_with(area, l.at)
+            most = box_most(most, reach)
+        }
+    }
+    (area, most)
+}
+
+/// The ground that samples cover.
+pub fn Samples.ground(s: Samples) -> topo.Box {
+    topo.Box {
+        min_x: s.corner.x, min_y: s.corner.y - s.height.to_f64() * s.pixel
+        max_x: s.corner.x + s.width.to_f64() * s.pixel, max_y: s.corner.y
+    }
+}
+
+/// The part of a tint over `keep`, with a sample to spare on each side to blend with.
+priv fn cut_tint(tint: Tint, keep: topo.Box) -> Tint {
+    let s = tint.samples
+    let (x0, x1) = tint_span((keep.min_x - s.corner.x) / s.pixel, (keep.max_x - s.corner.x) / s.pixel, s.width)
+    let (y0, y1) = tint_span((s.corner.y - keep.max_y) / s.pixel, (s.corner.y - keep.min_y) / s.pixel, s.height)
+    let data: Vec<u8> = Vec.with_capacity((x1 - x0) * (y1 - y0))
+    for y in y0..y1 {
+        let row = y * s.width.to_u64()
+        data.push_bytes(s.data.view_of()[row + x0..row + x1])
+    }
+    let corner = topo.Ground { x: s.corner.x + x0.to_f64() * s.pixel, y: s.corner.y - y0.to_f64() * s.pixel }
+    let samples = Samples { corner, pixel: s.pixel, width: (x1 - x0).to_u32(), height: (y1 - y0).to_u32(), data: move data }
+    Tint { samples: move samples, plate: tint.plate }
+}
+
+/// From and to which sample of `size` to keep, to have those from `first` to `last`.
+priv fn tint_span(first: f64, last: f64, size: u32) -> (u64, u64) {
+    let most = size.to_i64()
+    let from = std.num.clamp(first.floor().to_i64() - 1, 0, most)
+    let to = std.num.clamp(last.floor().to_i64() + 2, 0, most);
+    (from.to_u64(), std.num.max(from, to).to_u64())
+}

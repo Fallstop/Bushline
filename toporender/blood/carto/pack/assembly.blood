@@ -1,0 +1,106 @@
+namespace carto
+
+/// Finished blocks on their way to become one pack.
+pub struct Assembly {
+    /// That of the first block, once there is one, with the glyphs of all.
+    priv style: Vec<topo.Style>
+    /// The style without glyphs, which every block must share.
+    priv shared: std.bytes.Bytes
+    priv spare: std.bytes.Bytes
+    priv tiles: Vec<AssemblyTile>
+    priv blocks: u32
+}
+
+/// A tile, and which block has it. The offset is the one in the block's file.
+@derive(Copy)
+priv struct AssemblyTile { priv block: u32, priv tile: topo.Entry }
+
+/// Tiles of one level, and the bytes they take.
+@derive(Copy, Eq, Show)
+pub struct LevelSize { pub level: u8, pub tiles: u64, pub bytes: u64 }
+
+/// What was written: the size of the pack and of its header, and its levels, rising.
+pub struct Assembled { pub bytes: u64, pub header: u64, pub levels: Vec<LevelSize> }
+
+pub fn Assembly.new() -> Assembly {
+    Assembly { style: [], shared: std.bytes.Bytes.new(), spare: std.bytes.Bytes.new(), tiles: [], blocks: 0 }
+}
+
+/// Add the block of the file called `name`. Its style must be that of the others, but for the glyphs.
+pub fn Assembly.add(mut a: Assembly, move block: BlockIndex, name: str) fails { BlockError } {
+    style_block(block.style, mut a.spare, false)
+    for tile in block.tiles { a.tiles.push(AssemblyTile { block: a.blocks, tile }) }
+    a.blocks += 1
+    if a.style.is_empty() {
+        std.mem.swap(mut a.shared, mut a.spare)
+        a.style.push(move block.style)
+        return
+    }
+    if a.shared.view_of() != a.spare.view_of() { fail BlockError { why: "${name} was built with a different style" } }
+    for i in 0..block.style.fonts.len() { style_join_glyphs(mut a.style[0].fonts[i], block.style.fonts[i]) }
+}
+
+/// Put the tiles in the order of the pack: by level, row and column.
+priv fn assembly_sort(mut a: Assembly) fails { BlockError } {
+    a.tiles.sort_by_key(|t| (t.tile.key.level, t.tile.key.y, t.tile.key.x))
+    for i in 1..a.tiles.len() {
+        let k = a.tiles[i].tile.key
+        if k == a.tiles[i - 1].tile.key { fail BlockError { why: "tile ${k.x},${k.y} of level ${k.level} is in two blocks" } }
+    }
+}
+
+priv fn assembly_levels(a: Assembly) -> Vec<LevelSize> {
+    let levels: Vec<LevelSize> = []
+    for t in a.tiles {
+        let last = levels.len()
+        if last == 0 || levels[last - 1].level != t.tile.key.level {
+            levels.push(LevelSize { level: t.tile.key.level, tiles: 0, bytes: 0 })
+            last += 1
+        }
+        levels[last - 1].tiles += 1
+        levels[last - 1].bytes += t.tile.len.to_u64()
+    }
+    levels
+}
+
+/// A pack's header, for tiles that follow it in this order. Only their keys and lengths count, not their offsets.
+pub fn pack_header(origin: topo.Ground, tile_size: f64, packed_style: [u8], tiles: [topo.Entry]) -> std.bytes.Bytes fails { BlockError } {
+    // The header says how long it is and where each tile lies, so its length depends on itself.
+    let out = std.bytes.Bytes.new()
+    let len: u64 = 0
+    loop {
+        header_put(mut out, origin, tile_size, packed_style, tiles, len)
+        if out.len() == len { return out }
+        len = out.len()
+        if len >= std.u32.MAX.to_u64() { fail BlockError { why: "the pack's header is too large" } }
+    }
+}
+
+/// The header as it is if `len` is its length.
+priv fn header_put(mut out: std.bytes.Bytes, origin: topo.Ground, tile_size: f64, packed_style: [u8], tiles: [topo.Entry], len: u64) {
+    out.clear()
+    out.push_str("TOPOPACK")
+    out.push_u32_le(len.to_u32())
+    put_uint(mut out, 4)
+    for v in [origin.x, origin.y, tile_size] { put_f64(mut out, v) }
+    put_bytes(mut out, packed_style)
+    put_uint(mut out, tiles.len())
+    let at = len
+    for t in tiles {
+        put_key(mut out, t.key)
+        put_uint(mut out, at)
+        put_uint(mut out, t.len.to_u64())
+        at += t.len.to_u64()
+    }
+}
+
+/// A whole pack in memory, its tiles in the order given.
+pub fn pack_bytes(origin: topo.Ground, tile_size: f64, style: topo.Style, tiles: [PackedTile]) -> std.bytes.Bytes needs { Compressor } fails { BlockError } {
+    let raw = std.bytes.Bytes.new()
+    style_block(style, mut raw)
+    let entries: Vec<topo.Entry> = []
+    for t in tiles { entries.push(topo.Entry { key: t.key, offset: 0, len: t.block.len().to_u32() }) }
+    let out = pack_header(origin, tile_size, Compressor.compress(raw), entries)?
+    for t in tiles { out.push_bytes(t.block) }
+    out
+}

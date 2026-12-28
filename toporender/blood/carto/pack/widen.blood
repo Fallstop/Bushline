@@ -1,0 +1,46 @@
+namespace carto
+
+/// Points this near a cut line are on it, metres.
+priv const WIDEN_NEAR: f64 = 0.000001
+
+/// Push the edges along which the last ring of `points`, the one from `start` on, was cut out to `reach` metres beyond
+/// `tile`. Tiles of full detail are cut a few metres past their box, which at an overview's scale is under a pixel, and
+/// the last row of pixels would show a seam. Only points on a cut line outside the tile move, and those where the shape
+/// crosses that line stay, so nothing inside the tile changes.
+priv fn widen_ring(mut points: Vec<topo.Ground>, start: u64, tile: topo.Box, reach: f64, mut spare: Vec<topo.Ground>) {
+    let b = box_of(points.view_of()[start..])
+    // The cut line is the ring's farthest on a side, when that lies outside the tile and short of `reach`.
+    if b.min_x < tile.min_x && b.min_x > tile.min_x - reach { widen_side(mut points, start, true, b.min_x, tile.min_x - reach, mut spare) }
+    if b.max_x > tile.max_x && b.max_x < tile.max_x + reach { widen_side(mut points, start, true, b.max_x, tile.max_x + reach, mut spare) }
+    if b.min_y < tile.min_y && b.min_y > tile.min_y - reach { widen_side(mut points, start, false, b.min_y, tile.min_y - reach, mut spare) }
+    if b.max_y > tile.max_y && b.max_y < tile.max_y + reach { widen_side(mut points, start, false, b.max_y, tile.max_y + reach, mut spare) }
+}
+
+/// Move the ring's points on `line`, a coordinate east if `across`, else north, out to `target`.
+priv fn widen_side(mut points: Vec<topo.Ground>, start: u64, across: bool, line: f64, target: f64, mut spare: Vec<topo.Ground>) {
+    let ring = points.view_of()[start..]
+    let closed = ring.len() > 1 && ring[0] == ring[ring.len() - 1]
+    let n = if closed { ring.len() - 1 } else { ring.len() }
+    if n < 3 { return }
+    let all = true
+    for p in ring[..n] { all = all && widen_on(p, across, line) }
+    if all { return }
+    spare.clear()
+    let before = widen_on(ring[n - 1], across, line)
+    let here = widen_on(ring[0], across, line)
+    for i in 0..n {
+        let after = widen_on(ring[if i + 1 < n { i + 1 } else { 0 }], across, line)
+        let v = ring[i]
+        let moved = if across { topo.Ground { x: target, y: v.y } } else { topo.Ground { x: v.x, y: target } }
+        if here && !before && after { spare.push(v) }
+        spare.push(if here && (before || after) { moved } else { v })
+        if here && before && !after { spare.push(v) }
+        before = here
+        here = after
+    }
+    if closed { spare.push(spare[0]) }
+    points.truncate(start)
+    for p in spare { points.push(p) }
+}
+
+@inline priv fn widen_on(p: topo.Ground, across: bool, line: f64) -> bool { ((if across { p.x } else { p.y }) - line).abs() < WIDEN_NEAR }

@@ -1,0 +1,131 @@
+namespace carto
+
+/// What a pack takes from a kit, but for its fonts.
+priv struct WriterKit { priv symbols: Vec<Symbol>, priv patterns: Vec<Pattern>, priv inks: topo.Inks }
+
+/// One symbol and one pattern, in two inks.
+priv fn writer_kit() -> WriterKit {
+    let square = Path.new()
+    for (verb, x, y) in [(topo.Verb.Move, -0.3f64, -0.3f64), (.Line, 0.3, -0.3), (.Line, 0.3, 0.3)] {
+        square.verbs.push(verb)
+        square.nodes.push(Spot { x, y })
+    }
+    square.verbs.push(.Close)
+    let part = Part { path: move square, fill: .Some(SAMPLE_BLACK), even_odd: false, stroke: .Some(sample_pen(SAMPLE_BLUE, 0.1)) }
+    let inks = ink_model(
+        [Named { name: "black", value: SAMPLE_BLACK }, Named { name: "blue", value: SAMPLE_BLUE }], [SAMPLE_BLACK, SAMPLE_BLUE], []
+    )
+    let place = topo.Affine { a: 1.0, b: 2.0, c: 3.0, d: 4.0, e: 5.0, f: 6.0 }
+    WriterKit {
+        symbols: [Symbol { parts: [move part] }]
+        patterns: [Pattern { width: 4.0, height: 3.0, items: [PatternItem { symbol: 0, place }] }]
+        inks: move inks
+    }
+}
+
+/// Every kind of mark, in and about the square of 1000 m from the origin.
+priv fn writer_scene() -> Scene {
+    let (s, none) = (Scene.new(), span_of(0, 0))
+    let square = sample_polygon(mut s, [100.0, 100.0, 900.0, 100.0, 900.0, 900.0, 100.0, 900.0])
+    sample_mark(mut s, 10, .KnockOut, .Fill { colour: SAMPLE_BLUE, polygons: square })
+    for xy in [[0.0f64, 500.0, 1000.0, 500.0], [500.0, 0.0, 500.0, 1000.0]] {
+        let lines = sample_run(mut s, xy)
+        sample_mark(mut s, 20, .Overprint, .Stroke { pen: sample_pen(SAMPLE_BLUE, 0.25), dashes: none, closed: false, lines })
+    }
+    // A dashed line across three tiles.
+    let long: Vec<f64> = []
+    for i in 0..31 { long.push(-1000.0 + i.to_f64() * 100.0); long.push(250.0) }
+    s.dashes = [2.0, 1.0]
+    let lines = sample_run(mut s, long)
+    sample_mark(mut s, 30, .KnockOut, .Stroke { pen: sample_pen(SAMPLE_BLACK, 0.25), dashes: span_of(0, 2), closed: false, lines })
+    s.stamps.push(Stamp { at: sample_at(250.5, 750.25), angle: 1.0, scale: 1.0 })
+    s.stamps.push(Stamp { at: sample_at(5000.0, 5000.0), angle: 0.0, scale: 1.0 })
+    sample_mark(mut s, 40, .KnockOut, .Stamps { symbol: 0, stamps: span_of(0, 2) })
+    s.letters.push(Letter { glyph: 42, at: sample_at(400.0, 400.0), angle: -0.5, size: 2.0, stretch: 0.9 })
+    sample_mark(mut s, 50, .Erase, .Type { font: 0, colour: SAMPLE_BLACK, halo: 0.3, letters: span_of(0, 1) })
+    s
+}
+
+/// The scene cut to its square, and as a pack of 50 m to the mm gives it back.
+priv fn writer_there_and_back(mut cut: Scene, mut back: topo.Scene) -> topo.Pack fails { BlockError, topo.PackError } {
+    let (kit, tile) = (writer_kit(), sample_box(0.0, 0.0, 1000.0, 1000.0))
+    let (c, m) = (Cutter.new(), Merger.new())
+    c.cut(writer_scene(), Sizes { metres_per_mm: 50.0, radii: [hypot(0.3, 0.3) + 0.05] }, tile, 50.0, mut cut)
+    m.merge(mut cut)
+    let raw = std.bytes.Bytes.new()
+    tile_block(cut, sample_at(0.0, 0.0), mut raw)
+    provide { Compressor.Std } {
+        let style = style_without_fonts(50.0, kit.symbols, kit.patterns, kit.inks)
+        let font = style_font("Regular", 1000)
+        let outline = Path { verbs: [.Move, .Line, .Quad, .Cubic, .Close], nodes: [Spot { x: 0.0, y: 0.0 }] }
+        for i in 0..6 { outline.nodes.push(Spot { x: 500.25, y: 700.0 + i.to_f64() }) }
+        style_glyph(mut font, 42, outline)
+        style.fonts.push(move font)
+        let key = topo.Key { level: 0, x: 0, y: 0 }
+        let bytes = pack_bytes(sample_at(0.0, 0.0), 1000.0, style, [PackedTile { key, block: Compressor.compress(raw) }])?
+        let pack = topo.Pack.open(bytes)?
+        let entry = pack.entries[0]
+        let u = topo.Unpacker.new()
+        u.unpack(bytes.view_of()[entry.offset..entry.offset + entry.len.to_u64()], mut back)?
+        pack
+    }
+}
+
+test "a scene survives being cut into a tile, written to a pack and read back" {
+    let (cut, back) = (Scene.new(), topo.Scene.new())
+    let pack = writer_there_and_back(mut cut, mut back)?
+    // The two blue strokes merged; nothing else did.
+    assert cut.marks.len() == 5 && back.marks.len() == 5
+    for i in 0..5u64 { assert cut.marks[i].z == back.marks[i].z && cut.marks[i].blend == back.marks[i].blend }
+    let again = Scene.new()
+    unpacked_scene(back, Sizes { metres_per_mm: 50.0, radii: style_radii(pack.style) }, mut again)
+    assert cut.shapes.runs.len() == again.shapes.runs.len()
+    for i in 0..cut.shapes.runs.len().to_u32() {
+        let (a, b) = (cut.shapes.run(i), again.shapes.run(i))
+        assert a.len() == b.len()
+        for k in 0..a.len() { assert hypot(a[k].x - b[k].x, a[k].y - b[k].y) <= topo.STEP }
+    }
+    let .Stroke { pen, dashes, .. } = again.marks[2].shape else { assert false; return }
+    // The dashed line starts 1000 m before the tile. The run that is kept starts one segment early, 900 m or 18 mm along.
+    assert pen.dash_offset == 18.0 && dashes.len() == 2
+    assert again.stamps.len() == 1 && (again.stamps[0].angle - 1.0).abs() < 0.001
+    let letter = again.letters[0]
+    assert letter.glyph == 42 && letter.stretch == 0.9f32 && (letter.angle + 0.5).abs() < 0.001
+    let .Type { halo, .. } = again.marks[4].shape else { assert false; return }
+    assert halo == 0.3f32
+}
+
+test "a pack's style is the kit's, as far as a pack rounds" {
+    let (cut, back) = (Scene.new(), topo.Scene.new())
+    let style = writer_there_and_back(mut cut, mut back)?.style
+    let kit = writer_kit()
+    assert style.metres_per_mm == 50.0
+    assert style.fonts[0].name == "Regular" && style.fonts[0].units_per_em == 1000.0
+    assert style.fonts[0].verbs == [topo.Verb.Move, .Line, .Quad, .Cubic, .Close]
+    assert style.fonts[0].nodes[1] == topo.Point { x: 2001, y: 2800 } && style.fonts[0].nodes[6].y == 2820
+    let part: view topo.Part = style.symbols[0].parts[0]
+    assert part.verbs == [topo.Verb.Move, .Line, .Line, .Close] && part.nodes[2].x == 0.3f32
+    assert part.fill == .Some(SAMPLE_BLACK) && !part.even_odd
+    assert part.stroke is .Some(pen) && pen.colour == SAMPLE_BLUE && pen.width == 0.1f32 && pen.join is .Round
+    assert style.patterns[0].width == 4.0 && style.patterns[0].items[0].m == [1.0, 4.0, 2.0, 5.0, 3.0, 6.0]
+    assert style.inks.assign(SAMPLE_BLUE) == kit.inks.assign(SAMPLE_BLUE)
+    assert style.inks.plates[1].ramp == kit.inks.plates[1].ramp
+}
+
+test "a tile keeps its tints" (seed: u64) {
+    let (r, s) = (std.rand.seeded(seed), Scene.new())
+    for (width, height) in [(1u32, 1u32), (1, 127), (127, 1), (17, 31), (256, 3)] {
+        s.tints.push(mosaic_tint(mut r, 10.0, width, height))
+        sample_mark(mut s, 1, .Overprint, .Relief(s.tints.len().to_u32() - 1))
+    }
+    let (raw, back, again) = (std.bytes.Bytes.new(), topo.Scene.new(), Scene.new())
+    tile_block(s, sample_at(0.0, 0.0), mut raw)
+    let u = topo.Unpacker.new()
+    u.unpack(std.compress.zstd.compress(raw), mut back)?
+    unpacked_scene(back, Sizes { metres_per_mm: 50.0, radii: [] }, mut again)
+    for i in 0..s.tints.len() {
+        let (a, b) = (i, again.marks[i])
+        assert s.tints[a].samples.data == again.tints[a].samples.data && s.tints[a].plate == again.tints[a].plate
+        assert b.area == s.tints[a].samples.ground()
+    }
+}

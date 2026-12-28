@@ -1,0 +1,43 @@
+// Kernel: put_samples predicts 32 samples at once.
+// Reference: carto/pack/put_samples_tests.blood#put_samples_plain
+// Test: carto/pack/put_samples_tests.blood#samples are written as the plain loop writes them
+namespace carto
+
+/// Append rows of `width` samples, each sample as the difference from its JPEG-LS median-edge prediction: left + above -
+/// corner, kept between left and above. Neighbours outside count as zero.
+priv fn put_samples(mut out: std.bytes.Bytes, samples: [u8], width: u64) {
+    if samples.is_empty() { return }
+    out.reserve(samples.len())
+    // Without a row above, the prediction is the sample to the left.
+    out.push_byte(samples[0])
+    for x in 1..width { out.push_byte(samples[x].wrapping_sub(samples[x - 1])) }
+    let from = width
+    while from < samples.len() {
+        put_row(mut out, samples[from - width..from], samples[from..from + width])
+        from += width
+    }
+}
+
+/// A row under another.
+@overflow(wrap)
+priv fn put_row(mut out: std.bytes.Bytes, above: [u8], row: [u8]) {
+    out.push_byte(row[0] - above[0])
+    let chunk: [u8; 32] = [0; 32]
+    let x: u64 = 1
+    while x + 32 <= row.len() {
+        let (left, up) = (std.simd.u8x32.load(row, x - 1), std.simd.u8x32.load(above, x))
+        let corner = std.simd.u8x32.load(above, x - 1)
+        let (low, high) = (left.min(up), left.max(up))
+        // Keeping the corner between the two instead of the sum comes to the same.
+        let predicted = left + up - low.max(high.min(corner));
+        (std.simd.u8x32.load(row, x) - predicted).store(mut chunk, 0)
+        out.push_bytes(chunk)
+        x += 32
+    }
+    while x < row.len() {
+        let (left, up, corner) = (row[x - 1], above[x], above[x - 1])
+        let (low, high) = (std.num.min(left, up), std.num.max(left, up))
+        out.push_byte(row[x] - (left + up - std.num.max(low, std.num.min(high, corner))))
+        x += 1
+    }
+}

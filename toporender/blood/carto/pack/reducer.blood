@@ -1,0 +1,133 @@
+namespace carto
+
+/// Strokes thinner than this many pixels are left out of an overview.
+priv const REDUCE_MIN_WIDTH: f64 = 0.3
+/// Type whose em is under this many pixels cannot be read and is left out.
+priv const REDUCE_MIN_EM: f64 = 6.0
+/// Points may move by this part of a pixel.
+priv const REDUCE_TOLERANCE: f64 = 0.35
+
+/// Makes overview tiles: a parent is its four children with all that is too fine for its scale removed, so that a view
+/// from far off draws a few light tiles rather than hundreds of full ones. Keep one for each worker.
+pub struct Reducer {
+    priv thinner: Thinner
+    priv mosaic: Mosaic
+    priv merger: Merger
+    priv order: Vec<u64>
+    priv marks: Vec<Mark>
+    priv spare: Vec<topo.Ground>
+}
+
+/// What a parent is made for: its ground, that of a pixel at the finest scale it is drawn at, in metres, and how far
+/// beyond its tile a fill that was cut at the edge of a child goes.
+@derive(Copy)
+pub struct Reduction { pub tile: topo.Box, pub pixel: f64, pub reach: f64 }
+
+pub fn Reducer.new() -> Reducer {
+    Reducer { thinner: thinner_new(), mosaic: mosaic_new(), merger: Merger.new(), order: [], marks: [], spare: [] }
+}
+
+/// Fill `out` with the parent of `children`, which come in order of column, then row. They must share a kit.
+pub fn Reducer.reduce(mut r: Reducer, children: [view Scene], sizes: Sizes, to: Reduction, mut out: Scene) {
+    out.clear()
+    let relief: Option<Mark> = .None
+    for child in children {
+        for mark in child.marks {
+            if mark.shape is .Relief(_) {
+                if relief is .None { relief = .Some(mark) }
+            } else if reduce_shape(mut r, child, mark.shape, sizes, to, mut out) is .Some(shape) {
+                out.marks.push(Mark { shape, ..mark })
+            }
+        }
+    }
+    if relief is .Some(mark) && mosaic_of(mut r.mosaic, children) is .Some(tint) {
+        out.marks.push(Mark { area: tint.samples.ground(), shape: .Relief(0), ..mark })
+        out.tints.push(move tint)
+    }
+    reduce_sort(mut r, mut out)
+    r.merger.merge(mut out)
+}
+
+/// Put marks in stacking order. Each child's are, and those of one height stay in the order of the children.
+priv fn reduce_sort(mut r: Reducer, mut out: Scene) {
+    r.order.clear()
+    for i in 0..out.marks.len() { r.order.push((out.marks[i].z.to_i64() + 0x8000_0000).to_u64() << 32 | i) }
+    r.order.sort_u64()
+    r.marks.clear()
+    for key in r.order { r.marks.push(out.marks[key & 0xffff_ffff]) }
+    std.mem.swap(mut r.marks, mut out.marks)
+}
+
+/// What is left of a shape, now in `out`.
+priv fn reduce_shape(mut r: Reducer, child: Scene, shape: Shape, sizes: Sizes, to: Reduction, mut out: Scene) -> Option<Shape> {
+    match shape {
+        .Fill { colour, polygons } => {
+            // Without colour a mark is there for a reader of the full detail, not for the eye.
+            if colour.a == 0 { return .None }
+            let kept = reduce_polygons(mut r, child.shapes, polygons, to, mut out.shapes)
+            if kept.is_empty() { .None } else { .Some(.Fill { colour, polygons: kept }) }
+        }
+        .Hatch { pattern, polygons } => {
+            let kept = reduce_polygons(mut r, child.shapes, polygons, to, mut out.shapes)
+            if kept.is_empty() { .None } else { .Some(.Hatch { pattern, polygons: kept }) }
+        }
+        .Stroke { pen, dashes, closed, lines } => {
+            if pen.colour.a == 0 || pen.width * sizes.metres_per_mm < REDUCE_MIN_WIDTH * to.pixel { return .None }
+            let from = out.shapes.runs.len()
+            for i in lines.start..lines.end {
+                let line = child.shapes.run(i)
+                if !reduce_shows(line, to.pixel) { continue }
+                let start = out.shapes.points.len()
+                thin_line(mut r.thinner, line, REDUCE_TOLERANCE * to.pixel, mut out.shapes.points)
+                out.shapes.end_run(start)
+            }
+            let kept = span_of(from, out.shapes.runs.len())
+            if kept.is_empty() { return .None }
+            .Some(.Stroke { pen, dashes: cut_dashes(child.dashes, dashes, mut out.dashes), closed, lines: kept })
+        }
+        .Stamps { symbol, stamps } => {
+            let width = 2.0 * (sizes.radii[symbol] * sizes.metres_per_mm)
+            let from = out.stamps.len()
+            for s in child.stamps.view_of()[stamps.start..stamps.end] { if width * s.scale.to_f64() >= to.pixel { out.stamps.push(s) } }
+            let kept = span_of(from, out.stamps.len())
+            if kept.is_empty() { .None } else { .Some(.Stamps { symbol, stamps: kept }) }
+        }
+        .Relief(_) => .None
+        .Type { font, colour, halo, letters } => {
+            let from = out.letters.len()
+            for l in child.letters.view_of()[letters.start..letters.end] {
+                if l.size.to_f64() * sizes.metres_per_mm >= REDUCE_MIN_EM * to.pixel { out.letters.push(l) }
+            }
+            let kept = span_of(from, out.letters.len())
+            if kept.is_empty() { .None } else { .Some(.Type { font, colour, halo, letters: kept }) }
+        }
+    }
+}
+
+priv fn reduce_polygons(mut r: Reducer, from: Shapes, polygons: topo.Span, to: Reduction, mut out: Shapes) -> topo.Span {
+    let first = out.polygons.len()
+    for polygon in from.polygons.view_of()[polygons.start..polygons.end] {
+        if polygon.is_empty() || !reduce_shows(from.run(polygon.start), to.pixel) { continue }
+        let first_run = out.runs.len()
+        for i in polygon.start..polygon.end {
+            let ring = from.run(i)
+            if i > polygon.start && !reduce_shows(ring, to.pixel) { continue }
+            let start = out.points.len()
+            thin_line(mut r.thinner, ring, REDUCE_TOLERANCE * to.pixel, mut out.points)
+            if out.points.len() < start + 3 { out.points.truncate(start); continue }
+            widen_ring(mut out.points, start, to.tile, to.reach, mut r.spare)
+            out.end_run(start)
+        }
+        if out.runs.len() > first_run { out.end_polygon(first_run) }
+    }
+    span_of(first, out.polygons.len())
+}
+
+/// Whether the box round `line` is a pixel or more from corner to corner.
+priv fn reduce_shows(line: [topo.Ground], pixel: f64) -> bool {
+    let b = box_of(line)
+    let (w, h) = (b.max_x - b.min_x, b.max_y - b.min_y)
+    let (square, least) = (w * w + h * h, pixel * pixel)
+    if square > least * (1.0 + THIN_CLOSE) { return true }
+    square > least * (1.0 - THIN_CLOSE) && hypot(w, h) >= pixel
+}
