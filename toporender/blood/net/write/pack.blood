@@ -1,0 +1,86 @@
+namespace net.write
+
+/// An edge as one of the two tiles it touches has it: `back` when that tile holds its far end.
+@derive(Copy)
+priv struct Owned { priv tile: u32, priv edge: u32, priv back: bool }
+
+@derive(Copy)
+priv struct Member { priv key: net.TileKey, priv code: u64, priv node: u32 }
+
+/// Cuts a network into tiles, by rows. Its junctions are numbered anew in each tile, and edges are cut where they
+/// leave one, so that each lies in one tile and is written in it.
+pub fn Network.tiles(whole: Network, grid: net.Grid) -> Vec<TileData> {
+    let n = split_by_tile(grid, whole)
+    let members: Vec<Member> = []
+    for i in 0..n.nodes.len() {
+        let p = n.nodes[i]
+        members.push(Member { key: grid.key(p), code: grid.morton(p), node: i.to_u32() })
+    }
+    members.sort_by { a, b => a.key.y.cmp(b.key.y).then(a.key.x.cmp(b.key.x)).then(a.code.cmp(b.code)) }
+    // For each junction its tile's place among the tiles, and its number there.
+    let homes = Vec.filled<net.NodeId>(n.nodes.len(), net.NodeId { tile: 0, node: 0 })
+    let tiles: Vec<TileData> = []
+    for m in members {
+        if tiles.is_empty() || tiles[tiles.len() - 1].key != m.key { tiles.push(TileData.new(m.key)) }
+        let last = tiles.len() - 1
+        homes[m.node.to_u64()] = net.NodeId { tile: last.to_u32(), node: tiles[last].nodes.len().to_u32() }
+        tiles[last].nodes.push(n.nodes[m.node.to_u64()])
+    }
+    let owned: Vec<Owned> = []
+    for i in 0..n.edges.len() {
+        let a = homes[n.edges[i].a.to_u64()].tile
+        let b = homes[n.edges[i].b.to_u64()].tile
+        owned.push(Owned { tile: a, edge: i.to_u32(), back: false })
+        if a != b { owned.push(Owned { tile: b, edge: i.to_u32(), back: true }) }
+    }
+    owned.sort_by { a, b => a.tile.cmp(b.tile) }
+    let from: u64 = 0
+    while from < owned.len() {
+        let tile = owned[from].tile
+        let to = from
+        while to < owned.len() && owned[to].tile == tile { to += 1 }
+        let keys = [t.key for t in tiles]
+        fill_edges(n, homes, keys, owned.view_of()[from..to], mut tiles[tile.to_u64()])
+        from = to
+    }
+    move tiles
+}
+
+/// Gives a tile its edges. What they name is numbered in the order it is first named.
+priv fn fill_edges(n: Network, homes: [net.NodeId], keys: [net.TileKey], owned: [Owned], mut t: TileData) {
+    let foreign: Map<u32, u32> = Map.new()
+    let named: Map<u32, u32> = Map.new()
+    for o in owned {
+        let e = n.edges[o.edge.to_u64()]
+        let (a, b) = if o.back { (e.b, e.a) } else { (e.a, e.b) }
+        let home = homes[b.to_u64()]
+        let far: Far = if home.tile == o.tile {
+            .Local(home.node)
+        } else {
+            if !foreign.contains(b) {
+                foreign.insert(b, t.foreign.len().to_u32())
+                t.foreign.push(ForeignData { key: keys[home.tile.to_u64()], node: home.node, at: n.nodes[b.to_u64()] })
+            }
+            .Foreign(foreign.get(b) ?? 0)
+        }
+        if e.name != net.NO_NAME && !named.contains(e.name) {
+            named.insert(e.name, t.names.len().to_u32())
+            t.names.push(n.names[e.name.to_u64()].clone())
+        }
+        let attr = net.Attr { class: e.class, flags: e.flags, name: named.get(e.name) ?? net.NO_NAME }
+        // A tile has few of them.
+        let known = t.attrs.index_of(attr) ?? t.attrs.len()
+        if known == t.attrs.len() { t.attrs.push(attr) }
+        let from = t.points.len().to_u32()
+        for i in e.from..e.to { t.points.push(n.points[(if o.back { e.to - 1 - (i - e.from) } else { i }).to_u64()]) }
+        t.edges.push(EdgeData { a: homes[a.to_u64()].node, b: far, attr: known.to_u32(), from, to: t.points.len().to_u32() })
+    }
+    t.edges.sort_by { a, b => a.a.cmp(b.a) }
+}
+
+/// A network file. `compress` makes a tile's bytes one Zstandard frame.
+pub fn Network.file(n: Network, grid: net.Grid, built: str, sources: Vec<str>, compress: ([u8]) -> Vec<u8>) -> Vec<u8> fails { WriteError } {
+    let blocks: Vec<Block> = []
+    for tile in n.tiles(grid) { blocks.push(Block { key: tile.key, bytes: compress(tile.bytes(grid)?) }) }
+    write_file(grid, built, sources, move blocks)?
+}
