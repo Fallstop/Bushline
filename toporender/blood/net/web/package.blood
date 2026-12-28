@@ -1,0 +1,8 @@
+/// The walking network in a browser: a wasm module of its own, which visitors load at their first plan.
+Package {
+    name: "net.web"
+    version: "0.1.0"
+    entry: "net.web.module"
+    deps: [Dep { name: "net" }]
+    ffi: Ffi { symbols: ["net_*"] }
+}

@@ -43,10 +43,7 @@ priv fn rewrite(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.I
         blocks.push(net.write.Block { key: header.tiles[i].key, bytes: block.to_vec() })
     }
     let whole = net.write.write_file(header.grid, header.built, header.sources, move blocks)?
-    std.sys.Stdio.write_out("""
-        tiles written the same: $same of ${header.tiles.len()}
-        file from its own blocks the same: ${whole.view_of().eq(file)}
-        bytes raw $bytes, compressed in the file $before, compressed here $after
-        
-""")?
+    std.sys.Stdio.write_out("tiles written the same: $same of ${header.tiles.len()}\n")?
+    std.sys.Stdio.write_out("file made of its own blocks the same: ${whole.view_of().eq(file)}\n")?
+    std.sys.Stdio.write_out("$bytes bytes raw, $before compressed in the file, $after compressed here\n")?
 }
