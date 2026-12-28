@@ -39,14 +39,20 @@ pub struct Session {
 
 pub fn Session.open(c: Common) -> Session
 needs { std.sys.Env, std.sys.Fs }
-fails { std.sys.IoError, carto.StyleError, carto.SourceError }
+fails { std.sys.IoError, carto.StyleError, carto.SourceError, Trouble }
 {
+    let registration = shift_of(c.registration.items)?
     let folders = c.folders()
     let style = linz.read_style(c.style_folder())?
     let kit = linz.read_kit(style, folders)?
     let relief = linz.Relief.open(folders.relief)?
-    let shift = c.registration.items
-    Session { folders, style, kit, relief, registration: (shift.get_cloned(0) ?? 0.0, shift.get_cloned(1) ?? 0.0) }
+    Session { folders, style, kit, relief, registration }
+}
+
+/// The two numbers of `--registration`. The second may be left out.
+priv fn shift_of(numbers: [f64]) -> (f64, f64) fails { Trouble } {
+    if numbers.len() > 2 || !numbers.all({ n => n.is_finite() }) { fail Trouble { why: "--registration takes east,south in pixels" } }
+    (if numbers.len() > 0 { numbers[0] } else { 0.0 }, if numbers.len() > 1 { numbers[1] } else { 0.0 })
 }
 
 /// The GeoPackages that the style draws from. Each worker opens its own.

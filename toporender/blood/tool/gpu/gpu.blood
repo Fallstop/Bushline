@@ -36,9 +36,9 @@ fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, T
 
     std.sys.Fs.make_dir_all(args.out)?
     let off = proof.mismatch(drawn.picture, cpu)
-    write_file("${args.out}/gpu.png", drawn.picture.png())?
-    write_file("${args.out}/cpu.png", cpu.png())?
-    write_file("${args.out}/gpu-vs-cpu.png", proof.heat(cpu, off).png())?
+    carto.save("${args.out}/gpu.png", drawn.picture.png())?
+    carto.save("${args.out}/cpu.png", cpu.png())?
+    carto.save("${args.out}/gpu-vs-cpu.png", proof.heat(cpu, off).png())?
     say("drawn by ${drawn.device}")
     answer("${tiles.text()}; decoded and meshed in ${took(ready)}")?
     answer("frame: ${fixed(drawn.frame_ns / 1e6, 2)} ms at ${view.width}x${view.height} (GPU work complete, no readback)")?

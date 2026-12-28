@@ -8,17 +8,17 @@ priv fn run_build(a: BuildArgs, common: Common)
 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, linz.Libm }
 fails { Trouble, std.sys.IoError, carto.SourceError, carto.StyleError }
 {
+    carto.check_output(a.out)?
     let area = if a.area is .Some(text) { read_area(text)? } else { COUNTRY }
     let start = std.sys.Clock.now()
     let work = plan_work(a, common, area)?
     answer("names and contours read in ${seconds_since(start)} s")?
-    let spool = Spool.start(a.out)?
-    defer spool.remove()
-    let finished = Mutex.new(Finished.new(work.plans, Spool { path: spool.path.clone(), len: 0 }))
+    let finished = Mutex.new(Finished.new(work.plans, Spool.start(a.out)?))
     let wide = open_wide(work.jobs.wide)
     let failures = std.tasks.run_workers(std.tasks.Tasks.width()) { _ => work.share(wide, finished) }
     close_wide(move wide)
     let done = Mutex.into_inner(move finished)
+    defer Finished.close(move done)
     for f in failures { if f is .Some(why) { fail Trouble { why: why.clone() } } }
     let layers = done.end()?
     let about = About { what: "map", built: a.date.clone(), sources: [s.clone() for s in SOURCES] }

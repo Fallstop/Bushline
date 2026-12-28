@@ -29,7 +29,35 @@ test "a work folder is for the build that began it, or for a new one if it is em
         std.sys.Fs.remove("$path/notes.txt")?
         WorkFolder.claim(path, "two")?.release()?
         assert !std.sys.Fs.exists(path)?
+
+        // Killed before it had said what it was building.
+        std.sys.Fs.make_dir_all(path)?
+        std.sys.Fs.write("$path/params.json.part", b"on")?
+        assert claim_refusal(path, "one")? == ""
+        assert std.sys.Fs.read_text("$path/params.json")? == "one"
     }
+}
+
+test "two builds do not work in one folder at a time" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("a.work")?
+        assert hold_refusal(path)? == ""
+        let first = WorkFolder.hold(path)?
+        defer std.sys.Fs.close_quiet(move first)
+        assert hold_refusal(path)? == "another build is at work in $path"
+    }
+}
+
+/// Why a folder cannot be held, or nothing. It is let go again.
+priv fn hold_refusal(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let held = WorkFolder.hold(path) catch {
+        Trouble { why } => return why
+        std.sys.IoError { path: file, kind } => fail std.sys.io(kind, file)
+    }
+    std.sys.Fs.close_quiet(move held)
+    ""
 }
 
 test "a build's stamp tells of everything that its tiles depend on" {

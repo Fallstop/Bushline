@@ -202,6 +202,7 @@ test "levels are told of in their order, whatever order their windows end in" {
         assert [p.windows.len() for p in plans] == [3, 2]
         plans.push(LevelPlan { level: small_level(8)?, names: TileNames.of([], 0, 8), side: 8, windows: [] })
         let f = Finished.new(plans, Spool.start("map.tpk")?)
+        defer Finished.close(move f)
         for (level, name) in [(1u64, "e"), (0, "a"), (1, "f"), (0, ""), (0, "b")] {
             f.begin(level)
             assert Said.lines().is_empty()

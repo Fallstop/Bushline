@@ -10,7 +10,7 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdi
             0
         } catch {
             Trouble { why } => complain(why)
-            std.sys.IoError { path, kind } => complain("$path: $kind")
+            std.sys.IoError { path, kind } => complain(if path.is_empty() { "$kind" } else { "$path: $kind" })
             carto.SourceError { why } => complain(why)
             carto.StyleError { why } => complain("the style: $why")
         }

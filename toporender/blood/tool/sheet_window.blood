@@ -61,7 +61,8 @@ priv const LARGEST: f64 = 60_000.0
 pub fn SheetWindow.view(w: SheetWindow, s: Session, zoom: f64) -> proof.Window fails { Trouble } {
     let side = std.num.max(w.width, w.height).to_f64() * zoom
     if !(side >= 0.0 && side <= LARGEST) {
-        fail Trouble { why: "--zoom $zoom makes no picture, or one of more than ${fixed(LARGEST, 0)} pixels a side" }
+        let window = "a window of ${w.width} by ${w.height} pixels"
+        fail Trouble { why: "$window at a zoom of $zoom makes no picture, or one of more than ${fixed(LARGEST, 0)} pixels a side" }
     }
     let view = w.raster.window(w.x, w.y, w.width, w.height, s.kit.metres_per_mm, zoom)
     if view.width == 0 || view.height == 0 { fail Trouble { why: "a picture of ${view.width} by ${view.height} pixels has nothing in it" } }

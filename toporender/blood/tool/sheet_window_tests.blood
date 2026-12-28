@@ -6,3 +6,11 @@ test "a window has four numbers or none" {
     let many: Vec<u32> = [1, 2, 3, 4, 5]
     for len in [1u64, 2, 3, 5] { assert (try window_numbers(many.view_of()[..len])).is_err() }
 }
+
+test "the artwork lies as far east and south of the file's place as was told" {
+    assert shift_of([])? == (0.0, 0.0) && shift_of([1.0])? == (1.0, 0.0) && shift_of([-0.5, 2.0])? == (-0.5, 2.0)
+    let wrong: [[f64]] = [[1.0, 2.0, 3.0], [std.f64.NAN, 0.0], [0.0, -std.f64.INFINITY]]
+    for bad in wrong {
+        assert try { shift_of(bad)? } is .Err(e) && e.why == "--registration takes east,south in pixels"
+    }
+}

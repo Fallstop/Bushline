@@ -20,7 +20,7 @@ priv fn make_base(map: str, out: str) -> u64 needs { std.sys.Fs } fails { std.sy
     defer GridReader.close(move whole)
     if whole.about.what != "map" { fail Trouble { why: "a base is made from a map, not from \"${whole.about.what}\"" } }
     let spool = Spool.start(out)?
-    defer spool.remove()
+    defer Spool.close(move spool)
     let layers: Vec<GridLayer> = []
     let kept = std.bytes.Bytes.new()
     for l in whole.layers {

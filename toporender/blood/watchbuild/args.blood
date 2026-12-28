@@ -100,14 +100,19 @@ priv fn read_place(text: str) -> topo.Ground needs { linz.Libm } fails { Trouble
 /// An area given as "west,south,east,north".
 priv fn read_area(text: str) -> topo.Box fails { Trouble } {
     let v = read_numbers(text)?
-    if v.len() != 4 { fail Trouble { why: "an area is west,south,east,north" } }
+    if v.len() != 4 || v[0] >= v[2] || v[1] >= v[3] { fail Trouble { why: "an area is west,south,east,north" } }
     topo.Box { min_x: v[0], min_y: v[1], max_x: v[2], max_y: v[3] }
 }
+
+/// The equator's metres north, further than which no place in New Zealand's grid can lie from its origin.
+priv const FARTHEST: f64 = 1e7
 
 priv fn read_numbers(text: str) -> Vec<f64> fails { Trouble } {
     let out: Vec<f64> = []
     for word in text.split(",") {
-        out.push(std.num.parse_f64(word.trim()) catch { _ => fail Trouble { why: "`$text` is not a list of numbers" } })
+        let v = std.num.parse_f64(word.trim()) catch { _ => fail Trouble { why: "`$text` is not a list of numbers" } }
+        if !(v.abs() <= FARTHEST) { fail Trouble { why: "`$text` is nowhere on the map" } }
+        out.push(v)
     }
     out
 }

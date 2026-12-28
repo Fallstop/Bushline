@@ -36,7 +36,7 @@ fails { std.sys.IoError, Trouble }
     }
     text.push("${walk.tiles} tiles and ${fixed(walk.bytes.to_f64() / 1e3, 0)} kB read, ${walk.settled} junctions settled, ${fixed(walk.ns.to_f64() / 1e6, 1)} ms\n")
     std.sys.Stdio.write_out(text)?
-    if args.geojson is .Some(file) { write_file(file, std.bytes.of_str(std.json.encode(way_features(route))))? }
+    if args.geojson is .Some(file) { carto.save(file, std.bytes.of_str(std.json.encode(way_features(route))))? }
 }
 
 /// "lat,lon" in degrees, or "east,north" in NZTM metres, which are never as small as a latitude.

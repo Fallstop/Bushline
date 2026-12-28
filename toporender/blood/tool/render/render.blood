@@ -24,7 +24,7 @@ fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, T
     session.draw(library, mut carto.Builder.new(), window, args.target.layers, mut scene)?
     let built = std.sys.Clock.now()
     let picture = proof.render(scene, proof.Stock.of(session.kit, scene)?, window, .Smooth)
-    write_file(args.out, picture.png())?
+    carto.save(args.out, picture.png())?
     let drawn = std.sys.Clock.now()
     say("${scene.marks.len()} items; scene ${took(built - start)}, raster ${took(drawn - built)} -> ${args.out}")
 }

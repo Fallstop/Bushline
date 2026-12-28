@@ -1,4 +1,4 @@
-/// Makes maps: applies a Topo50 style to LINZ's features and writes the marks as packs. Reads no files itself.
+/// Makes maps: applies a Topo50 style to LINZ's features and writes the marks as packs.
 Package {
     name: "carto"
     version: "0.1.0"

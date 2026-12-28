@@ -14,10 +14,8 @@ priv fn layer_of(
 
 /// The bytes of a block that is still in the spool.
 priv fn spooled(spool: Spool, b: Stored) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
-    let fd = std.sys.Fs.open(spool.path, .Read)?
-    defer std.sys.Fs.close_quiet(move fd)
     let out = std.bytes.Bytes.new()
-    spool_read(fd, b, mut out)?
+    spool.fetch(b, mut out)?
     out.view_of().to_vec()
 }
 
@@ -27,6 +25,7 @@ test "blocks are found where the tables say" (seed: u64) {
     provide { std.sys.MemFs } {
         let rng = std.rand.seeded(seed)
         let spool = Spool.start("map.tpk")?
+        defer Spool.close(move spool)
         let layers = [
             layer_of(8, [(70, 41), (140, 33), (70, 40), (-1, 5), (-33, -40)], mut rng, mut spool)?, layer_of(16, [(1, 1)], mut rng, mut spool)?
             layer_of(32, [], mut rng, mut spool)?
@@ -56,8 +55,6 @@ test "blocks are found where the tables say" (seed: u64) {
             }
         }
         assert !std.sys.Fs.exists("map.tpk.part")?
-        spool.remove()
-        assert !std.sys.Fs.exists(spool.path)?
     }
 }
 
@@ -65,6 +62,7 @@ test "what a pack holds comes back" (seed: u64) {
     provide { std.sys.MemFs } {
         let rng = std.rand.seeded(seed)
         let spool = Spool.start("map.tpk")?
+        defer Spool.close(move spool)
         let places: Vec<(i64, i64)> = []
         for row in -40i64..60 { for column in 0i64..90 { if rng.below(9) == 0 { places.push((row, column)) } } }
         rng.shuffle(mut places.items.slice_mut(0, places.len()))
@@ -96,17 +94,18 @@ priv fn refusal(map: str) -> str needs { std.sys.Fs } {
 test "what is not a grid pack is refused, and so is one cut short" {
     provide { std.sys.MemFs } {
         let (rng, spool) = (std.rand.seeded(3), Spool.start("map.tpk")?)
+        defer Spool.close(move spool)
         let layers = [layer_of(32, [(1, 1), (40, 2)], mut rng, mut spool)?].to_vec()
         let _ = write_grid("map.tpk", some_about(), mut layers, spool)?
         let whole = std.sys.Fs.read("map.tpk")?
         assert refusal("map.tpk").is_empty()
         std.sys.Fs.remove("refused.tpk")?
         for (len, why) in [(10u64, "bad.tpk is not a grid pack this can read"), (100, "bad.tpk is cut short"), (whole.len() - 1, "bad.tpk is cut short")] {
-            write_file("bad.tpk", whole.view_of()[..len])?
+            std.sys.Fs.write("bad.tpk", whole.view_of()[..len].to_vec())?
             assert refusal("bad.tpk") == why
         }
         whole[8] = 2
-        write_file("bad.tpk", whole)?
+        std.sys.Fs.write("bad.tpk", whole)?
         assert refusal("bad.tpk") == "bad.tpk is not a grid pack this can read"
         assert !std.sys.Fs.exists("refused.tpk")? && !std.sys.Fs.exists("refused.tpk.blocks")?
     }
@@ -134,6 +133,7 @@ test "close levels keep the names and wide ones everything" {
         let full = block_of([(0, b"pixels", b""), (3, b"more", b"a hut"), (15, b"yet more", b"a peak and a saddle")])
         let bare = block_of([(1, b"pixels", b"")])
         let spool = Spool.start("map.tpk")?
+        defer Spool.close(move spool)
         let layers: Vec<GridLayer> = []
         for unit in [4u32, 16, 32] {
             let blocks: Vec<Stored> = []
@@ -165,6 +165,39 @@ test "close levels keep the names and wide ones everything" {
                 assert held == [bare.clone(), full.clone(), bare.clone()]
             }
         }
+    }
+}
+
+/// Why no spool can be had for a pack.
+priv fn start_refusal(map: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let spool = Spool.start(map) catch {
+        Trouble { why } => return why
+        std.sys.IoError { path, kind } => fail std.sys.io(kind, path)
+    }
+    Spool.close(move spool)
+    ""
+}
+
+test "two builds cannot make one map at a time, and an ended one leaves nothing behind" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let map = dir.join("map.tpk")?
+        {
+            let first = Spool.start(map)?
+            defer Spool.close(move first)
+            let _ = first.add(b"abc")?
+            assert start_refusal(map)? == "another build is making $map"
+            assert spooled(first, Stored { at: At { row: 0, column: 0 }, from: 1, len: 2 })? == b"bc".to_vec()
+        }
+        assert std.sys.Fs.list(dir.path())?.is_empty()
+
+        // What a build that was killed left does not mix with the next one's.
+        std.sys.Fs.write("$map.blocks", b"old bytes")?
+        let next = Spool.start(map)?
+        defer Spool.close(move next)
+        assert next.add(b"new")? == 0
+        assert std.sys.Fs.read("$map.blocks")? == b"new".to_vec()
     }
 }
 

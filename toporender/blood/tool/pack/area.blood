@@ -15,12 +15,20 @@ needs { std.sys.Fs } fails { std.sys.IoError, carto.SourceError, Trouble }
         if window.width == 0 || window.height == 0 { fail Trouble { why: "a window of ${window.width} by ${window.height} pixels has nothing in it" } }
         areas.push(window.view(session, 1.0)?.ground(session.kit.metres_per_mm))
     }
-    let numbers = a.extents
-    if numbers.len() % 4 != 0 { fail Trouble { why: "--extents takes four numbers for each area" } }
-    for i in 0..numbers.len() / 4 {
-        areas.push(topo.Box { min_x: numbers[4 * i], min_y: numbers[4 * i + 1], max_x: numbers[4 * i + 2], max_y: numbers[4 * i + 3] })
-    }
+    areas.append_move(extent_areas(a.extents)?)
     Coverage { areas }
+}
+
+/// The areas that `--extents` gives.
+priv fn extent_areas(numbers: [f64]) -> Vec<topo.Box> fails { Trouble } {
+    if numbers.len() % 4 != 0 { fail Trouble { why: "--extents takes four numbers for each area" } }
+    let areas: Vec<topo.Box> = []
+    for i in 0..numbers.len() / 4 {
+        let b = topo.Box { min_x: numbers[4 * i], min_y: numbers[4 * i + 1], max_x: numbers[4 * i + 2], max_y: numbers[4 * i + 3] }
+        if !(b.min_x < b.max_x && b.min_y < b.max_y) { fail Trouble { why: "--extents takes minx,miny,maxx,maxy for each area, in this order" } }
+        areas.push(b)
+    }
+    areas
 }
 
 /// The tiles that some of the ground lies on, by row, then column.

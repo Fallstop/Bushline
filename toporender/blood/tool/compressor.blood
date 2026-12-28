@@ -29,6 +29,7 @@ priv fn close_presses(move p: Presses) needs { Zstd } {
 pub layer Compressor.Hard(p: Presses): carto.Compressor needs { Zstd } {
     fn compress(raw: [u8]) -> Vec<u8> {
         let context = p.idle.with_mutex { mut i => i.try_pop() } ?? Zstd.open()
+        assert context != 0
         let out: Vec<u8> = Vec.filled(Zstd.bound(raw.len()), 0)
         let len = Zstd.compress(context, mut out, raw, LEVEL)
         // An error is a number close to the largest there is. With this much room only a lack of memory gives one.

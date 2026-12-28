@@ -6,15 +6,3 @@ test "a time is told in the unit that suits it" {
     assert took(63_190_000) == "63.19ms"
     assert took(1_500) == "1.50µs"
 }
-
-test "a file that is written replaces the old one, and others may read it" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv } {
-        let dir = std.r#test.TempDir.new()?
-        defer std.r#test.TempDir.close_quiet(move dir)
-        let file = dir.join("a.png")?
-        write_file(file, b"a longer text")?
-        write_file(file, b"short")?
-        assert std.sys.Fs.read_text(file)? == "short"
-        assert std.sys.Fs.stat(file)?.mode & 0o044 == 0o044
-    }
-}

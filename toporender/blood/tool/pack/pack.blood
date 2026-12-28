@@ -14,6 +14,10 @@ fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.BlockError, 
     let plan = pack_plan(args.tile_size, args.levels.items, coverage.tiles(grid)?, args.whole_top_tiles)?
     if plan.blocks.is_empty() { fail Trouble { why: "there are no tiles to make" } }
     let path = args.work.clone() ?? std.path.with_extension(args.out, "work") ?? "${args.out}.work"
+    let held = WorkFolder.hold(path)?
+    defer std.sys.Fs.close_quiet(move held)
+    carto.check_output(args.out)?
+    if args.summary is .Some(file) { carto.check_output(file)? }
     let folder = WorkFolder.claim(path, build_stamp(session, common.style_folder(), args.layers, plan, "/proc/self/exe")?)?
     if args.summary is .Some(old) {
         // One that an earlier build left must not tell of this pack.
@@ -39,8 +43,8 @@ fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.BlockError, 
     let pack = carto.assemble(args.out, PACK_ORIGIN, args.tile_size, files)?
     work.folder.release()?
     let total = std.sys.Clock.now() - began
+    if args.summary is .Some(file) { carto.save(file, std.bytes.of_str(summary_text(pack, coverage, total)))? }
     tell_pack(pack, coverage, built, total)?
-    if args.summary is .Some(file) { write_file(file, std.bytes.of_str(summary_text(pack, coverage, total)))? }
 }
 
 /// Make the blocks that are not there yet, and answer what went wrong, if anything did.

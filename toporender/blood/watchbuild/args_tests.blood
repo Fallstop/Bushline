@@ -55,6 +55,8 @@ test "places and areas are read, or refused in words" {
         assert read_area("1,2,3,4.5")? == topo.Box { min_x: 1.0, min_y: 2.0, max_x: 3.0, max_y: 4.5 }
         assert try { read_place("1,2,3")? } is .Err(e) && e.why == "`1,2,3` is not two numbers"
         assert try { read_area("1,2,3")? } is .Err(e) && e.why == "an area is west,south,east,north"
+        for text in ["5,2,3,4", "1,5,3,4", "1,2,1,4"] { assert try { read_area(text)? } is .Err(e) && e.why == "an area is west,south,east,north" }
+        for text in ["nan,2", "2,-inf", "1.1e7,2"] { assert try { read_place(text)? } is .Err(e) && e.why == "`$text` is nowhere on the map" }
         assert try { read_area("a,2,3,4")? } is .Err(e) && e.why == "`a,2,3,4` is not a list of numbers"
     }
 }

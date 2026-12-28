@@ -37,7 +37,7 @@ fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, T
             let c = session.compare(library, mut drawing, at, [], .Print)?
             let panel = "$code-$i/panel.png"
             std.sys.Fs.make_dir_all("${args.out}/$code-$i")?
-            write_file("${args.out}/$panel", c.panel(1).png())?
+            carto.save("${args.out}/$panel", c.panel(1).png())?
             answer("$code $x,$y: ${c.score.line()}")?
             let Comparison { score, .. } = move c
             report.windows.push(proof.Scored { sheet: code.clone(), edition: at.sheet.edition.clone(), x, y, panel, score })
@@ -45,7 +45,7 @@ fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, T
     }
     std.sys.Fs.make_dir_all(args.out)?
     let page = "${args.out}/index.html"
-    write_file(page, std.bytes.of_str(report.html()))?
+    carto.save(page, std.bytes.of_str(report.html()))?
     answer("\n${report.windows.len()} windows: ${report.means().line()}  -> $page")?
 }
 

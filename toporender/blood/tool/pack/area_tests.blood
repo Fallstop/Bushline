@@ -26,6 +26,15 @@ test "sheets far apart do not take the tiles between them" {
     assert c.tiles(metre_grid())?.len() == 8
 }
 
+test "areas are given by their corners, west and south first" {
+    let two = extent_areas([1.0, 2.0, 3.0, 4.0, -5.0, -6.0, 7.0, 8.0])?
+    assert [(b.min_x, b.min_y, b.max_x, b.max_y) for b in two] == [(1.0, 2.0, 3.0, 4.0), (-5.0, -6.0, 7.0, 8.0)]
+    let wrong: [[f64]] = [[1.0, 2.0, 3.0], [3.0, 2.0, 1.0, 4.0], [1.0, 4.0, 3.0, 4.0], [1.0, 2.0, 3.0, std.f64.NAN]]
+    for bad in wrong {
+        assert try { extent_areas(bad)? } is .Err(e) && e.why.starts_with("--extents takes ")
+    }
+}
+
 test "an area of more tiles than can be drawn at once is refused, as is one with its corners in the wrong order" {
     for bad in [
         topo.Box { min_x: 0.0, min_y: 0.0, max_x: 1e5, max_y: 1e5 }

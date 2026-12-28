@@ -21,7 +21,7 @@ fails { Trouble, std.sys.IoError, carto.SourceError, carto.StyleError }
     for i in 0..sets.len() {
         answer("${levels[i].metres} m: ${sets[i].len()} tiles, ${sizes[i].0} bytes each, ${sizes[i].1} with the present ones")?
     }
-    write_file(a.out, chances)?
+    carto.save(a.out, chances)?
 }
 
 /// Tiles of a level, from blocks at even distances over the country. Blocks of open sea give none.

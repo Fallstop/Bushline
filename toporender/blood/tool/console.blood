@@ -16,10 +16,3 @@ priv fn took(ns: u64) -> str {
     if v >= 1e6 { return "${fixed(v / 1e6, 2)}ms" }
     "${fixed(v / 1e3, 2)}µs"
 }
-
-/// Write a file that others may read. `std.sys.Fs.write` makes one that only its owner can.
-priv fn write_file(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let fd = std.sys.Fs.open(path, .Truncate)?
-    defer std.sys.Fs.close_quiet(move fd)
-    std.sys.Fs.write_all(fd, bytes)?
-}

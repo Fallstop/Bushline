@@ -4,7 +4,7 @@ namespace watchbuild
 priv const NEWS: u64 = 200
 
 /// What the workers have done together.
-pub struct Finished { priv spool: Spool, priv levels: Vec<LevelDone>, priv told: u64 }
+pub linear struct Finished { priv spool: Spool, priv levels: Vec<LevelDone>, priv told: u64 }
 
 /// How far one level is. `began` is the clock when the first of its windows was begun.
 priv struct LevelDone { metres: u32, names: u64, windows: u64, done: u64, began: u64, bytes: u64, blocks: Vec<Stored>, line: str }
@@ -16,7 +16,12 @@ pub fn Finished.new(plans: [LevelPlan], move spool: Spool) -> Finished {
             metres: p.level.metres, names: p.names.count, windows: p.windows.len(), done: 0, began: 0, bytes: 0, blocks: [], line: ""
         })
     }
-    Finished { spool, levels, told: 0 }
+    Finished { spool: move spool, levels, told: 0 }
+}
+
+pub fn Finished.close(move f: Finished) needs { std.sys.Fs } {
+    let Finished { spool, .. } = move f
+    Spool.close(move spool)
 }
 
 /// Note that a level is begun, unless it was before.
