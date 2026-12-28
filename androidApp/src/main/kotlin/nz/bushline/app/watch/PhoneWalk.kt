@@ -44,20 +44,22 @@ class PhoneWalk(
 
     override fun now(): WalkNow? {
         if (!sessions.settled.isCompleted) return null
-        val ui = sessions.state.value
-        val started = ui?.started
-        if (started == null || ui.state == SessionState.STOPPED) return NO_WALK
+        val ui = sessions.state.value?.takeUnless { it.ended } ?: return NO_WALK
+        val started = ui.started ?: return NO_WALK
         val state = when {
             ui.state == SessionState.ACTIVE -> WalkNow.RECORDING
-            ui.recovered || !inForeground.value -> WalkNow.STOPPED
+            ui.state == SessionState.STOPPED || ui.recovered || !inForeground.value -> WalkNow.STOPPED
             else -> WalkNow.PAUSED
         }
         return WalkNow(state, ui.following, (started.wallTimeMillis / 1000).toInt(), ui.walkedMetres.roundToInt(), planOf(ui)?.id ?: 0)
     }
 
-    /** What it follows. Its id is reckoned once: a section can have thousands of points. */
+    /** Over, with all of it saved. */
+    private val RecordingUi.ended get() = state == SessionState.STOPPED && problem == null
+
+    /** What it follows, the same object for as long as it is the same. */
     private fun planOf(ui: RecordingUi?): Plan? {
-        val section = ui?.section?.takeIf { ui.state != SessionState.STOPPED } ?: return null
+        val section = ui?.section?.takeUnless { ui.ended } ?: return null
         plan?.let { if (it.section === section && it.title == ui.title) return it }
         return Plan(section, ui.title, WalkRoutes.id(section, ui.title)).also { plan = it }
     }

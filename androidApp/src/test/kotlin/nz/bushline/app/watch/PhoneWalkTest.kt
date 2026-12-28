@@ -12,6 +12,7 @@ import kotlinx.coroutines.withTimeout
 import nz.bushline.app.tracking.JournalBatch
 import nz.bushline.app.tracking.SessionStore
 import nz.bushline.app.tracking.TrackingService
+import nz.bushline.app.tracking.breakJournal
 import nz.bushline.shared.tracking.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -145,6 +146,32 @@ class PhoneWalkTest {
         assertEquals(WalkNow.STOPPED, phone.state)
         assertFalse(phone.steer(PhoneTopic.CARRY_ON))
         assertEquals(emptyList<String>(), phone.actions)
+    }
+
+    @Test fun aWalkThatThePhoneCannotSaveStoppedByItself() {
+        val phone = Phone().recovered().starts()
+        phone.walks(173.0, 173.001)
+        phone.sessions.breakJournal()
+        phone.steer(PhoneTopic.PAUSE)
+        assertNotNull(phone.sessions.state.value!!.problem)
+        val stopped = WalkNow(WalkNow.STOPPED, true, started, 84, WalkRoutes.id(section, "Ridge Track"))
+        assertEquals(stopped, phone.walk.now())
+        assertFalse(phone.steer(PhoneTopic.CARRY_ON))
+        assertEquals("the way there and back is still wanted", stopped, phone.walk.now())
+        for ((from, id) in listOf(5 to stopped.route, 3 to started)) assertTrue(wait { phone.walk.route(from, id) } is WalkRoute.Found)
+        // Until it has been read on the phone.
+        wait { phone.sessions.dismiss().join() }
+        assertEquals(WalkNow.NONE, phone.state)
+    }
+
+    @Test fun aWalkThatCouldNotBeStartedIsNone() {
+        val phone = Phone().recovered()
+        temp.root.deleteRecursively()
+        temp.root.writeText("no folder")
+        phone.sessions.prepareWalk("Walk")
+        assertNull(wait { phone.sessions.startPrepared() })
+        assertNotNull(phone.sessions.state.value!!.problem)
+        assertEquals(WalkNow(WalkNow.NONE, false, 0, 0, 0), phone.walk.now())
     }
 
     @Test fun whatAndroidRefusesIsOnlyForThePhone() {

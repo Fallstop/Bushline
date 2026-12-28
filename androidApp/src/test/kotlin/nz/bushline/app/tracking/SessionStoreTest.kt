@@ -219,7 +219,7 @@ class SessionStoreTest {
     @Test fun failedPauseStaysStoppedAndCanBeDismissedThenStartedAgain() {
         val s = store()
         started(s)
-        breakJournal(s)
+        s.breakJournal()
         wait { s.pause() }
         val failed = s.state.value!!
         assertEquals(SessionState.STOPPED, failed.state)
@@ -257,12 +257,12 @@ class SessionStoreTest {
         val recovered = store().also { it.recover() }.until { it.recovered }
         assertEquals("Recording paused · Test Track" to "Paused · last matched 340 m left", FollowText.notification(recovered, clock.now()))
     }
+}
 
-    private fun breakJournal(s: SessionStore) {
-        // Close the real backing file to exercise an IO failure without a production test hook.
-        val recorder = SessionStore::class.java.getDeclaredField("recorder").apply { isAccessible = true }.get(s)!!
-        val journal = RouteSessionRecorder::class.java.getDeclaredField("journal").apply { isAccessible = true }.get(recorder)!!
-        val file = SessionJournal::class.java.getDeclaredField("io").apply { isAccessible = true }.get(journal) as java.io.RandomAccessFile
-        file.close()
-    }
+/** Closes the real backing file, to exercise an IO failure without a production test hook. */
+internal fun SessionStore.breakJournal() {
+    val recorder = SessionStore::class.java.getDeclaredField("recorder").apply { isAccessible = true }.get(this)!!
+    val journal = RouteSessionRecorder::class.java.getDeclaredField("journal").apply { isAccessible = true }.get(recorder)!!
+    val file = SessionJournal::class.java.getDeclaredField("io").apply { isAccessible = true }.get(journal) as java.io.RandomAccessFile
+    file.close()
 }
