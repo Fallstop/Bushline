@@ -24,7 +24,7 @@ test "a narrow outline moves out and a wide one stays" {
     let thin = plot_boxed(20.0, 1.5)
     let all = plot_rays([thin.clone()])
     let moved = plot_room(thin, all, all)
-    assert moved[0] == moved[moved.len() - 1]
+    assert moved[0] == moved[moved.len() - 1] && is_near(moved[..1], [0.0, -0.4])
     let box = box_of(moved)
     assert (box.min_y + 0.4).abs() < 1e-9 && (box.max_y - 1.9).abs() < 1e-9
     // With the far side cut away, as at a coast, the near one has all 1.5, which is enough.
@@ -37,6 +37,37 @@ test "a narrow outline moves out and a wide one stays" {
     // A wide one stays, and its corners do not count as narrow.
     let wide = plot_boxed(20.0, 10.0)
     assert plot_room(wide, plot_rays([wide.clone()]), plot_rays([wide.clone()])) == wide
+}
+
+test "a line that moves out does not turn back in a notch" {
+    // East, up a step of 0.3 and on east, with a wall to the south all the way.
+    let line = plot([0.0, 0.0, 10.0, 0.0, 10.0, 0.3, 20.0, 0.3])
+    let rays = plot_rays([plot([20.0, -0.5, 0.0, -0.5])])
+    let out = plot_room(line, rays, rays)
+    // 13 pieces lead to the step. Its lower corner moves past (9.6, 0.3), where the arc of the upper one would begin, so
+    // that is left out: 18 degrees on the arc comes next.
+    let (c, (s, t)) = (0.4 * 0.5f64.sqrt(), sin_cos(18.0 * DEGREE))
+    assert is_near(out[12..15], [9.0 + 3.0 / 13.0, 0.4, 10.0 - c, c, 10.0 - 0.4 * t, 0.3 + 0.4 * s])
+    assert is_near(out[out.len() - 1..], [20.0, 0.7])
+    // Round a ring it is the same wherever the ring begins, be it in the notch.
+    let (whole, notched) = (plot([0.0, 0.0, 10.0, 0.0, 10.0, 0.3, 20.0, 0.3, 20.0, -0.5, 0.0, -0.5, 0.0, 0.0]), plot([
+        10.0, 0.3, 20.0, 0.3, 20.0, -0.5, 0.0, -0.5, 0.0, 0.0, 10.0, 0.0, 10.0, 0.3
+    ]))
+    let ring = plot_rays([whole.clone()])
+    let (one, two) = (plot_room(whole, ring, ring), plot_room(notched, ring, ring))
+    assert one.len() == two.len()
+    for p in one { assert two.view_of().any { q => metres(p, q) < 1e-9 } }
+}
+
+test "a line moves only where most of it is narrow" {
+    // A wall faces it from 15 to 25, and a stray post at 32.
+    let rays = plot_rays([plot([25.0, -0.5, 15.0, -0.5]), plot([32.6, -0.5, 32.0, -0.5])])
+    let out = plot_room(plot([0.0, 0.0, 22.0, 0.0, 40.0, 0.0]), rays, rays)
+    assert out.len() == 52
+    for p in out {
+        if p.x < 14.0 || p.x > 26.0 { assert p.y == 0.0 }
+        if p.x > 16.0 && p.x < 24.0 { assert p.y == 0.4 }
+    }
 }
 
 test "a line that lies askew moves out as a straight one does" {
@@ -110,6 +141,11 @@ test "a bent symbol turns the corner with its line" {
     assert slant.len() == 2 && is_near(slant[0], [18.0, 0.0, 20.0, -2.0]) && is_near(slant[1], [20.0, -2.0, 18.0, 0.0])
     let across = plot_bent_part("M 0 0 L 4 2", [0.0, 0.0, 19.0, 0.0, 30.0, 0.0], 100.0, 18.0, 0.0)?
     assert across.len() == 1 && is_near(across[0], [18.0, 0.0, 19.0, -0.5, 22.0, -2.0])
+    let back = plot_bent_part("M 4 2 L 0 0", [0.0, 0.0, 19.0, 0.0, 20.0, 0.0, 30.0, 0.0], 100.0, 18.0, 0.0)?
+    assert back.len() == 1 && is_near(back[0], [22.0, -2.0, 20.0, -1.0, 19.0, -0.5, 18.0, 0.0])
+    // A part that is closed ends where it began.
+    let closed = plot_bent_part("M 0 0 L 1 0 L 1 1 Z", [0.0, 0.0, 30.0, 0.0], 100.0, 18.0, 0.0)?
+    assert closed.len() == 1 && is_near(closed[0], [18.0, 0.0, 19.0, 0.0, 19.0, -1.0, 18.0, 0.0])
     // Round a ring the repeats stretch to fit: 3 of 12 round a square of 10, not 4 of 9.
     let ring = plot_bent([0.0, 0.0, 0.0, 10.0, 10.0, 10.0, 10.0, 0.0, 0.0, 0.0], 12.0, 5.0, 0.0)?
     assert ring.len() == 6 && is_near(ring[2], [40.0 / 3.0 - 10.0, 10.0, 40.0 / 3.0 - 10.0, 9.0])
@@ -160,31 +196,53 @@ test "a marker at the seam of a ring is smoothed across it" {
     // It comes from (4, 0) and goes to (0, 4).
     let scene = plot_with(Kit.of(sheet, [], [])?, [areas], [])?
     assert scene.stamps.len() == 1 && scene.stamps[0].angle == (-0.75 * std.f64.PI).to_f32()
+    // A line that ends where it began has no seam: at its start it goes north.
+    let lines = plot_table("db.areas", [])
+    add_line_row(mut lines, [0.0, 0.0, 0.0, 10.0, 10.0, 10.0, 10.0, 0.0, 0.0, 0.0], [])
+    assert plot_with(Kit.of(sheet, [], [])?, [lines], [])?.stamps[0].angle == (-0.5 * std.f64.PI).to_f32()
 }
 
 test "a marker inside a narrow polygon shrinks to its room" {
     let areas = plot_table("db.areas", [])
-    for high in [3.0f64, 4.02, 9.0] { add_area_row(mut areas, [0.0, 0.0, 40.0, 0.0, 40.0, high, 0.0, high, 0.0, 0.0], []) }
-    let teeth = MarkersDef { symbol: "dot", placement: .Center, inward: .Some(4.0) }
-    let sheet = plot_sheet([plot_layer("teeth", "db.areas", [plot_markers(1, teeth)])])
+    for high in [3.0f64, 4.02, 9.0] { add_area_row(mut areas, [0.0, high, 40.0, high, 40.0, 0.0, 0.0, 0.0, 0.0, high], []) }
+    let teeth = MarkersDef { symbol: "dot", interval: 1000.0, start: .Some(20.0), inward: .Some(4.0) }
+    let sheet = plot_sheet([plot_layer("teeth", "db.areas", [plot_markers(1, teeth.clone()), plot_markers(2, MarkersDef { offset: 0.5, ..teeth })])])
     sheet.symbols = [Named { name: "dot", value: SymbolDef { parts: [PartDef { shape: .Rect { x: -1.0, y: 0.0, w: 2.0, h: 4.0 }, fill: .Some("red") }] } }]
     let scene = plot_with(Kit.of(sheet, [], [])?, [areas], [])?
     // Of the 4 it is deep there are 3 behind it, less what is kept free.
-    assert scene.stamps.len() == 3 && scene.stamps[0].scale == ((3.0 - MARKER_GAP) / 4.0).to_f32()
-    assert (scene.stamps[1].scale.to_f64() - 3.97 / 4.0).abs() < 1e-6 && scene.stamps[2].scale == 1.0
+    // One that stands 0.5 outside has that much more.
+    assert scene.stamps.len() == 6 && scene.stamps[0].scale == ((3.0 - MARKER_GAP) / 4.0).to_f32()
+    assert (scene.stamps[1].scale.to_f64() - 3.45 / 4.0).abs() < 1e-6
+    assert (scene.stamps[2].scale.to_f64() - 3.97 / 4.0).abs() < 1e-6 && scene.stamps[4].scale == 1.0
 }
 
 test "a name runs along its river from left to right" {
     let (rivers, names) = (plot_table("db.rivers", ["kind"]), plot_table("db.names", ["len"]))
     add_line_row(mut rivers, [100.0, 1.0, 0.0, 1.0], [.Text("drain")])
+    add_line_row(mut rivers, [100.0, 7.5, 0.0, 7.5], [.Text("river")])
     add_line_row(mut rivers, [100.0, 0.0, 0.0, 0.0], [.Text("river")])
     add_point_row(mut names, 50.0, 3.0, [.Num(20.0)])
     add_point_row(mut names, 50.0, 90.0, [.Num(20.0)])
     add_point_row(mut names, 30.0, -5.0, [.Num(10.0)])
+    add_point_row(mut names, 70.0, 0.0, [.Null])
     let layer = plot_layer("names", "db.names", [plot_stroke(1)])
     layer.snap = .Some(SnapDef { source: "db.rivers", filter: .Some("kind = 'river'"), radius: 5.0, length: "len" })
-    // The point that is far from any river stays a point, which has no line to draw. One just within the radius does not.
+    // The point that is far from any river stays a point, which has no line to draw, and so does one of no length. One just
+    // within the radius does not.
     let scene = plot_scene([layer], [rivers, names])?
     assert scene.marks.len() == 2
     assert stroke_lines(scene, 0) == [plot([40.0, 0.0, 60.0, 0.0])] && stroke_lines(scene, 1) == [plot([25.0, 0.0, 35.0, 0.0])]
+}
+
+test "markers move where half the room behind them is less than they are deep, and the gap" {
+    // Both sides of an area move out by 0.4: 2 m across is too narrow for 1 and the gap, 2.2 is not.
+    let areas = plot_table("db.areas", [])
+    for across in [2.0f64, 2.2] { add_area_row(mut areas, [0.0, 0.0, 40.0, 0.0, 40.0, across, 0.0, across, 0.0, 0.0], []) }
+    let teeth = MarkersDef { symbol: "dot", interval: 40.0, start: .Some(20.0), inward: .Some(1.0), narrow: .Some(0.4) }
+    let sheet = plot_sheet([plot_layer("teeth", "db.areas", [plot_markers(1, teeth)])])
+    sheet.symbols = [plot_dot_symbol()]
+    let scene = plot_with(Kit.of(sheet, [], [])?, [areas], [])?
+    let (low, high) = (0u64, 0u64)
+    for s in scene.stamps { if (s.at.y + 0.4).abs() < 1e-9 || (s.at.y - 2.4).abs() < 1e-9 { low += 1 } else if s.at.y == 0.0 || s.at.y == 2.2 { high += 1 } }
+    assert low > 0 && high > 0 && low + high == scene.stamps.len()
 }
