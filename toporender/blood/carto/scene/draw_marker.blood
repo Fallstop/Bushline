@@ -5,10 +5,12 @@ priv const MARKER_GAP: f64 = 0.05
 
 /// Stamp the row's points, or the middles of its lines or polygons. The offset is in mm and turns with the symbol.
 priv fn stamp_row(d: Drawing, points: [topo.Ground], turn: f64, scale: f64, offset: Spot, mut out: Vec<Stamp>) {
-    let (s, c) = sin_cos(turn)
     let mpm = d.kit.metres_per_mm
-    // Paper's y runs down and the ground's north.
-    let (east, south) = ((c * offset.x + -s * offset.y + 0.0) * mpm, (s * offset.x + c * offset.y + 0.0) * mpm)
+    let (east, south) = if offset.x == 0.0 && offset.y == 0.0 { (0.0f64, 0.0f64) } else {
+        let (s, c) = sin_cos(turn)
+        // Paper's y runs down and the ground's north.
+        ((c * offset.x - s * offset.y) * mpm, (s * offset.x + c * offset.y) * mpm)
+    }
     let shapes: view Shapes = row_shapes(d)
     let stamp = Stamp { at: topo.Ground { x: 0.0, y: 0.0 }, angle: turn.to_f32(), scale: scale.to_f32() }
     match d.row.kind {
