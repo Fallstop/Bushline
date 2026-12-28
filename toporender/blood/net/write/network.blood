@@ -36,6 +36,8 @@ pub fn Network.add(mut n: Network, a: u32, b: u32, attr: net.Attr, mid: [net.Pla
 pub enum WriteError {
     /// Junctions of a tile must lie in it, in Z-order.
     BadJunctions(net.TileKey)
+    /// More junctions than `net.MAX_JUNCTIONS`.
+    TooManyJunctions(net.TileKey)
     /// Edges of a tile must be sorted by their near junction.
     BadEdges(net.TileKey)
     /// The header does not fit the 32 bits its length has.

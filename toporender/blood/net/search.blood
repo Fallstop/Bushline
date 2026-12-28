@@ -169,9 +169,11 @@ priv fn search_walk(mut s: Search, g: Graph) -> Option<u32> {
         heap_pop(mut s.open)
         // A dearer way to a junction reached by a better one since.
         if s.seen[(s.rooms[id.tile.to_u64()].from + id.node).to_u64()].g != top.g { continue }
+        let tile = g.tile(id.tile)
+        // Only a damaged tile names a junction that its neighbour does not have. No way leads there.
+        if id.node.to_u64() >= tile.nodes.len() { continue }
         s.settled += 1
         if s.ends_bits & node_bit(id) != 0 { search_finish(mut s, g, top) }
-        let tile = g.tile(id.tile)
         for arc in tile.arcs_at(id.node) {
             let e = tile.edges[(arc >> 1).to_u64()]
             let rate = s.rates[rate_index(tile.attrs[e.attr.to_u64()])]

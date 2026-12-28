@@ -3,6 +3,10 @@ namespace net
 /// Largest tile accepted once decompressed.
 pub const MAX_BLOCK: u64 = 64 << 20
 
+/// Junctions a tile may have, many times what the densest has. A search keeps room for a tile's junctions by their
+/// numbers, so a damaged one must not be a great one.
+pub const MAX_JUNCTIONS: u32 = 1 << 20
+
 /// Set on `Edge.b` when the far end is a junction of another tile; the rest indexes `Tile.foreign`.
 pub const FOREIGN: u32 = 1 << 31
 
@@ -107,6 +111,7 @@ priv fn tile_foreign(mut w: Wire, header: Header, key: TileKey, corner: Place) -
         let far = TileKey { x: wire_step(mut w, key.x)?, y: wire_step(mut w, key.y)? }
         let .Some(tile) = header.tile_at(far) else { fail .Dangling }
         let node = wire_u32(mut w)?
+        if node >= MAX_JUNCTIONS { fail .OutOfRange }
         foreign.push(Foreign { id: NodeId { tile, node }, at: Place { x: wire_step(mut w, corner.x)?, y: wire_step(mut w, corner.y)? } })
     }
     move foreign

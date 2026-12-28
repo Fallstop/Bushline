@@ -50,6 +50,111 @@ test "a session speaks degrees and bytes" {
     assert said.view_of()[..2].eq([2, 0])
 }
 
+/// Goes on with a session's search to its end, whose answer is left in `said`. Returns the tiles that took, in the order
+/// they were asked for.
+priv fn finish(mut s: net.Session, file: [u8], mut said: std.bytes.Bytes) -> Vec<u32> fails { net.NetError } {
+    let asked: Vec<u32> = []
+    loop {
+        said.clear()
+        assert s.step(mut said)
+        if said.view_of()[0] != 0 { return move asked }
+        let at: u64 = 5
+        while at < said.len() {
+            let tile = std.bytes.load_u32_le(said, at)
+            let from = std.bytes.load_u64_le(said, at + 4)
+            // More than one are asked for in the order of the file.
+            assert at == 5 || tile > asked[asked.len() - 1]
+            asked.push(tile)
+            // A tile may come twice.
+            for _ in 0..2 { s.insert(tile, file[from..from + std.bytes.load_u32_le(said, at + 12).to_u64()])? }
+            at += 16
+        }
+    }
+}
+
+test "the tiles that both ends need are asked for once" {
+    let y: f64 = 5_157_300.0
+    let file = test_file([at(1_300_100.0, y), at(1_303_900.0, y)], [way(0, 1, .FootTrack, [])])?
+    let s = net.Session.open(file)?
+    // Each end is a hundred metres from a side of the second tile, and the way goes back through the file.
+    s.begin(at(1_302_100.0, y).to_degrees(), at(1_300_900.0, y).to_degrees())
+    assert finish(mut s, file, mut std.bytes.Bytes.new())? == [0u32, 1, 2]
+}
+
+test "a session answers one search after another, and lets go of tiles between them" {
+    // A track through a hundred tiles.
+    let y: f64 = 5_157_300.0
+    let file = test_file([at(1_300_100.0, y), at(1_399_900.0, y)], [way(0, 1, .FootTrack, [])])?
+    let west = at(1_300_100.0, y).to_degrees()
+    let middle = at(1_302_500.0, y).to_degrees()
+    let east = at(1_399_900.0, y).to_degrees()
+    let s = net.Session.open(file)?
+    let said = std.bytes.Bytes.new()
+    s.begin(west, middle)
+    let first = finish(mut s, file, mut said)?
+    let short = said.view_of().to_vec()
+    // What is held is not asked for again.
+    s.begin(west, middle)
+    assert finish(mut s, file, mut said)?.is_empty()
+    assert said.view_of().eq(short)
+    // Another search in place of one that has only begun.
+    s.begin(east, middle)
+    said.clear()
+    assert s.step(mut said) && said.view_of()[0] == 0
+    s.begin(west, east)
+    assert first.len() + finish(mut s, file, mut said)?.len() == 100
+    assert (said_f64(said, 2) - 99_800.0).abs() < 0.01
+    // That is more than is held for the next one.
+    s.begin(west, middle)
+    assert finish(mut s, file, mut said)? == first
+    assert said.view_of().eq(short)
+}
+
+priv fn edge(a: u32, b: Far) -> EdgeData { EdgeData { a, b, attr: 0, from: 0, to: 0 } }
+
+/// A straight track through four junctions, two in each of two tiles. The first tile says the one it leads to in the
+/// second is number `node`, which is right for 0.
+priv fn misled(node: u32) -> Vec<u8> fails { WriteError } {
+    let west = TileData.new(net.TileKey { x: 0, y: 0 })
+    let east = TileData.new(net.TileKey { x: 1, y: 0 })
+    west.nodes = [TEST_GRID.place(at(100.0, 100.0)), TEST_GRID.place(at(900.0, 100.0))]
+    east.nodes = [TEST_GRID.place(at(1100.0, 100.0)), TEST_GRID.place(at(1600.0, 100.0))]
+    west.foreign.push(ForeignData { key: east.key, node, at: east.nodes[0] })
+    east.foreign.push(ForeignData { key: west.key, node: 1, at: west.nodes[1] })
+    west.edges = [edge(0, .Local(1)), edge(1, .Foreign(0))]
+    east.edges = [edge(0, .Foreign(0)), edge(0, .Local(1))]
+    let track = net.Attr { class: .FootTrack, flags: 0, name: net.NO_NAME }
+    west.attrs.push(track)
+    east.attrs.push(track)
+    write_file(TEST_GRID, "", [], [
+        Block { key: west.key, bytes: std.compress.zstd.compress(west.bytes(TEST_GRID)?) }
+        Block { key: east.key, bytes: std.compress.zstd.compress(east.bytes(TEST_GRID)?) }
+    ])?
+}
+
+test "a junction that a neighbour does not have leads nowhere" {
+    let from = at(100.0, 100.0)
+    let to = at(1600.0, 100.0)
+    assert runs(route(misled(0)?, from, to)?.route) == "foot track 1500"
+    // The way ends where the first tile's knowledge does.
+    for node in [2u32, net.MAX_JUNCTIONS - 1] { assert runs(route(misled(node)?, from, to)?.route) == "foot track 1000, off the network 500" }
+    let far = misled(net.MAX_JUNCTIONS)?
+    assert (try route(far, from, to)) is .Err(.OutOfRange)
+}
+
+test "a tile that could not be read is not written" {
+    let t = TileData.new(net.TileKey { x: 0, y: 0 })
+    t.nodes = [net.Place { x: 5, y: 5 }, net.Place { x: 1, y: 1 }]
+    assert (try t.bytes(TEST_GRID)) is .Err(.BadJunctions(_))
+    t.nodes = [net.Place { x: 1, y: -1 }]
+    assert (try t.bytes(TEST_GRID)) is .Err(.BadJunctions(_))
+    t.nodes = Vec.filled<net.Place>(net.MAX_JUNCTIONS.to_u64() + 1, net.Place { x: 1, y: 1 })
+    assert (try t.bytes(TEST_GRID)) is .Err(.TooManyJunctions(_))
+    t.nodes.truncate(2)
+    t.edges = [edge(1, .Local(0)), edge(0, .Local(1))]
+    assert (try t.bytes(TEST_GRID)) is .Err(.BadEdges(_))
+}
+
 test "a session refuses what is no network" {
     assert (try { net.Session.open(b"TOPOPACK\x00\x00\x00\x00")? }) is .Err(.NotANetwork)
     assert (try { net.Session.open(b"TOPONETW\x20\x00\x00\x00\x01")? }) is .Err(.Truncated)
@@ -62,15 +167,19 @@ test "a session refuses what is no network" {
 test "a tile is written as it was read" {
     let file = test_file(
         [at(100.0, 100.0), at(2900.0, 100.0), at(400.0, 900.0)],
-        [way(0, 1, .FootTrack, [at(900.0, 1900.0), at(1100.0, 1950.0)]), way(2, 0, .Highway, [at(-20.0, 500.0)]), way(2, 2, .Route, [at(410.0, 910.0), at(400.0, 920.0)])],
+        [
+            way(0, 1, .FootTrack, [at(150.0, 500.0), at(120.0, 700.0), at(900.0, 1900.0), at(1100.0, 1950.0)])
+            way(2, 0, .Highway, [at(-20.0, 500.0)])
+            way(2, 2, .Route, [at(410.0, 910.0), at(400.0, 920.0)])
+        ],
     )?
     let g = net.Graph.new(net.Header.read(file)?)
     assert g.header.built == "2026-11-24T00:00:00Z"
     assert g.header.sources == ["test"]
+    let line: Vec<net.Place> = []
     for i in 0..g.header.tiles.len().to_u32() {
         g.insert(i, block(file, g.header, i))?
         let tile = g.tile(i)
-        let line: Vec<net.Place> = []
         for e in 0..tile.edges.len() {
             tile.line(e.to_u32(), mut line)
             let edge = tile.edges[e]
@@ -97,6 +206,23 @@ test "a tile is written as it was read" {
         let wanted: u64 = 0
         for e in tile.edges { wanted += if e.b & net.FOREIGN != 0 || e.a == e.b { 1 } else { 2 } }
         assert ends == wanted
+    }
+    // An edge between two tiles is in both, in each from its own end.
+    let there: Vec<net.Place> = []
+    for i in 0..g.header.tiles.len().to_u32() {
+        let tile = g.tile(i)
+        for e in 0..tile.edges.len() {
+            let far = tile.far(i, tile.edges[e])
+            if far.tile == i { continue }
+            tile.line(e.to_u32(), mut line)
+            line.reverse()
+            let same: u64 = 0
+            for arc in g.tile(far.tile).arcs_at(far.node) {
+                g.tile(far.tile).line(arc >> 1, mut there)
+                if there == line { same += 1 }
+            }
+            assert same == 1
+        }
     }
 }
 

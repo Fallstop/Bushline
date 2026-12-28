@@ -16,16 +16,13 @@ pub fn Graph.new(move header: Header) -> Graph {
     Graph { header: move header, unpacker: Unpacker.new(), held: [], places: move places }
 }
 
-/// Decodes a tile's block, the bytes its entry in the header names, and keeps it.
+/// Decodes a tile's block, the bytes its entry in the header names, and keeps it. One that is held stays as it is,
+/// as a search may have walked over it.
 pub fn Graph.insert(mut g: Graph, index: u32, block: [u8]) fails { NetError } {
     let tile = Tile.decode(g.header, index, block, mut g.unpacker)?
-    let place = g.places[index.to_u64()]
-    if place == NOT_HELD {
-        g.places[index.to_u64()] = g.held.len().to_u32()
-        g.held.push(move tile)
-    } else {
-        g.held[place.to_u64()] = move tile
-    }
+    if g.has(index) { return }
+    g.places[index.to_u64()] = g.held.len().to_u32()
+    g.held.push(move tile)
 }
 
 pub fn Graph.has(g: Graph, index: u32) -> bool { index.to_u64() < g.places.len() && g.places[index.to_u64()] != NOT_HELD }

@@ -95,7 +95,8 @@ whatever is near a point is in the tiles around that point. An edge ending in
 a neighbouring tile is in both, with the far junction's tile, index and
 position, so a search can weigh a neighbouring tile before loading it and
 never needs a tile it does not walk through. Lengths are not stored; they are
-measured from the shape when a tile is decoded.
+measured from the shape when a tile is decoded. A tile may have a million
+junctions (`MAX_JUNCTIONS`); the densest has 7,720.
 
 The build is repeatable. Nothing in the file comes from the clock or from
 file times: the header carries the DOC snapshot's date, so the same data gives

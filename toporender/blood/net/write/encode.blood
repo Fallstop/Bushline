@@ -24,6 +24,7 @@ priv fn put_text(mut out: std.bytes.Bytes, s: str) {
 pub fn TileData.bytes(t: TileData, grid: net.Grid) -> std.bytes.Bytes fails { WriteError } {
     let out = std.bytes.Bytes.new()
     let corner = grid.corner(t.key)
+    if t.nodes.len() > net.MAX_JUNCTIONS.to_u64() { fail .TooManyJunctions(t.key) }
     put_uint(mut out, t.nodes.len())
     let last: u64 = 0
     for p in t.nodes {
