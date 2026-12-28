@@ -10,6 +10,8 @@ priv fn kit_crew(l: Layer, state: Shared<Mutex<ShamState>>) -> (Crew, Hand) need
     (move crew, std.hot.box_into_inner<Hand>(handle))
 }
 
+priv fn kit_bench(h: Hand) -> Bench needs { Renderer } { std.hot.box_into_inner<Bench>(bench_open(h)) }
+
 test "jobs come in order, and a worker that has waited long enough hears of it" {
     let jobs: std.sync.Channel<Job> = std.sync.Channel.unbounded()
     assert jobs.send(.Free(1)).is_ok() && jobs.send(.Free(2)).is_ok()
@@ -73,6 +75,75 @@ test "a worker prepares its tiles and gives back what the renderer is done with"
     Shared.release_mutex(move state)
 }
 
+priv linear struct Working { hand: Hand, state: Shared<Mutex<ShamState>> }
+
+priv fn working_run(move w: Working) {
+    let Working { hand, state } = move w
+    provide { Sham(state) } {
+        worker_run(hand, 1_000_000)
+        hand_release(move hand)
+    }
+    Shared.release_mutex(move state)
+}
+
+/// What the worker has done once it has done `count` things, or after five seconds.
+priv fn working_told(state: Shared<Mutex<ShamState>>, count: u64) -> str needs { std.sys.Clock } {
+    for _ in 0..5000 {
+        if state.with_mutex({ mut s => s.told.len() >= count }) { break }
+        std.sys.Clock.sleep(std.time.millis(1))
+    }
+    sham_told(state)
+}
+
+test "a worker without a tile gives back what it works in, and takes it again for the next" {
+    let state = sham_new()
+    provide { std.sys.Clock.Live, std.sys.Threads.Live, Pthread, Sham(state) } {
+        let l = kit_layer(kit_settings())
+        let (crew, hand) = kit_crew(l, state)
+        let thread = std.sys.Thread.spawn(Working { hand: move hand, state: state.share() }, { move w => working_run(move w) })
+        for offset in [40u64, 41] {
+            assert crew_order(crew, kit_order(offset))
+            assert working_told(state, 4) == "shop_open\nprepare 5: 6 of $offset\nrepaint\nshop_close 5"
+        }
+        crew_close(move crew)
+        match move thread {
+            .Ok(worker) => std.sys.Thread.join(move worker)
+            .Err(refused) => working_run(move refused.arg)
+        }
+        layer_release(move l)
+    }
+    Shared.release_mutex(move state)
+}
+
+test "a trap over a tile costs its worker the bench and nothing more" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let l = kit_layer(kit_settings())
+        let (crew, hand) = kit_crew(l, state)
+        let bench = bench_open(hand)
+        assert worker_make(hand, mut bench, kit_order(40)) == 1040
+        let old = bench
+        state.with_mutex { mut s => s.refused = .Some(("tile", 0, "trap: a bug")) }
+        assert worker_make(hand, mut bench, kit_order(41)) == 0 && bench == 0
+        bench_close(old)
+        let _ = sham_told(state)
+
+        // The order is answered all the same, and the next one too.
+        assert crew_order(crew, kit_order(41)) && crew_order(crew, kit_order(42))
+        crew.main.close()
+        worker_run(hand)
+        hand_release(move hand)
+        let trapped = "Error: no tile 2/3/-4 of pack 1: trap: a bug\nrepaint"
+        assert sham_told(state) == "$trapped\n$trapped"
+        assert crew.made.try_recv() is .Ok(m) && m.order.offset == 41 && m.sheet == 0
+        assert crew.made.try_recv() is .Ok(m) && m.order.offset == 42 && m.sheet == 0
+        crew_close(move crew)
+        layer_release(move l)
+        assert sham_told(state) == "release 9"
+    }
+    Shared.release_mutex(move state)
+}
+
 test "a worker whose crew is gone frees what it made and goes" {
     let state = sham_new()
     provide { std.sys.Clock.Test, Pthread, Sham(state) } {
@@ -98,15 +169,16 @@ test "a tile without its block is no sheet, and the log says why" {
     provide { std.sys.Clock.Test, Pthread, Sham(state) } {
         let l = kit_layer(kit_settings())
         let (crew, hand) = kit_crew(l, state)
-        let bench = Bench { shop: 0, block: [] }
+        let bench = kit_bench(hand)
         for (answer, why) in [(MISSING, "it is not available"), (BAD_CALL, "it has the wrong length"), (0, "the app failed to read it")] {
             state.with_mutex { mut s => s.blocks.insert(40, answer) }
-            assert worker_make(hand, KIT_APP, mut bench, kit_order(40)) == 0
+            assert bench_make(mut bench, kit_order(40)) == 0
             assert sham_told(state) == "Warn: no tile 2/3/-4 of pack 1: $why"
         }
         // It may be there the next time.
         state.with_mutex { mut s => s.blocks.clear() }
-        assert worker_make(hand, KIT_APP, mut bench, kit_order(40)) == 1040
+        assert bench_make(mut bench, kit_order(40)) == 1040
+        bench_release(move bench)
         hand_release(move hand)
         crew_close(move crew)
         layer_release(move l)
@@ -119,23 +191,24 @@ test "a block that does not decode goes back, and one that traps is given up unl
     provide { std.sys.Clock.Test, Pthread, Sham(state) } {
         let l = kit_layer(kit_settings())
         let (crew, hand) = kit_crew(l, state)
-        let bench = Bench { shop: 0, block: [] }
+        let bench = kit_bench(hand)
         state.with_mutex { mut s => s.refused = .Some(("prepare", BAD_BLOCK, "")) }
-        assert worker_make(hand, KIT_APP, mut bench, kit_order(40)) == 0
+        assert bench_make(mut bench, kit_order(40)) == 0
         assert bench.shop == 5
         let bad = "Warn: tile 2/3/-4 of pack 1 was not prepared: its block does not decode"
         assert sham_told(state) == "shop_open\nprepare 5: 6 of 40\n$bad\nreject tile 2/3/-4 of pack 1: 6 of 40"
 
         // The shop went with the trap, and another finds the block sound.
         state.with_mutex { mut s => s.refused = .Some(("prepare", 0, "trap: a bug")) }
-        assert worker_make(hand, KIT_APP, mut bench, kit_order(41)) == 0
+        assert bench_make(mut bench, kit_order(41)) == 0
         let trapped = "Warn: tile 2/3/-4 of pack 1 was not prepared: trap: a bug"
         assert sham_told(state) == "prepare 5: 6 of 41\n$trapped\nshop_open\ncheck 5"
         // Nobody of the crew tries it again.
         state.with_mutex { mut s => s.refused = .None }
-        assert worker_make(hand, KIT_APP, mut bench, kit_order(41)) == 0
+        assert bench_make(mut bench, kit_order(41)) == 0
         assert sham_told(state) == ""
-        assert worker_make(hand, KIT_APP, mut bench, kit_order(40)) == 1040
+        assert bench_make(mut bench, kit_order(40)) == 1040
+        bench_release(move bench)
         hand_release(move hand)
         crew_close(move crew)
         layer_release(move l)
@@ -149,10 +222,13 @@ test "a block is to blame if reading it alone fails" {
         let l = kit_layer(kit_settings())
         let (crew, hand) = kit_crew(l, state)
         for (status, trap, blamed, shop) in [(BAD_BLOCK, "", true, 5u64), (0, "trap: a bug", true, 0), (0, "", false, 0)] {
-            let bench = Bench { shop: 4, block: [1] }
+            let bench = kit_bench(hand)
+            bench.shop = 4
+            bench.block = [1]
             state.with_mutex { mut s => s.refused = .Some(("check", status, trap.clone())) }
-            assert bench_blames(hand, mut bench, Refused { status: 0, trap: "trap: a bug" }) == blamed
+            assert bench_blames(mut bench, Refused { status: 0, trap: "trap: a bug" }) == blamed
             assert bench.shop == shop
+            bench_release(move bench)
         }
         hand_release(move hand)
         crew_close(move crew)

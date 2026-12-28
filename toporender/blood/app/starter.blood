@@ -9,18 +9,26 @@ pub service Starter {
     fn worker(hand: u64) fails { std.os.Errno }
     /// A writer of compiled pipelines, on a `Writing`.
     fn writer(writing: u64) fails { std.os.Errno }
+    /// The ordered tile's sheet, or 0, by a worker at its bench. If that traps the bench is gone.
+    fn tile(bench: u64, order: WireOrder) -> u64 fails { Refused }
 }
 
 priv shareable extern service ThreadCalls {
     @c_symbol("topo_worker") fn worker() -> std.ffi.CFn<u64>
     @c_symbol("topo_writer") fn writer() -> std.ffi.CFn<u64>
-    fn run_worker(hand: u64) = "topo_worker_run"
-    fn run_writer(writing: u64) = "topo_writer_run"
+    fn run_worker(hand: u64) -> i32 = "topo_worker_run"
+    fn run_writer(writing: u64) -> i32 = "topo_writer_run"
+    fn make(bench: u64, order: WireOrder, mut sheet: u64) -> i32 = "topo_worker_make"
 }
 
-pub layer Starter.System: Starter needs { Pthread, ThreadCalls } {
+pub layer Starter.System: Starter needs { Pthread, ThreadCalls, LastTrap } {
     fn worker(hand: u64) fails { std.os.Errno } { thread_start(ThreadCalls.worker().raw(), hand)? }
     fn writer(writing: u64) fails { std.os.Errno } { thread_start(ThreadCalls.writer().raw(), writing)? }
+    fn tile(bench: u64, order: WireOrder) -> u64 fails { Refused } {
+        let sheet: u64 = 0
+        settle(ThreadCalls.make(bench, order, mut sheet))?
+        sheet
+    }
 }
 
 /// What `Around` is outside of tests. It wants `std.Unsafe` around it.
@@ -37,34 +45,51 @@ pub fn topo_worker(hand: u64) -> u64 {
         let .Some((core, name)) = move known else { return 0 }
         thread_rename(name)
         thread_lower()
-        ThreadCalls.run_worker(hand)
+        thread_told("a tile worker", ThreadCalls.run_worker(hand))
         AppCalls.leave(core.with { c => c.app })
         core_release(move core)
     } }
     0
 }
 
+/// See what came of a thread's work: 0 for a trap.
+priv fn thread_told(who: str, answer: i32) needs { LastTrap, Log } {
+    if (try settle(answer)) is .Err(why) { Log.write(.Error, "$who stopped: ${why.text()}") }
+}
+
 @export("topo_worker_run")
-pub fn topo_worker_run(hand: u64) {
-    let .Some(h) = std.hot.try_box_into_inner<Hand>(hand) else { return }
+pub fn topo_worker_run(hand: u64) -> i32 {
+    let .Some(h) = std.hot.try_box_into_inner<Hand>(hand) else { return 0 }
     provide { std.Unsafe } { provide { AroundHere } {
         worker_run(h)
         hand_release(move h)
     } }
+    DONE
+}
+
+/// What a worker does for one tile.
+@export("topo_worker_make")
+pub fn topo_worker_make(bench: u64, order: WireOrder, mut sheet: u64) -> i32 {
+    let .Some(taken) = std.hot.try_box_take<Bench>(bench) else { return 0 }
+    let b = move taken
+    provide { std.Unsafe } { provide { AroundHere } { sheet = bench_make(mut b, order) } }
+    std.hot.box_put(bench, move b)
+    DONE
 }
 
 /// A writer of compiled pipelines, from its start to its end.
 @c_fn("topo_writer")
 pub fn topo_writer(writing: u64) -> u64 {
-    provide { Pthread, ThreadCalls } {
+    provide { std.Unsafe } { provide { AroundHere } {
         thread_rename("topo-pipelines")
-        ThreadCalls.run_writer(writing)
-    }
+        thread_told("the writer of pipelines", ThreadCalls.run_writer(writing))
+    } }
     0
 }
 
 @export("topo_writer_run")
-pub fn topo_writer_run(writing: u64) {
-    let .Some(w) = std.hot.try_box_into_inner<Writing>(writing) else { return }
+pub fn topo_writer_run(writing: u64) -> i32 {
+    let .Some(w) = std.hot.try_box_into_inner<Writing>(writing) else { return 0 }
     provide { std.Unsafe } { provide { AroundHere } { writing_run(move w) } }
+    DONE
 }

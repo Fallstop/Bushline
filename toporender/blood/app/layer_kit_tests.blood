@@ -109,6 +109,13 @@ priv layer Sham(state: view Shared<Mutex<ShamState>>): Renderer, AppCalls, Log, 
 
     fn worker(hand: u64) fails { std.os.Errno } { sham_start(state, "worker", hand)? }
     fn writer(writing: u64) fails { std.os.Errno } { sham_start(state, "writer", writing)? }
+    fn tile(bench: u64, order: WireOrder) -> u64 fails { Refused } {
+        if state.with_mutex({ mut s => s.refused.clone() }) is .Some((name, status, trap)) && name == "tile" { fail Refused { status, trap } }
+        let b = std.hot.box_take<Bench>(bench)
+        let sheet = provide { Sham(state) } { bench_make(mut b, order) }
+        std.hot.box_put(bench, move b)
+        sheet
+    }
 }
 
 /// The error is that of a system without room for another thread.

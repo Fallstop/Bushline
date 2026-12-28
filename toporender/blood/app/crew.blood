@@ -124,58 +124,93 @@ priv fn jobs_next(jobs: std.sync.Receiver<Job>, patience: Option<u64>) -> Next {
     }
 }
 
-/// One worker's tools: a shop of the renderer's, made when first needed and again after a trap, and room for a block.
-priv struct Bench { shop: u64, block: Vec<u8> }
+/// What a worker makes tiles with. It lies in a box, and a trap over a tile costs the box and what is in it, not the worker.
+priv linear struct Bench {
+    app: App
+    source: i32
+    pack: Shared<topo.Pack>
+    given_up: Shared<Mutex<Vec<u64>>>
+    /// The renderer's, made when first needed and again after a trap of its own.
+    shop: u64
+    /// Room for a block.
+    block: Vec<u8>
+}
 
-/// The work of one worker, until its queue closes.
-priv fn worker_run(h: Hand) needs { Renderer, AppCalls, Log } {
+/// The handle of a bench.
+priv fn bench_open(h: Hand) -> u64 needs { Renderer } {
+    let new = Bench { app: h.core.with { c => c.app }, source: h.source, pack: h.pack.share(), given_up: h.given_up.share(), shop: 0, block: [] }
+    box_shared(move new) { move b => bench_release(move b) }
+}
+
+priv fn bench_close(bench: u64) needs { Renderer } { if std.hot.try_box_into_inner<Bench>(bench) is .Some(b) { bench_release(move b) } }
+
+priv fn bench_release(move b: Bench) needs { Renderer } {
+    let Bench { pack, given_up, shop, .. } = move b
+    if shop != 0 { Renderer.shop_close(shop) }
+    Shared.release(move pack)
+    Shared.release_mutex(move given_up)
+}
+
+/// The work of one worker, until its queue closes. It keeps its bench for `rest` nanoseconds without a tile.
+priv fn worker_run(h: Hand, rest: u64 = WORKER_REST) needs { Renderer, AppCalls, Log, Starter } {
     let app = h.core.with { c => c.app }
-    let bench = Bench { shop: 0, block: [] }
+    let bench: u64 = 0
     loop {
-        match jobs_next(h.jobs, if bench.shop == 0 { .None } else { .Some(WORKER_REST) }) {
+        match jobs_next(h.jobs, if bench == 0 { .None } else { .Some(rest) }) {
             .Job(.Free(spent)) => Renderer.spent_free(spent)
             .Job(.Prepare(order)) => {
-                let made = Made { order, sheet: worker_make(h, app, mut bench, order) }
+                if bench == 0 { bench = bench_open(h) }
+                let made = Made { order, sheet: worker_make(h, mut bench, order) }
                 if h.made.send(made) is .Err(_) {
                     made_forget(made)
                     break
                 }
                 AppCalls.repaint(app)
             }
-            .Idle => bench_close(mut bench)
+            .Idle => {
+                bench_close(bench)
+                bench = 0
+            }
             .Closed => break
         }
     }
-    bench_close(mut bench)
-}
-
-priv fn bench_close(mut b: Bench) needs { Renderer } {
-    if b.shop != 0 { Renderer.shop_close(b.shop) }
-    b = Bench { shop: 0, block: [] }
+    bench_close(bench)
 }
 
 /// The ordered tile's sheet, or 0.
-priv fn worker_make(h: Hand, app: App, mut b: Bench, order: WireOrder) -> u64 needs { Renderer, AppCalls, Log } {
-    if h.given_up.with_mutex({ mut g => g.contains(order.offset) }) { return 0 }
-    let tile = tile_of(h.source, order)
-    if !app_fetch(app, tile, mut b.block) { return 0 }
-    let shop = bench_shop(h, mut b)
+priv fn worker_make(h: Hand, mut bench: u64, order: WireOrder) -> u64 needs { Log, Starter } {
+    match try Starter.tile(bench, order) {
+        .Ok(sheet) => sheet
+        .Err(why) => {
+            Log.write(.Error, "no ${tile_of(h.source, order).text()}: ${why.text()}")
+            bench = 0
+            0
+        }
+    }
+}
+
+/// The ordered tile's sheet, or 0, and then the log says why.
+priv fn bench_make(mut b: Bench, order: WireOrder) -> u64 needs { Renderer, AppCalls, Log } {
+    if b.given_up.with_mutex({ mut g => g.contains(order.offset) }) { return 0 }
+    let tile = tile_of(b.source, order)
+    if !app_fetch(b.app, tile, mut b.block) { return 0 }
+    let shop = bench_shop(mut b)
     let why = match try Renderer.prepare(shop, order, b.block) {
         .Ok(sheet) => return sheet
         .Err(why) => why
     }
     Log.write(.Warn, "${tile.text()} was not prepared: ${why.text()}")
-    if bench_blames(h, mut b, why) {
-        AppCalls.reject(app, tile, b.block)
+    if bench_blames(mut b, why) {
+        AppCalls.reject(b.app, tile, b.block)
     } else {
-        h.given_up.with_mutex { mut g => g.push(order.offset) }
+        b.given_up.with_mutex { mut g => g.push(order.offset) }
     }
     0
 }
 
-priv fn bench_shop(h: Hand, mut b: Bench) -> u64 needs { Renderer } {
+priv fn bench_shop(mut b: Bench) -> u64 needs { Renderer } {
     if b.shop == 0 {
-        let pack = pack_box(h.pack.share())
+        let pack = pack_box(b.pack.share())
         b.shop = Renderer.shop_open(pack)
         pack_unbox(pack)
     }
@@ -184,10 +219,10 @@ priv fn bench_shop(h: Hand, mut b: Bench) -> u64 needs { Renderer } {
 
 /// Whether the block on the bench is to blame for what the renderer said of it. If that was a trap, which cost the shop, then
 /// reading the block without preparing it shows.
-priv fn bench_blames(h: Hand, mut b: Bench, why: Refused) -> bool needs { Renderer } {
+priv fn bench_blames(mut b: Bench, why: Refused) -> bool needs { Renderer } {
     if why.status == BAD_BLOCK { return true }
     b.shop = 0
-    let shop = bench_shop(h, mut b)
+    let shop = bench_shop(mut b)
     let .Err(read) = try Renderer.check(shop, b.block) else { return false }
     if read.status != BAD_BLOCK { b.shop = 0 }
     read.status == BAD_BLOCK || read.trap != ""
