@@ -72,7 +72,7 @@ pub fn Sheet.codes(folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys
 /// The code at the start of a sheet's file name, as in `BP25_GeoTifv1-05.tif`.
 priv fn sheet_code(name: str) -> Option<str> {
     if !name.ends_with(".tif") { return .None }
-    let .Some(end) = (try name.find("_GeoTif")).ok() else { return .None }
+    let end = name.find("_GeoTif") ?? return .None
     .Some(name[..end].clone())
 }
 

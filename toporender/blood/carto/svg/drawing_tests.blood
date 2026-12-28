@@ -11,14 +11,16 @@ test "shapes become parts about the middle of the view box" {
     let text = """
         <?xml version="1.0"?>
         <svg viewBox="0 0 10 20"><!-- a hut -->
-        <rect x="1" y="2" width="3" height="4" fill="#f00"/>
+        <rect id="hut" data-name="Hut" x="1" y="2" width="3" height="4" fill="#f00"/>
         <line x1="0" y1="0" x2="10" y2="20" stroke="#0080ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="bevel"/>
         <path d="M5 10 h1 v1 z" fill-rule="evenodd" fill-opacity="0.5"/>
-        <rect width="0" height="4"/><path d="M0 0 h1" fill="none"/>
+        <rect width="0" height="4"/><circle cx="1" cy="1"/><path d="M0 0 h1" fill="none"/>
+        <path d="M0 0 h1" fill="none" stroke="#000" stroke-width="0"/>
+        <path d="M0 0 h1" fill="none" stroke="#000"/>
         </svg>
         """
     let s = svg_drawn(text, SymbolDef { size: .Some(5.0) })?
-    assert s.parts.len() == 3
+    assert s.parts.len() == 4
     // Five millimetres across make a user unit half a millimetre.
     let hut = s.parts[0]
     let rect = Path.rect(-2.0, -4.0, 1.5, 2.0)
@@ -32,6 +34,7 @@ test "shapes become parts about the middle of the view box" {
     let corner = s.parts[2]
     assert corner.even_odd
     assert corner.fill == .Some(topo.Colour { r: 0, g: 0, b: 0, a: 128 })
+    assert s.parts[3].stroke == .Some(Pen { colour: BLACK, width: 0.5, cap: .Butt, join: .Miter, dash_offset: 0.0 })
 }
 
 priv fn svg_line_width(s: Symbol) -> f64 { if s.parts[0].stroke is .Some(pen) { pen.width } else { -1.0 } }
@@ -46,6 +49,8 @@ test "a style's settings take the place of a drawing's parameters" {
     let set = svg_shapes(text, SymbolDef { fill: .Some("red"), stroke: .Some("#c80000"), width: .Some(0.5) })?
     assert set.parts[0].fill == .Some(topo.Colour { r: 200, g: 0, b: 0, a: 255 })
     assert svg_line_width(set) == 0.5
+    let thin = svg_shapes(text, SymbolDef { stroke: .Some("red"), width: .Some(0.1) })?
+    assert svg_line_width(thin) == 0.1f32.to_f64()
     assert svg_line_width(svg_shapes(text, SymbolDef { stroke: .Some("red") })?) == 3.0
     let bare = SymbolDef { stroke: .Some("red") }
     assert (try svg_shapes("$rect stroke-width=\"param(outline-width)\"/>", bare)).err() is .Some(e) && e.why.contains("outline-width")
@@ -86,8 +91,9 @@ test "a path of nothing is no part, and one curve does not bend the next of anot
 }
 
 test "a quarter circle is two curves where rounding has stretched it" {
-    let s = svg_shapes("<circle cx=\"41.69\" cy=\"46\" r=\"1.7\"/>", SymbolDef {})?
-    assert s.parts[0].path.verbs.len() == 10
+    let s = svg_shapes("<circle cx=\"41.69\" cy=\"46\" r=\"1.7\"/><circle cx=\"2\" cy=\"2\" r=\"0.7\"/>", SymbolDef {})?
+    // By a millionth in the first, and only in the last bits in the second.
+    assert s.parts[0].path.verbs.len() == 10 && s.parts[1].path.verbs.len() == 6
 }
 
 test "what symbols do not use is refused by name" {
@@ -105,6 +111,7 @@ test "what symbols do not use is refused by name" {
         ("<svg viewBox=\"0 0 1 1\"><path d=\"M0 0M1 1L2 2\"/></svg>", "a move out of place")
         ("<svg viewBox=\"0 0 1 1\"><path d=\"M0 0H1V1ZL2 2\"/></svg>", "a move out of place")
         ("<svg viewBox=\"0 0 1 1\"><rect width=\"1\" height=\"1\" fill-opacity=\"50%\"/></svg>", "`50%` in place of a number")
+        ("<svg viewBox=\"0 0 1 1\"><circle r=\"361\"/></svg>", "a circle more than 720 units across")
         ("<svg viewBox=\"1 0 1 1\"/>", "a view box that is moved")
         ("<svg><rect/></svg>", "no view box")
         ("<html></html>", "a root that is not `svg`")

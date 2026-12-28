@@ -1,0 +1,31 @@
+namespace linz
+
+test "numbers of every width come back" {
+    let numbers = [
+        0i64, 1, -1, 2, 127, -128, 128, -129, 32_767, -32_768, 32_768, 8_388_607, -8_388_608, 8_388_608, 2_147_483_647
+        -2_147_483_648, 2_147_483_648, 140_737_488_355_327, -140_737_488_355_328, 140_737_488_355_328, -9_223_372_036_854_775_807
+    ]
+    let sql: Vec<str> = ["create table t(id integer primary key, n)"]
+    for n in numbers { sql.push("insert into t values(null, $n)") }
+    let bytes = provide { std.sys.SystemFs, std.sys.SystemEnv } { made_by(sql)? }
+    let p = pages_of(bytes)?
+    let (walk, spare, seen): (Walk, std.bytes.Bytes, Vec<i64>) = (walk_new(), std.bytes.Bytes.new(), [])
+    walk_restart(mut walk, p, schema_tables(p)?[0].root)?
+    while walk_next(mut walk, p)? is .Some(row) {
+        let record = record_of(page_record(p, row, mut spare)?)?
+        let _ = record_step(mut record)?
+        if record_step(mut record)? is .Some((kind, at)) && held(record.bytes, kind, at)? is .Int(n) { seen.push(n) }
+        assert record_step(mut record)? is .None
+    }
+    assert seen == numbers.to_vec()
+}
+
+test "a record that ends before its values do is refused" {
+    // One number of eight bytes, whole and then not.
+    let whole = b"\x02\x06\x00\x00\x00\x00\x00\x00\x00\x05"
+    let r = record_of(whole)?
+    assert record_step(mut r)? is .Some((6, 2)) && held(whole, 6, 2)? == .Int(5)
+    r = record_of(whole[..9])?
+    assert (try record_step(mut r)) is .Err(.Damaged)
+    assert (try record_of(whole[..1])) is .Err(.Damaged)
+}
