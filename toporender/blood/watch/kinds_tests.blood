@@ -23,6 +23,30 @@ test "patterns and symbols go by their size, whatever their number" {
     assert kinds.stamps[2].dots == .Route && kinds.stamps[3].dots == .Foot
 }
 
+priv fn kinds_shown(z: i32, shape: topo.Shape) -> Option<Kind> {
+    let .Some(kinds) = kinds_of(made_style(true)) else { return .None }
+    kinds_mark(kinds, topo.Mark { z, blend: .Overprint, shape }, [])
+}
+
+test "areas are known by place, and by colour or pattern" {
+    let none = topo.Span { start: 0, end: 0 }
+    let fills: [(i32, u32, Option<Kind>); 9] = [
+        (100, NATIVE, .Some(.Forest)), (100, 0xebf1d9, .Some(.Scrub)), (120, 0xc9c6c4, .Some(.Urban)), (153, 0x00ffff, .Some(.Ice))
+        // Fish farms and pools have the colour of lakes.
+        (180, LAKE, .None), (195, LAKE, .Some(.Sea)), (196, LAKE, .Some(.Water)), (197, LAKE, .None), (480, BLACK, .Some(.Building))
+    ]
+    for (z, colour, want) in fills { assert kinds_shown(z, .Fill { colour: made_colour(colour, 255), polygons: none }) == want }
+    let hatches: [(i32, u32, Option<Kind>); 6] = [
+        (110, 4, .Some(.Forest)), (110, 5, .Some(.Scrub)), (130, 5, .Some(.Swamp)), (197, 1, .Some(.Shingle)), (197, 3, .Some(.Scree))
+        (345, 5, .None)
+    ]
+    for (z, pattern, want) in hatches { assert kinds_shown(z, .Hatch { pattern, polygons: none }) == want }
+    let stamps: [(i32, u32, Option<Kind>); 5] = [
+        (482, 0, .None), (482, 1, .Some(.Building)), (502, 2, .Some(.Route)), (502, 3, .Some(.Foot)), (700, 1, .None)
+    ]
+    for (z, symbol, want) in stamps { assert kinds_shown(z, .Stamps { symbol, stamps: none }) == want }
+}
+
 test "lines are known by place, colour, width and dashes" {
     assert kinds_line(200, ORANGE, 255, 0.13, []) == .Some(.Contour)
     // Under a number, in no colour.
@@ -33,8 +57,19 @@ test "lines are known by place, colour, width and dashes" {
     assert kinds_line(502, BLACK, 255, 0.275, [2.5, 0.5]) == .Some(.Vehicle)
     assert kinds_line(502, BLACK, 255, 0.275, [1.0, 0.5]) == .Some(.Foot)
     assert kinds_line(512, ORANGE, 255, 0.4, []) == .Some(.Sealed)
-    assert kinds_line(512, ORANGE, 255, 0.4, [1.0, 1.0]) == .None
+    // Metalled: what shows it is the white under these dashes.
+    assert kinds_line(512, ORANGE, 255, 0.4, [3.0, 1.0]) == .None
+    assert kinds_line(510, WHITE, 255, 0.4, []) == .Some(.Unsealed)
+    // A road over another is drawn again.
+    assert kinds_line(523, ORANGE, 255, 0.55, []) == .Some(.Sealed) && kinds_line(523, WHITE, 255, 0.55, []) == .Some(.Unsealed)
+    for z in [514i32, 524] { assert kinds_line(z, HIGHWAY, 255, 0.55, []) == .Some(.Highway) }
+    for z in [503i32, 506, 507] { assert kinds_line(z, BLACK, 255, 0.2, []) == .Some(.Crossing) }
     assert kinds_line(520, BLACK, 255, 0.3, []) == .Some(.Crossing)
+    assert kinds_line(250, BLACK, 255, 0.09, []) == .Some(.Cliff)
+    assert kinds_line(504, BLACK, 255, 0.43, []) == .Some(.Rail) && kinds_line(504, BLACK, 255, 0.17, []) == .None
+    assert kinds_line(310, BLUE, 255, 0.26, []) == .Some(.Shore) && kinds_line(320, BLUE, 255, 0.26, []) == .Some(.Coast)
+    // A drain.
+    assert kinds_line(330, BLUE, 255, 0.185, []) == .None
     assert kinds_line(700, BLACK, 255, 0.3, []) == .None
 }
 

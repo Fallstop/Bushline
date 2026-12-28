@@ -8,22 +8,42 @@ priv const KIT_PLACES: [Place; 4] = [
 priv const KIT_X: f64 = 201.0 * 8000.0
 priv const KIT_Y: f64 = 701.0 * 8000.0
 
-/// Marks over all of the four tiles, by chance but the same each time: areas, contours, rivers, roads and a town.
-priv struct Ground { fills: Vec<(i32, u32, Vec<(f64, f64)>)>, lines: Vec<(i32, u32, f32, Vec<(f64, f64)>)> }
+/// Marks over all of the four tiles, by chance but the same each time: at least one of each that the watch draws.
+priv struct Ground {
+    fills: Vec<(i32, u32, Vec<(f64, f64)>)>
+    /// By the pattern's number in `made_style`, and by the symbol's.
+    hatches: Vec<(i32, u32, Vec<(f64, f64)>)>
+    stamps: Vec<(i32, u32, Vec<(f64, f64)>)>
+    lines: Vec<(i32, u32, f32, Vec<(f64, f64)>)>
+}
 
 priv fn kit_ground(seed: u64) -> Ground {
     let rng = std.rand.seeded(seed)
-    let ground = Ground { fills: [], lines: [] }
-    for (z, colour) in [(100i32, NATIVE), (100, 0), (120, 0u32), (153, 0), (196, LAKE), (196, LAKE), (480, 0)] {
-        let ring: Vec<(f64, f64)> = []
-        let far = if z == 480 { 60u64 } else { 2600 }
-        let (x, y) = (kit_near(mut rng, KIT_X, 1500), kit_near(mut rng, KIT_Y, 1500))
-        for _ in 0..7 { ring.push((kit_near(mut rng, x, far), kit_near(mut rng, y, far))) }
-        ground.fills.push((z, colour, move ring))
+    let ground = Ground { fills: [], hatches: [], stamps: [], lines: [] }
+    for (z, colour) in [(100i32, NATIVE), (100, 0), (120, 0u32), (153, 0), (195, LAKE), (196, LAKE), (196, LAKE), (480, 0)] {
+        ground.fills.push((z, colour, kit_ring(mut rng, if z == 480 { 60 } else { 2600 })))
+    }
+    for (z, pattern) in [(110i32, 4u32), (110, 5), (130, 5), (197, 1), (197, 3)] {
+        ground.hatches.push((z, pattern, kit_ring(mut rng, 1800)))
+    }
+    for symbol in 0u32..2 {
+        let places: Vec<(f64, f64)> = []
+        for _ in 0..80 { places.push((kit_near(mut rng, KIT_X, 2000), kit_near(mut rng, KIT_Y, 2000))) }
+        ground.stamps.push((482, symbol, move places))
+    }
+    for symbol in 2u32..4 {
+        // Dots 51 m apart, and then those of another route.
+        let places: Vec<(f64, f64)> = []
+        for _ in 0..2 {
+            let (x, y) = (kit_near(mut rng, KIT_X, 1500), kit_near(mut rng, KIT_Y, 1500))
+            for i in 0..40 { places.push((x + (i * 45).to_f64(), y + (i * 24).to_f64())) }
+        }
+        ground.stamps.push((502, symbol, move places))
     }
     for (z, colour, width) in [
         (200i32, ORANGE, 0.1301f32), (200, ORANGE, 0.2603), (200, BLUE, 0.2603), (330, BLUE, 0.2602), (504, BLACK, 0.43)
-        (512, ORANGE, 0.4), (510, WHITE, 0.4), (514, HIGHWAY, 0.6), (502, BLACK, 0.275)
+        (512, ORANGE, 0.4), (510, WHITE, 0.4), (514, HIGHWAY, 0.6), (502, BLACK, 0.275), (250, BLACK, 0.09), (310, BLUE, 0.26)
+        (320, BLUE, 0.26)
     ] {
         for _ in 0..3 {
             let line: Vec<(f64, f64)> = []
@@ -39,12 +59,21 @@ priv fn kit_ground(seed: u64) -> Ground {
     ground
 }
 
+priv fn kit_ring(mut rng: std.rand.Rng, far: u64) -> Vec<(f64, f64)> {
+    let ring: Vec<(f64, f64)> = []
+    let (x, y) = (kit_near(mut rng, KIT_X, 1500), kit_near(mut rng, KIT_Y, 1500))
+    for _ in 0..7 { ring.push((kit_near(mut rng, x, far), kit_near(mut rng, y, far))) }
+    ring
+}
+
 priv fn kit_near(mut rng: std.rand.Rng, at: f64, far: u64) -> f64 { at + rng.below(4 * far + 1).to_f64() / 2.0 - far.to_f64() }
 
 /// That ground as the pack has it for one tile. Fills are cut 60 m outside it; ours are whole, which must show the same.
 priv fn kit_scene(ground: Ground, place: Place) -> topo.Scene {
     let scene = made_scene(place)
     for (z, colour, ring) in ground.fills { made_fill(mut scene, z, made_colour(colour, 255), ring) }
+    for (z, pattern, ring) in ground.hatches { made_hatch(mut scene, z, pattern, ring) }
+    for (z, symbol, places) in ground.stamps { made_stamps(mut scene, z, symbol, places) }
     for (z, colour, width, line) in ground.lines { made_line(mut scene, z, made_colour(colour, 255), width, line) }
     made_relief(mut scene, place) { x, y => plain_sample(x, y) }
     scene
@@ -92,7 +121,7 @@ test "tiles drawn one by one, each by a kit of its own, meet as though drawn at 
         // Land and shade, water, lines and roads: not a blank picture.
         assert seen.len() >= 11
         // And the picture that it was. Only a change to how the map looks may change these.
-        assert coder_digest(whole.pixels()) == [0x1ad7_4088_b321_2081u64, 0x327e_8db2_b501_426a, 0xd63d_cb2c_d89b_5878][level]
+        assert coder_digest(whole.pixels()) == [0x052a_bdfc_d8e3_e807u64, 0xbe28_f22d_e5e1_8f95, 0xcc15_7ca2_492b_d71b][level]
     }
 }
 

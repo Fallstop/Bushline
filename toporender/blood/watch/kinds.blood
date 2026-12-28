@@ -120,7 +120,6 @@ priv fn kinds_fill(z: i32, colour: u32) -> Option<Kind> {
         // The lighter green is scrub or plantation.
         100 => .Some(if colour == NATIVE { .Forest } else { .Scrub })
         120 => .Some(.Urban)
-        130 => .Some(.Swamp)
         // In no colour, for the watch alone.
         153 => .Some(.Ice)
         195 if colour == LAKE => .Some(.Sea)
