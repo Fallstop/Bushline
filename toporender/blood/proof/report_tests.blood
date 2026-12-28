@@ -13,6 +13,13 @@ test "sheets of the latest year, spread over all of them" {
     assert newest(sheets, 9) == ["AZ30", "BC01", "BD02", "BE03"]
 }
 
+test "an edition without a year in figures counts as the oldest" {
+    let sheets = [("A", "Published 2é24"), ("B", "Published 199"), ("C", "Published in 2030"), ("D", "Published 2019")]
+    assert newest(sheets, 4) == ["D"]
+    assert newest(sheets[..3], 4) == ["A", "B", "C"]
+    assert newest([], 4).is_empty()
+}
+
 fn scored(x: u32, mae: f64, bad32: f64, bad64: f64, move worst_classes: Vec<ClassError>) -> Scored {
     let score = Score { width: 800, height: 600, mae, bad32, bad64, worst_classes: move worst_classes }
     Scored { sheet: "BP25", edition: "Edition 1.05", x, y: 20, panel: "BP25-$x/panel.png", score: move score }

@@ -4,8 +4,9 @@ namespace proof
 @derive(Copy, Eq, Show)
 priv struct Run { pub row: u32, pub start: u32, pub end: u32 }
 
-/// Turns the edges round a shape into runs of samples. A sample is in the shape when its middle is; where an edge
-/// passes through a middle, the sample to its left has it. Holds scratch, so a warm one does not touch the heap.
+/// Turns the edges round a shape into runs of samples. A sample is in the shape when its middle is; a middle
+/// that an edge passes through belongs to what lies left of the edge. Holds scratch, so a warm one does not touch the
+/// heap.
 priv struct Scanner {
     /// The first edge to start in each row, and for each edge the next that starts in the same row.
     priv heads: Vec<u32>

@@ -52,7 +52,13 @@ priv fn year(edition: str) -> u32 {
     let .Ok(at) = try edition.find("Published ") else { return 0 }
     let from = at + "Published ".len()
     if from + 4 > edition.len() { return 0 }
-    ((try std.num.parse_u64(edition[from..from + 4])).ok() ?? 0).to_u32()
+    let year: u32 = 0
+    for i in from..from + 4 {
+        let digit = edition.byte(i)
+        if digit < 48 || digit > 57 { return 0 }
+        year = year * 10 + (digit - 48).to_u32()
+    }
+    year
 }
 
 /// The means of a report's scores.
