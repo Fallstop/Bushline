@@ -133,3 +133,18 @@ priv fn profile_off(p: Profile) -> f64 { p.factor[Class.Off.code().to_u64()].to_
 pub fn Profile.cost(p: Profile, a: Attr) -> f64 {
     p.factor[a.class.code().to_u64()].to_f64() * if a.flags & FLAG_CLOSED != 0 { p.closed.to_f64() } else { 1.0 }
 }
+
+/// What a metre costs for each class, open and closed, worked out once for a search. `rate_index` says which is where.
+priv fn profile_rates(p: Profile) -> [f64; 32] {
+    let rates: [f64; 32] = [std.f64.INFINITY; 32]
+    for class in CLASSES {
+        for flags in [0u8, FLAG_CLOSED] {
+            let a = Attr { class, flags, name: NO_NAME }
+            let cost = p.cost(a)
+            if cost.is_finite() { rates[rate_index(a)] = cost }
+        }
+    }
+    rates
+}
+
+@inline priv fn rate_index(a: Attr) -> u64 { (a.class.code() | (a.flags & FLAG_CLOSED) << 2).to_u64() & 31 }

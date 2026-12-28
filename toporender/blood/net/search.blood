@@ -44,6 +44,8 @@ pub struct Search {
     priv from: Spot
     priv to: Spot
     priv profile: Profile
+    /// What a metre costs, by `rate_index`.
+    priv rates: [f64; 32]
     /// The cost of a metre on the best kind of line.
     priv floor: f64
     /// Whether both points have been put on the network.
@@ -56,6 +58,8 @@ pub struct Search {
     priv seen: Vec<Seen>
     priv rooms: Vec<Room>
     priv ends: Vec<GoalEnd>
+    /// A bit for each junction among `ends`; others may share it.
+    priv ends_bits: u64
     priv best: f64
     priv finish: Finish
     /// Junctions looked at so far.
@@ -65,9 +69,10 @@ pub struct Search {
 pub fn Search.new(grid: Grid, from: Ground, to: Ground, move profile: Profile) -> Search {
     let floor = std.f32.INFINITY
     for f in profile.factor { floor = floor.min(f) }
+    let rates = profile_rates(profile)
     Search {
-        grid, from: from.to_spot(grid), to: to.to_spot(grid), profile: move profile, floor: floor.to_f64()
-        snapped: false, starts: [], goals: [], wide: false, open: [], seen: [], rooms: [], ends: []
+        grid, from: from.to_spot(grid), to: to.to_spot(grid), profile: move profile, rates, floor: floor.to_f64()
+        snapped: false, starts: [], goals: [], wide: false, open: [], seen: [], rooms: [], ends: [], ends_bits: 0
         best: std.f64.INFINITY, finish: .Straight, settled: 0
     }
 }
@@ -89,6 +94,7 @@ pub fn Search.run(mut s: Search, g: Graph) -> Outcome {
         s.seen.clear()
         s.rooms.clear()
         s.ends.clear()
+        s.ends_bits = 0
     }
 }
 
@@ -121,6 +127,7 @@ priv fn search_begin(mut s: Search, g: Graph) {
         s.ends.push(GoalEnd { id: tile.far(goal.tile, e), goal: j.to_u32(), far: true })
         there.push(snap_key(g, goal, mut line))
     }
+    for end in s.ends { s.ends_bits |= node_bit(end.id) }
     for i in 0..s.starts.len() {
         let start = s.starts[i]
         let tile = g.tile(start.tile)
@@ -153,29 +160,36 @@ priv fn search_walk(mut s: Search, g: Graph) -> Option<u32> {
         // A dearer way to a junction reached by a better one since.
         if s.seen[(s.rooms[id.tile.to_u64()].from + id.node).to_u64()].g != top.g { continue }
         s.settled += 1
-        for end in s.ends {
-            if end.id != id { continue }
-            let total = top.g + goal_tail(s, g, end)
-            if total < s.best {
-                s.best = total
-                s.finish = .Via { end }
-            }
-        }
+        if s.ends_bits & node_bit(id) != 0 { search_finish(mut s, g, top) }
         let tile = g.tile(id.tile)
         for arc in tile.arcs_at(id.node) {
             let e = tile.edges[(arc >> 1).to_u64()]
-            let rate = s.profile.cost(tile.attrs[e.attr.to_u64()])
-            if !rate.is_finite() { continue }
+            let rate = s.rates[rate_index(tile.attrs[e.attr.to_u64()])]
+            if rate == std.f64.INFINITY { continue }
             let cost = top.g + e.len.to_f64() * rate
-            if arc & 1 == 1 {
-                search_reach(mut s, g, NodeId { tile: id.tile, node: e.a }, tile.nodes[e.a.to_u64()], cost, id.tile, arc)
-            } else {
-                search_reach(mut s, g, tile.far(id.tile, e), far_place(tile, e), cost, id.tile, arc)
-            }
+            let back = arc & 1 == 1
+            let next = if back { NodeId { tile: id.tile, node: e.a } } else { tile.far(id.tile, e) }
+            if !(cost < search_known(s, next)) { continue }
+            search_note(mut s, g, next, if back { tile.nodes[e.a.to_u64()] } else { far_place(tile, e) }, cost, id.tile, arc)
         }
     }
     .None
 }
+
+/// Takes the way through the junction just settled if it ends one to the goal cheaper than the best so far.
+@inline(never) priv fn search_finish(mut s: Search, g: Graph, top: Open) {
+    for end in s.ends {
+        if end.id != top.id { continue }
+        let total = top.g + goal_tail(s, g, end)
+        if total < s.best {
+            s.best = total
+            s.finish = .Via { end }
+        }
+    }
+}
+
+/// One of 64 bits for a junction.
+@inline priv fn node_bit(id: NodeId) -> u64 { 1 << ((id.node ^ id.tile << 3) & 63).to_u64() }
 
 /// What it costs from an end of the goal's edge to the goal itself.
 priv fn goal_tail(s: Search, g: Graph, end: GoalEnd) -> f64 {
@@ -186,13 +200,22 @@ priv fn goal_tail(s: Search, g: Graph, end: GoalEnd) -> f64 {
     along * s.profile.cost(tile.attrs[e.attr.to_u64()]) + profile_off(s.profile) * goal.dist
 }
 
-/// Notes a way to the junction `id`, which is at `at`, unless one as cheap is known.
-@inline priv fn search_reach(mut s: Search, g: Graph, id: NodeId, at: Place, cost: f64, tile: u32, by: u32) {
+/// What the cheapest way known to a junction costs; infinite without one.
+@inline priv fn search_known(s: Search, id: NodeId) -> f64 {
+    let room = s.rooms[id.tile.to_u64()]
+    if id.node < room.len { s.seen[(room.from + id.node).to_u64()].g } else { std.f64.INFINITY }
+}
+
+/// Notes a way to the junction `id`, which is at `at`, if it is cheaper than any known.
+priv fn search_reach(mut s: Search, g: Graph, id: NodeId, at: Place, cost: f64, tile: u32, by: u32) {
+    if cost < search_known(s, id) { search_note(mut s, g, id, at, cost, tile, by) }
+}
+
+/// Does so whatever is known.
+@inline(never) priv fn search_note(mut s: Search, g: Graph, id: NodeId, at: Place, cost: f64, tile: u32, by: u32) {
     let room = s.rooms[id.tile.to_u64()]
     if id.node >= room.len { room = search_room(mut s, g, id) }
-    let i = (room.from + id.node).to_u64()
-    if s.seen[i].g <= cost { return }
-    s.seen[i] = Seen { g: cost, tile, by }
+    s.seen[(room.from + id.node).to_u64()] = Seen { g: cost, tile, by }
     let rest = hypot(at.x.to_f64() - s.to.x, at.y.to_f64() - s.to.y) * s.grid.quantum * s.floor
     heap_push(mut s.open, Open { f: cost + rest, g: cost, id })
 }

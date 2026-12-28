@@ -9,15 +9,17 @@ priv struct Open { priv f: f64, priv g: f64, priv id: NodeId }
 // lesser child, or the right one of equals, and then up to where it belongs.
 
 priv fn heap_push(mut heap: Vec<Open>, x: Open) {
+    let at = heap.len()
     heap.push(x)
-    heap_rise(mut heap, heap.len() - 1, x)
+    heap_rise(mut heap.view_of_mut(), at, x)
 }
 
 /// Settles `x` at `from` or above it.
-@inline priv fn heap_rise(mut heap: Vec<Open>, from: u64, x: Open) {
+@inline @overflow(wrap)
+priv fn heap_rise(mut heap: [Open], from: u64, x: Open) {
     let at = from
     while at > 0 {
-        let parent = (at - 1) / 2
+        let parent = (at - 1) >> 1
         if heap[parent].f <= x.f { break }
         heap[at] = heap[parent]
         at = parent
@@ -29,19 +31,25 @@ priv fn heap_push(mut heap: Vec<Open>, x: Open) {
 priv fn heap_pop(mut heap: Vec<Open>) {
     let x = heap[heap.len() - 1]
     heap.truncate(heap.len() - 1)
+    if !heap.is_empty() { heap_sink(mut heap.view_of_mut(), x) }
+}
+
+/// Puts `x` in place of the top.
+@overflow(wrap)
+priv fn heap_sink(mut heap: [Open], x: Open) {
     let end = heap.len()
-    if end == 0 { return }
     let at: u64 = 0
-    let child: u64 = 1
-    while child + 1 < end {
-        if heap[child + 1].f <= heap[child].f { child += 1 }
+    let child: u64 = 2
+    while child < end {
+        // Which child is the lesser is anyone's guess, so it is added up and not branched on.
+        child -= if heap[child].f > heap[child - 1].f { 1 } else { 0 }
         heap[at] = heap[child]
         at = child
-        child = 2 * at + 1
+        child = 2 * at + 2
     }
-    if child + 1 == end {
-        heap[at] = heap[child]
-        at = child
+    if child == end {
+        heap[at] = heap[child - 1]
+        at = child - 1
     }
     heap_rise(mut heap, at, x)
 }

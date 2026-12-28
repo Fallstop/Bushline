@@ -74,8 +74,9 @@ pub fn Tile.decode(header: Header, index: u32, block: [u8], mut unpacker: Unpack
     let nodes = tile_nodes(mut w, corner)?
     let foreign = tile_foreign(mut w, header, key, corner)?
     let attrs = tile_attrs(mut w)?
-    let names: Vec<str> = []
-    for _ in 0..wire_count(mut w)? { names.push(wire_text(mut w)?) }
+    let count = wire_count(mut w)?
+    let names = Vec.with_capacity<str>(count)
+    for _ in 0..count { names.push(wire_text(mut w)?) }
     let tile = Tile {
         nodes: move nodes, foreign: move foreign, attrs: move attrs, names: move names
         edges: [], bounds: [], arcs_from: [], arcs: [], steps: [], steps_from: []

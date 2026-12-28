@@ -59,24 +59,24 @@ priv fn shape_measure(bytes: [u8], start: u64, count: u32, from: Place, to: Plac
         let first = word & (ends ^ (ends - 1))
         let skip = ends.trailing_zeros() + 1
         let second = word >> skip & (last >> skip ^ ((last >> skip) - 1))
-        if last != 0 && (first | second) >> 32 == 0 {
+        if last != 0 && (first | second) >> 24 == 0 {
             at += (last.trailing_zeros() >> 3) + 1
             let both = first | second << 32
-            let twos = (both & 0x007f007f007f007f) | (both >> 1 & 0x3f803f803f803f80)
-            let fours = (twos & 0x00003fff00003fff) | (twos >> 2 & 0x0fffc0000fffc000)
+            let joined = (both & 0x0000007f0000007f) | (both >> 1 & 0x00003f8000003f80) | (both >> 2 & 0x001fc000001fc000)
             // Zigzag, for both halves.
-            let steps = (fours >> 1 & 0x07ffffff07ffffff) ^ ((fours & 0x0000000100000001) * 0xffffffff)
+            let steps = (joined >> 1 & 0x000fffff000fffff) ^ ((joined & 0x0000000100000001) * 0xffffffff)
             dx = steps.to_i32().to_i64()
             dy = steps.to_i64() >> 32
+            shape.len += hypot_whole(dx, dy)
         } else {
             let w = Wire { bytes, at }
             dx = wire_step32(mut w)?
             dy = wire_step32(mut w)?
             at = w.at
+            shape.len += line_len(dx, dy)
         }
         x += dx
         y += dy
-        shape.len += line_len(dx, dy)
         shape.min_x = std.num.min(shape.min_x, x)
         shape.min_y = std.num.min(shape.min_y, y)
         shape.max_x = std.num.max(shape.max_x, x)
