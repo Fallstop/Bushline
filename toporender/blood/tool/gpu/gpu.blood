@@ -11,10 +11,57 @@ pub struct GpuArgs {
     pub out: str
 }
 
-/// `topo gpu`: a window as the app and the website draw it, against the CPU's picture and LINZ's sheet.
+/// `topo gpu`: a window as the app and the website draw it, against the CPU's picture and LINZ's sheet. With
+/// `TOPO_GPU_SOFTWARE` in the environment the driver has to be one that draws on the processor.
 priv fn run_gpu(args: GpuArgs, common: Common)
 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, linz.Libm, vulkan.Driver }
 fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, Trouble }
 {
-    fail Trouble { why: "gpu is not written yet" }
+    let session = Session.open(common)?
+    let library = session.library()?
+    defer linz.Library.close(move library)
+    let at = session.sheet_window(args.target)?
+    let view = at.view(session, args.zoom)?
+    check_side(view)?
+    let scene = carto.Scene.new()
+    session.draw(library, mut carto.Builder.new(), view, args.target.layers, mut scene)?
+    let cpu = proof.render(scene, proof.Stock.of(session.kit, scene)?, view, .Smooth)
+
+    let (area, upp) = (view.ground(session.kit.metres_per_mm), session.kit.metres_per_mm / view.px_per_mm)
+    let start = std.sys.Clock.now()
+    let tiles = if args.pack is .Some(file) { pack_tiles(file, area, upp)? } else { window_tiles(session.kit, scene, area)? }
+    let ready = std.sys.Clock.now() - start
+    let software = std.sys.Env.var("TOPO_GPU_SOFTWARE").is_some()
+    let drawn = draw_on(software, tiles, view, upp) catch { e => fail press_trouble(e, software) }
+
+    std.sys.Fs.make_dir_all(args.out)?
+    let off = proof.mismatch(drawn.picture, cpu)
+    write_file("${args.out}/gpu.png", drawn.picture.png())?
+    write_file("${args.out}/cpu.png", cpu.png())?
+    write_file("${args.out}/gpu-vs-cpu.png", proof.heat(cpu, off).png())?
+    say("drawn by ${drawn.device}")
+    answer("${tiles.text()}; decoded and meshed in ${took(ready)}")?
+    answer("frame: ${fixed(drawn.frame_ns / 1e6, 2)} ms at ${view.width}x${view.height} (GPU work complete, no readback)")?
+    answer("GPU vs CPU reference: ${proof.score(drawn.picture, cpu, off).line()}")?
+    if args.zoom == 1.0 && at.on_sheet() {
+        let theirs = proof.Picture.new(view.width, view.height, at.rgb()?)
+        answer("GPU vs LINZ raster:   ${proof.score(drawn.picture, theirs, proof.mismatch(drawn.picture, theirs)).line()}")?
+    }
+}
+
+/// Pixels along a side that any desktop's GPU can draw.
+priv const GPU_LARGEST: u32 = 16384
+
+priv fn check_side(view: proof.Window) fails { Trouble } {
+    if std.num.max(view.width, view.height) > GPU_LARGEST {
+        fail Trouble { why: "a GPU draws up to $GPU_LARGEST pixels a side, and not ${view.width}x${view.height}" }
+    }
+}
+
+priv fn press_trouble(e: topo.PressError, software: bool) -> Trouble {
+    Trouble { why: match e {
+        .NoDevice => if software { "no Vulkan driver that draws on the processor" } else { "no GPU with Vulkan 1.1" }
+        .OutOfMemory => "the GPU has not enough memory for this"
+        _ => "the GPU: $e"
+    } }
 }

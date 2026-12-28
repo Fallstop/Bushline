@@ -30,7 +30,10 @@ fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, T
     let c = session.compare(library, mut Drawing.new(), at, args.target.layers, mode)?
 
     std.sys.Fs.make_dir_all(args.out)?
-    let pictures = [("panel", c.panel(times)), ("ours", c.ours.clone()), ("theirs", c.theirs.clone()), ("heat", proof.heat(c.theirs, c.off)), ("ids", c.ids.clone())]
+    let pictures = [
+        ("panel", c.panel(times)), ("ours", c.ours.clone()), ("theirs", c.theirs.clone()), ("heat", proof.heat(c.theirs, c.off))
+        ("ids", c.ids.clone())
+    ]
     for (name, picture) in pictures { write_file("${args.out}/$name.png", picture.png())? }
     write_file("${args.out}/classes.json", std.bytes.of_str(std.json.encode(c.classes)))?
     write_file("${args.out}/metrics.json", std.bytes.of_str(std.json.encode_pretty(c.score)))?

@@ -11,7 +11,10 @@ priv fn indexed_sheets(
     for place in library.sheets("product", "nztopo50_map_sheet")? {
         let .Some(file) = linz.Sheet.find(folder, place.code)? else { continue }
         let s = linz.Sheet.open(file)?
-        out.push(Indexed { area: place.area, code: s.code.clone(), year: s.year(), width: s.width, height: s.height, corner: s.corner, pixel: s.pixel })
+        out.push(Indexed {
+            area: place.area, code: s.code.clone(), year: s.year(), width: s.width, height: s.height
+            corner: s.corner, pixel: s.pixel
+        })
     }
     out
 }
