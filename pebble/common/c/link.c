@@ -1,6 +1,6 @@
 #include "link.h"
 
-#define WAITING (FOR_APP ? 9 : 8)
+#define WAITING (FOR_APP ? 10 : 8)
 #define OUTBOX 256
 #define HELLO_AFTER 2500  // the script says it is ready by itself, unless that came too early for us
 #define PATIENCE 30000
@@ -128,6 +128,12 @@ static void want_script(void) {
   greet();
 }
 
+// The bit for it in what the app answers.
+static uint8_t which(uint8_t type, const uint8_t *body) {
+  type &= ~BY_APP;
+  return type == ASK_ROUTE ? ROUTE_BIT + *body : type == ASK_LIST ? LIST_BIT + *body : type;
+}
+
 void link_forget(uint8_t type) {
   Waiting *w = find(type);
   if (w) clear(w);
@@ -150,7 +156,7 @@ void link_send(uint8_t type, const void *body, int length) {
   memcpy(copy, body, length);
   *w = (Waiting) { .type = type, .body = copy, .length = length, .turn = ++s_turn };
   if (!for_app(w)) want_script();
-  else if (with_app(type) && !link_by_app(type == (ASK_ROUTE | BY_APP) ? ROUTE_BIT + copy[0] : type & ~BY_APP)) fail(w);
+  else if (with_app(type) && !link_by_app(which(type, copy))) fail(w);
   pump();
 }
 
@@ -265,6 +271,15 @@ static bool script_said(uint8_t type, const uint8_t *body, int length) {
   return asked || !in_parts(about);
 }
 
+// The script and the app speak to each other through the watch, which does not wait for an answer. What it cannot
+// pass on now is lost, and whoever wants something says so again.
+static void pass_on(uint8_t type, const uint8_t *body, int length) {
+  for (Waiting *w = s_waiting; w < s_waiting + WAITING; w++) {
+    if (w->type) return;
+  }
+  if (link_by_app(ASK_LINE) && length <= LINK_MOST) send(with_app(type) ? ASK_LINE : ASK_LINE | BY_APP, body, length);
+}
+
 // --- What the system says
 
 // What was on its way, if it has not been asked anew since.
@@ -282,7 +297,7 @@ static void on_sent(DictionaryIterator *out, void *context) {
     else w->heard = w->went == (for_app(w) ? w->type | BY_APP : w->type);
   }
   // One question in the place of another gives it no more time.
-  if (with_app(s_sending) && !s_owes) {
+  if (with_app(s_sending) && s_sending != (ASK_LINE | BY_APP) && !s_owes) {
     s_owes = true;
     expect_app();
   }
@@ -330,7 +345,8 @@ static void on_received(DictionaryIterator *in, void *context) {
     s_failures = s_hellos = 0;
     set_state(LINK_THERE);
   }
-  if (told) s_take(type, body, length);
+  if (FOR_APP && (type & 0x3f) == ASK_LINE) pass_on(type, body, length);
+  else if (told) s_take(type, body, length);
   if (FOR_APP || type == TELL_READY) pump();
 }
 

@@ -7,6 +7,7 @@
 #define DRAWS (1u << ASK_TILES | 1u << ASK_KEEP)
 #define ROUTE(from) (1u << (ROUTE_BIT + (from)))
 #define ALONE (1u << ASK_PHONE | ROUTE(ROUTE_PHONE))  // what the app alone is asked, and always answers
+#define LIBRARY (1u << ASK_LINE | 1u << (LIST_BIT + LIST_YOURS) | ROUTE(ROUTE_YOURS) | ROUTE(ROUTE_RECORDED))
 #define INBOX 4101
 static const Side NONE = { .there = false }, SCRIPT = { .there = true, .ack = 30, .ready = 500, .answer = 150, .next = 60 },
   APP = { .there = true, .ack = 45, .ready = 600, .answer = 40, .next = 60, .answers = DRAWS | ALONE };
@@ -25,7 +26,7 @@ static void take(uint8_t type, const uint8_t *body, int length) {
   if (type & BY_APP) {
     bool sorry = type == (TELL_SORRY | BY_APP);
     uint8_t about = sorry ? body[0] : type & 0x3f;
-    CHECK(about == ASK_PHONE || about == ASK_ROUTE, "%x is told as the app's", type);
+    CHECK(about == ASK_PHONE || about == ASK_ROUTE || about == ASK_LIST, "%x is told as the app's", type);
     (sorry ? s_refused : s_theirs)[about]++;
     if (sorry) s_why = body[1];
     link_forget(about | BY_APP);  // as whoever asked it does
@@ -39,6 +40,7 @@ static void take(uint8_t type, const uint8_t *body, int length) {
     s_sorry[body[0]]++;
     return;
   }
+  CHECK(type != TELL_LINE, "that was for the app");
   s_took[type & 15]++;
   if (type != TELL_TILES && type != TELL_KEEP) return;
   for (int n; length > 0; body += 7 + n, length -= 7 + n) {
