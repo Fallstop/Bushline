@@ -8,6 +8,13 @@ Steps, done in order:
     at LAT,LON[,M]       put the phone there, M metres up
     lost MESSAGE         the phone has no position, and says so: "Location permission not granted"
     walk FILE,KMH,S      move the phone along a line of [[lat, lon], ...] for S seconds
+    app WHAT             Bushline's own app on the phone, beside the phone script:
+        from FILE            it is there, and answers from this pack of the map
+        lacks 4,8,16         it has no tiles of so many metres a pixel. 0: it has them all
+        silent[,N]           it hears all and answers nothing, once it has given N more tiles
+        dead[,N]             the phone refuses messages for it, from then on
+        off                  it is not on the phone
+        on                   it is there again, newly started
     press BUTTON         up, down, select or back
     hold BUTTON          the same for 0.8 s
     tap X,Y              touch the screen
@@ -51,6 +58,7 @@ class Emulator:
         self.tmp = self.home / "tmp"
         self.data = self.home / "data"
         self.position = self.home / "position.json"
+        self.app_file = self.home / "app.json"
         self.log = self.home / "log.txt"
         self.tmp.mkdir(parents=True, exist_ok=True)
         sdk = self.data / "pebble-sdk"
@@ -65,6 +73,7 @@ class Emulator:
             "PEBBLE_QEMU_PATH": str(HERE / "qemu"),
             "PYTHONPATH": str(HERE / "phone"),
             "EMU_POSITION": str(self.position),
+            "EMU_APP": str(self.app_file),
         }
 
     def pebble(self, *args, cwd=PEBBLE, quiet=True):
@@ -99,9 +108,28 @@ class Emulator:
         self.phone_says({"latitude": lat, "longitude": lon, "accuracy": 8, "altitude": height, "heading": course, "speed": speed})
 
     def phone_says(self, what):
-        new = self.position.with_suffix(".new")
-        new.write_text(json.dumps(what))
-        new.replace(self.position)
+        put(self.position, what)
+
+    def app(self, what, value):
+        """What phone/bushline.py is to do."""
+        uuid = json.loads((PEBBLE / "app/pebble.json").read_text())["pebble"]["uuid"]
+        now = json.loads(self.app_file.read_text()) if self.app_file.exists() else {"pack": None, "lacks": []}
+        now |= {"uuid": uuid, "after": 0}
+        what, _, after = what.partition(",")
+        match what:
+            case "from":
+                now |= {"pack": str(Path(value).resolve()), "state": "on"}
+            case "lacks":
+                now["lacks"] = [int(unit) for unit in value.split(",")]
+            case "silent" | "dead":
+                now |= {"state": what, "after": int(after or 0)}
+            case "on" | "off":
+                now["state"] = what
+            case _:
+                raise SystemExit(f"The app cannot be {what!r}")
+        if not now["pack"]:
+            raise SystemExit("Say first what the app has: app from FILE")
+        put(self.app_file, now)
 
     def walk(self, file, kmh, seconds):
         line = json.loads(Path(file).read_text())
@@ -175,6 +203,13 @@ class Emulator:
         self.pebble("kill")
 
 
+def put(file, what):
+    """All of it at once, for the phone may be reading."""
+    new = file.with_suffix(".new")
+    new.write_text(json.dumps(what))
+    new.replace(file)
+
+
 def main():
     if len(sys.argv) < 3:
         raise SystemExit(__doc__)
@@ -187,6 +222,7 @@ def main():
             case "install": emulator.install(value)
             case "at": emulator.at(*numbers(value))
             case "lost": emulator.phone_says({"message": value})
+            case "app": emulator.app(value, steps.pop(0) if value in ("from", "lacks") else None)
             case "walk":
                 file, kmh, seconds = value.split(",")
                 emulator.walk(file, float(kmh), float(seconds))

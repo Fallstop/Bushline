@@ -1,7 +1,8 @@
 """Loaded into the emulator's phone by emu.py. There, watchPosition answers once
 and never again. This makes it answer as often as it is asked to, from the file
 emu.py writes, with the height, speed and course a real phone gives. A file with
-a message in it is a phone that will not say, and ends the watch as Android does."""
+a message in it is a phone that will not say, and ends the watch as Android does.
+bushline.py adds Bushline's own app to the phone."""
 
 import importlib.abc
 import importlib.util
@@ -9,7 +10,7 @@ import json
 import os
 import sys
 
-MODULE = "pypkjs.javascript.navigator.geolocation"
+import bushline
 
 
 def patch(module):
@@ -53,17 +54,20 @@ def patch(module):
     module.Geolocation.clearWatch = clear
 
 
+PATCHES = {"pypkjs.javascript.navigator.geolocation": patch, "pypkjs.runner": bushline.patch}
+
+
 class Finder(importlib.abc.MetaPathFinder):
     def find_spec(self, name, path, target=None):
-        if name != MODULE:
+        if name not in PATCHES:
             return None
-        sys.meta_path.remove(self)
+        change = PATCHES.pop(name)
         spec = importlib.util.find_spec(name)
         run = spec.loader.exec_module
 
         def exec_module(module):
             run(module)
-            patch(module)
+            change(module)
 
         spec.loader.exec_module = exec_module
         return spec
