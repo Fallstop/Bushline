@@ -30,10 +30,12 @@ pub fn read_linz(folder: str) -> Input needs { std.sys.Fs, std.tasks.Tasks, linz
     let parts = parts_of(folder)?
     let input = Input { lines: Lines.new(), names: [], barriers: Lines.new() }
     let names: Map<str, u32> = Map.new()
-    // A few to a worker at a time, so that not all of them lie in memory twice.
+    // A few at a time, so that not all of them lie in memory twice.
+    let width = std.tasks.Tasks.width()
+    let round = std.num.min(3 * width, std.num.max(width, 12))
     let from: u64 = 0
     while from < parts.len() {
-        let to = std.num.min(from + 3 * std.tasks.Tasks.width(), parts.len())
+        let to = std.num.min(from + round, parts.len())
         let read = std.tasks.par_map_dynamic(parts[from..to], 1) { part => part_read(folder, part) }
         for part in move read { add_input(mut input, (move part)?, mut names) }
         from = to
