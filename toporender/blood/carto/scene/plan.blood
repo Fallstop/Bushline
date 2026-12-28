@@ -86,7 +86,6 @@ priv enum DrawWhat {
 }
 
 /// `MarkersDef` with its symbol found, and for one that bends its strokes: a span of `Plan.bends`.
-@derive(Copy)
 priv struct MarkersPlan {
     symbol: u32
     placement: Placement
@@ -109,7 +108,6 @@ priv struct BendPlan { pen: Pen, blend: topo.Blend, strokes: topo.Span }
 priv struct SymbolStrokes { points: Vec<Spot>, runs: Vec<topo.Span> }
 
 /// `TextDef` compiled.
-@derive(Copy)
 priv struct LabelPlan {
     text: u32
     font: u32

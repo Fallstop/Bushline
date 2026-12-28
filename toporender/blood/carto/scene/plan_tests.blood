@@ -28,6 +28,11 @@ test "colours are names of the palette or hex" {
     for name in ["Red", "0a0b0c", "#0a0b0g", ""] { assert (try sheet.colour(name)).ok() is .None }
 }
 
+test "black is printed over what lies beneath and other colours knock it out" {
+    assert blend_of(.KnockOut, true) == .Overprint && blend_of(.KnockOut, false) == .KnockOut
+    assert blend_of(.Overprint, false) == .Overprint
+}
+
 test "layers that cut by the same shapes share them" {
     let (a, b, c) = (plot_layer("a", "db.a", [plot_stroke(1)]), plot_layer("b", "db.b", [plot_stroke(1)]), plot_layer("c", "db.c", [plot_stroke(1)]))
     a.cut = [MaskDef { source: "db.lakes" }, MaskDef { source: "db.roads", buffer: .Some(0.5) }]

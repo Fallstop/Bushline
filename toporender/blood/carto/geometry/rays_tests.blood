@@ -41,6 +41,24 @@ test "a ray meets first what it does when all lines are tried" (seed: u64) {
     }
 }
 
+/// The direction of what a ray north from (5.5, 0.5) meets.
+priv fn plot_met(lines: [Vec<topo.Ground>]) -> Option<topo.Ground> {
+    let rays = rays_new()
+    rays_clear(mut rays, 1.0)
+    for line in lines { rays_add(mut rays, line) }
+    rays_sort(mut rays)
+    rays_hit(rays, plot_at(5.5, 0.5), plot_at(0.0, 1.0), 0.0, 2.0).along
+}
+
+test "of two sides as near, the one whose first cell comes first is met" {
+    // They cross where the ray does, half a metre up, and the sloping one begins a cell lower. A line that is far off makes
+    // the stored cells so coarse that both are in the same ones.
+    let (level, slope, far) = (plot([0.0, 1.0, 10.0, 1.0]), plot([4.0, 0.25, 7.0, 1.75]), plot([0.0, 90.0, 40000.0, 40000.0]))
+    let up: Option<topo.Ground> = .Some(plot_at(3.0 / hypot(3.0, 1.5), 1.5 / hypot(3.0, 1.5)))
+    assert plot_met([level.clone(), slope.clone()]) == up && plot_met([slope.clone(), level.clone()]) == up
+    assert plot_met([level.clone(), slope.clone(), far.clone()]) == up && plot_met([slope.clone(), level.clone(), far.clone()]) == up
+}
+
 test "of two sides as near, the one added first is met" {
     let rays = rays_new()
     rays_clear(mut rays, 1.0)

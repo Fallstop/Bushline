@@ -20,9 +20,11 @@ test "sines and cosines of degrees are the nearest numbers there are" {
 }
 
 test "the angle of a point is the nearest number there is" {
-    let cases: [(f64, f64, u64); 8] = [
+    let cases: [(f64, f64, u64); 11] = [
         (1.0, 1.0, 0x3fe921fb54442d18), (-3.0, 4.0, 0xbfe4978fa3269ee1), (2.5, -0.001, 0x3ff9239ec2716790), (-1e-09, -7.0, 0xc00921fb543f4483)
         (1234.5, 6.75, 0x3ff90b95fb4fa2fe), (0.1, 0.3, 0x3fd4978fa3269ee2), (-5.5, -5.4999, 0xc002d977bb0708d9), (3e-05, 8.0, 0x3ecf75104d547b48)
+        // `std` is a bit out at these.
+        (-4.14, 19.27, 0xbfcb1686162c823b), (15.89, -16.3, 0x4002f391ed29ce3d), (-16.63, 2.87, 0xbff665fd91ee2571)
     ]
     for (y, x, angle) in cases {
         assert atan2(y, x).to_bits() == angle

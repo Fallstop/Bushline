@@ -119,9 +119,10 @@ priv fn rays_hit(r: Rays, p: topo.Ground, way: topo.Ground, skip: f64, reach: f6
                 let u = (w.x * e.y - w.y * e.x) / den
                 let v = (w.x * way.y - w.y * way.x) / den
                 if !(u > skip && u <= best && v >= 0.0 && v <= 1.0) || i == met { continue }
+                // Of those with the same first cell the one added first is come to first.
                 let first = ray_first(ray, ray_cells(r, a, b))
                 if first is .None { continue }
-                if u == best && (met == std.u32.MAX || !ray_before(first, i, ray_first(ray, ray_cells(r, r.from[met], r.to[met])), met)) { continue }
+                if u == best && (met == std.u32.MAX || !ray_before(first, ray_first(ray, ray_cells(r, r.from[met], r.to[met])))) { continue }
                 best = u
                 met = i
             }
@@ -140,9 +141,7 @@ priv fn rays_hit(r: Rays, p: topo.Ground, way: topo.Ground, skip: f64, reach: f6
     .Some((std.num.max(ray.x0, side.x0), std.num.max(ray.y0, side.y0)))
 }
 
-priv fn ray_before(a: Option<(i64, i64)>, i: u32, b: Option<(i64, i64)>, k: u32) -> bool {
+priv fn ray_before(a: Option<(i64, i64)>, b: Option<(i64, i64)>) -> bool {
     let (.Some((ax, ay)), .Some((bx, by))) = (a, b) else { return false }
-    if ax != bx { return ax < bx }
-    if ay != by { return ay < by }
-    i < k
+    ax < bx || ax == bx && ay < by
 }

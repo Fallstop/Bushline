@@ -85,6 +85,8 @@ test "lines are cut by what a layer keeps clear of, and kept where it stays with
     let scene = plot_scene([plain, stitched, kept, none], tables)?
     assert scene.marks.len() == 4
     assert stroke_lines(scene, 0) == [plot([100.0, 100.0, 120.0, 100.0]), plot([130.0, 100.0, 200.0, 100.0])]
+    // The area is that of the pieces, half the width and 0.2 mm more.
+    assert scene.marks[0].area == plot_box(99.75, 99.75, 200.25, 100.25) && scene.marks[2].area == plot_box(129.75, 99.75, 200.25, 100.25)
     // Dashes go on across the gap, so each piece is a mark that says how far along its line it starts.
     for (i, start, line) in [(1u64, 0.0f64, plot([100.0, 100.0, 120.0, 100.0])), (2, 30.0, plot([130.0, 100.0, 200.0, 100.0]))] {
         assert stroke_lines(scene, i) == [line.clone()]
