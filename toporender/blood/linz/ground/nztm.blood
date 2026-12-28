@@ -36,6 +36,12 @@ priv fn nztm_e() -> f64 { 2.0 * NZTM_N.sqrt() / (1.0 + NZTM_N) }
 
 priv fn nztm_atanh(x: f64) -> f64 needs { Libm } { 0.5 * Libm.log1p(2.0 * x / (1.0 - x)) }
 
+priv fn nztm_sin_cos(x: f64) -> (f64, f64) needs { Libm } {
+    let (sin, cos) = (0.0f64, 0.0f64)
+    Libm.sincos(x, mut sin, mut cos)
+    (sin, cos)
+}
+
 /// Radians east of the central meridian. West longitudes are the Chatham Islands, which lie east of it.
 priv fn nztm_longitude(lng: f64) -> f64 {
     let east = lng - NZTM_LON0
@@ -52,13 +58,15 @@ priv fn nztm_isometric(phi: f64) -> f64 needs { Libm } {
 /// NZTM of an isometric latitude, and radians east of the central meridian.
 priv fn nztm_of(psi: f64, lam: f64) -> topo.Ground needs { Libm } {
     let t = Libm.sinh(psi)
-    let xi = Libm.atan(t / Libm.cos(lam))
-    let eta = nztm_atanh(Libm.sin(lam) / (1.0 + t * t).sqrt())
+    let (sin, cos) = nztm_sin_cos(lam)
+    let xi = Libm.atan(t / cos)
+    let eta = nztm_atanh(sin / (1.0 + t * t).sqrt())
     let (x, y) = (eta, xi)
     for j in 0..3 {
         let k = 2.0 * (j.to_f64() + 1.0)
-        x += NZTM_ALPHA[j] * Libm.cos(k * xi) * Libm.sinh(k * eta)
-        y += NZTM_ALPHA[j] * Libm.sin(k * xi) * Libm.cosh(k * eta)
+        let (sin, cos) = nztm_sin_cos(k * xi)
+        x += NZTM_ALPHA[j] * cos * Libm.sinh(k * eta)
+        y += NZTM_ALPHA[j] * sin * Libm.cosh(k * eta)
     }
     topo.Ground { x: NZTM_EAST + NZTM_RADIUS * x, y: NZTM_NORTH + NZTM_RADIUS * y }
 }
@@ -74,12 +82,14 @@ pub fn from_nztm(g: topo.Ground) -> topo.LngLat needs { Libm } {
     let (up, along) = (xi, eta)
     for j in 0..3 {
         let k = 2.0 * (j.to_f64() + 1.0)
-        up -= NZTM_BETA[j] * Libm.sin(k * xi) * Libm.cosh(k * eta)
-        along -= NZTM_BETA[j] * Libm.cos(k * xi) * Libm.sinh(k * eta)
+        let (sin, cos) = nztm_sin_cos(k * xi)
+        up -= NZTM_BETA[j] * sin * Libm.cosh(k * eta)
+        along -= NZTM_BETA[j] * cos * Libm.sinh(k * eta)
     }
-    let chi = Libm.asin(Libm.sin(up) / Libm.cosh(along))
+    let (sin, cos) = nztm_sin_cos(up)
+    let chi = Libm.asin(sin / Libm.cosh(along))
     let phi = chi
     for j in 0..3 { phi += NZTM_DELTA[j] * Libm.sin(2.0 * (j.to_f64() + 1.0) * chi) }
-    let lng = NZTM_LON0 + Libm.atan(Libm.sinh(along) / Libm.cos(up)) * (180.0 / std.f64.PI)
+    let lng = NZTM_LON0 + Libm.atan(Libm.sinh(along) / cos) * (180.0 / std.f64.PI)
     topo.LngLat { lng: if lng > 180.0 { lng - 360.0 } else { lng }, lat: phi * (180.0 / std.f64.PI) }
 }
