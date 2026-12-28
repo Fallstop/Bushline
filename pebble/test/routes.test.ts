@@ -142,6 +142,9 @@ test('the way back is the walk so far turned round, without the rests', async ()
   assert.deepEqual(routes.rows().map((row) => [row.id, row.kind, row.name, row.note]), [[88, KIND.recorded, 'Walk', 'Tue 10 Nov, 2.10 km, 2 h 5 min']]);
   all[0].name = 'Routeburn Falls Hut, Mon 9 Nov, 16:05';
   assert.deepEqual([routes.rows()[0].name, routes.rows()[0].note], ['Routeburn Falls Hut', 'Mon 9 Nov, 16:05, 2.10 km']);
+  // Too long for a route, whose name ends with a whole word then.
+  all[0].name = 'Upper Travers Valley and Blue Lake Hut, Mon 9 Nov';
+  assert.equal(decode(await ask(routes, ROUTE.recorded, 88) as Uint8Array).name, 'Upper Travers Valley and Blue Lake Hut');
 });
 
 test('the way back is reckoned at the pace of the way here, less its rests and gaps', async () => {
@@ -182,6 +185,9 @@ test('a GPX file becomes routes, with its places for stops and its gaps marked',
   routes.rename(gap.id, 'Ōtaki – high route');
   assert.equal(routes.rows()[0].name, 'Ōtaki - high route');
   assert.equal(decode(await ask(routes, ROUTE.yours, gap.id) as Uint8Array).name, 'Ōtaki - high route');
+  routes.rename(gap.id, 'Ōtaki Forks to Kime Hut by the high route');
+  assert.equal(decode(await ask(routes, ROUTE.yours, gap.id) as Uint8Array).name, 'Ōtaki Forks to Kime Hut by the high');
+  assert.equal(routes.rows()[0].name, 'Ōtaki Forks to Kime Hut by the high route');
   routes.remove(gap.id);
   assert.equal(await ask(routes, ROUTE.yours, gap.id), SORRY.gone);
   assert.deepEqual(start().own(), added);

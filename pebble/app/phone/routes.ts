@@ -26,7 +26,7 @@ const ROOM = 100000;            // characters of localStorage for all of them
 const INDEX = 'routes';
 const CLOSED = 0x80, ALERT = 0x40, ASIDE = 0x20;  // with the kind of a stop
 const ASIDE_M = 100;            // off the line, for a stop to be a turn-off
-
+const NAME = 40;                // bytes of a route's own
 
 /** `given`: Bushline has it in its Library. */
 export interface OwnRoute { id: number; name: string; metres: number; climb: number; minutes: number; given?: boolean }
@@ -143,7 +143,7 @@ export class Routes {
 
   private async recorded(started: number): Promise<Uint8Array> {
     const walk = this.walks.all().filter((one) => one.started === started)[0];
-    return encodeSimplified(await this.describe(smoothed(this.walked(started)), { name: walk ? walk.name : 'Walk', metres: walk?.metres, loops: true }));
+    return encodeSimplified(await this.describe(smoothed(this.walked(started)), { name: walk ? shorten(walk.name, NAME) : 'Walk', metres: walk?.metres, loops: true }));
   }
 
   private walked(started: number): Line {
@@ -207,7 +207,7 @@ export class Routes {
       if (metres < 2 * FILE_GATE_M) continue;
       // One too long for the watch is told of before the wait for its heights.
       encodeSimplified({ name: called, metres, climb: 0, descent: 0, minutes: 0, loop: false, points: line.points, heights: [], stops: [], marks: [] }, COARSEST_M);
-      const route = await this.describe(line, { name: called, waypoints, loops: true }, Math.max(0, asked + PATIENCE_MS - Date.now()));
+      const route = await this.describe(line, { name: shorten(called, NAME), waypoints, loops: true }, Math.max(0, asked + PATIENCE_MS - Date.now()));
       const bytes = encodeSimplified(route, COARSEST_M), blob = toBase64(bytes), [e, n] = line.points[0];
       names.push(called);
       added.push({ blob, route: {
@@ -238,7 +238,7 @@ export class Routes {
     const index = this.index(), route = index.filter((one) => one.id === id)[0], blob = this.store.get<string>('route/' + id);
     const called = plain(name);
     if (!route || !blob || !called) return;
-    const next = toBase64(renamed(fromBase64(blob), called));
+    const next = toBase64(renamed(fromBase64(blob), shorten(called, NAME)));
     route.name = called;
     route.size = next.length;
     if (this.store.set('route/' + id, next)) this.store.set(INDEX, index);
