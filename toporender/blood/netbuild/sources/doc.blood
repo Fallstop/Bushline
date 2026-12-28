@@ -1,0 +1,60 @@
+namespace netbuild
+
+/// Reads the tracks of Bushline's `doc-tracks.geojson` (see docs/doc-national.md).
+pub fn read_tracks(json: [u8]) -> Vec<Track> needs { linz.Libm } fails { carto.SourceError } {
+    try {
+        let features = std.json.Cursor.new(json).field("features")?
+        let out: Vec<Track> = []
+        while features.next_elem()? is .Some(feature) { out.push(track_of(feature)?) }
+        out
+    } catch {
+        e => fail carto.SourceError { why: e.format_in(json) }
+    }
+}
+
+priv fn track_of(feature: std.json.Cursor) -> Track needs { linz.Libm } fails { std.json.Bad } {
+    let about = feature.field("properties")?
+    let says = about.opt_field("characteristics")?
+    let category: u8 = match characteristic(says, "WEB_CATEGORY_TRACK")? ?? "Tramping track" {
+        "Route" => 3
+        "Tramping track" => 2
+        _ => 1
+    }
+    let closed = characteristic(says, "USER_STATUS")? == .Some("CLSD")
+    let parts: Vec<Vec<net.Ground>> = []
+    if feature.opt_field("geometry")? is .Some(shape) {
+        let lines = shape.field("coordinates")?
+        match shape.field("type")?.as_str()? {
+            "LineString" => add_part(move lines, mut parts)?
+            "MultiLineString" => while lines.next_elem()? is .Some(line) { add_part(move line, mut parts)? }
+            _ => {}
+        }
+    }
+    Track { name: trimmed(about.opt_str("name")? ?? "").to_owned(), category, closed, parts }
+}
+
+/// DOC keeps a list for each characteristic, whose first entry is what it says; often that is null.
+priv fn characteristic(says: Option<std.json.Cursor>, key: str) -> Option<str> fails { std.json.Bad } {
+    let .Some(all) = says else { return .None }
+    let .Some(list) = all.opt_field(key)? else { return .None }
+    let .Some(first) = list.next_elem()? else { return .None }
+    if first.kind()? == .Null { .None } else { .Some(first.as_str()?) }
+}
+
+/// Adds a line given in longitude and latitude, without points that repeat the one before, if two are left.
+priv fn add_part(move line: std.json.Cursor, mut parts: Vec<Vec<net.Ground>>) needs { linz.Libm } fails { std.json.Bad } {
+    let part: Vec<net.Ground> = []
+    while line.next_elem()? is .Some(at) {
+        let g = linz.to_nztm(topo.LngLat { lng: coordinate(at, 0)?, lat: coordinate(at, 1)? })
+        let p = net.Ground { x: g.x, y: g.y }
+        if part.is_empty() || part[part.len() - 1] != p { part.push(p) }
+    }
+    if part.len() >= 2 { parts.push(part) }
+}
+
+priv fn coordinate(at: std.json.Cursor, i: u64) -> f64 fails { std.json.Bad } {
+    let value = at.index(i)?
+    // Only to refuse what is no number.
+    let _ = value.as_f64()?
+    number_of(value.raw()?)
+}

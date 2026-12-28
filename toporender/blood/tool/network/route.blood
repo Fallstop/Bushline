@@ -15,4 +15,106 @@ pub struct RouteArgs {
 }
 
 /// `topo route`: the way between two points, by kinds of line.
-priv fn run_route(args: RouteArgs) fails { Trouble } { fail Trouble { why: "route is not written yet" } }
+priv fn run_route(args: RouteArgs)
+needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, linz.Libm }
+fails { std.sys.IoError, Trouble }
+{
+    let (from, to) = (route_point(args.from)?, route_point(args.to)?)
+    let profile = net.Profile.foot()
+    if args.closed { profile.closed = 1.0 }
+    let walk = walk_between(args.net, from, to, move profile)?
+    let route: view net.Route = walk.route
+    let straight = net.hypot(from.x - to.x, from.y - to.y)
+    let note = if route.followed { "" } else { " (straight: the network does not help)" }
+    let text = "${fixed(route.metres / 1000.0, 2)} km$note, ${fixed(straight / 1000.0, 2)} km in a straight line\n"
+    for run in route.runs {
+        text.push("  ")
+        std.text.push_pad_start(mut text, fixed(run.metres, 0), 7, std.text.Char(' '))
+        text.push(" m  ${run.class.name()}")
+        if run.name is .Some(name) { text.push(", $name") }
+        text.push(if run.flags & net.FLAG_CLOSED != 0 { " (closed)\n" } else { "\n" })
+    }
+    text.push("${walk.tiles} tiles and ${fixed(walk.bytes.to_f64() / 1e3, 0)} kB read, ${walk.settled} junctions settled, ${fixed(walk.ns.to_f64() / 1e6, 1)} ms\n")
+    std.sys.Stdio.write_out(text)?
+    if args.geojson is .Some(file) { write_file(file, std.bytes.of_str(std.json.encode(way_features(route))))? }
+}
+
+/// "lat,lon" in degrees, or "east,north" in NZTM metres, which are never as small as a latitude.
+priv fn route_point(text: str) -> net.Ground needs { linz.Libm } fails { Trouble } {
+    let at: Vec<f64> = []
+    for word in text.split(",") {
+        let v = std.num.parse_f64(word.trim()) catch { _ => fail Trouble { why: "`$text` is not two numbers" } }
+        at.push(v)
+    }
+    if at.len() != 2 || !at[0].is_finite() || !at[1].is_finite() { fail Trouble { why: "`$text` is not two numbers" } }
+    if at[0].abs() > 90.0 { return net.Ground { x: at[0], y: at[1] } }
+    let p = linz.to_nztm(topo.LngLat { lng: at[1], lat: at[0] })
+    net.Ground { x: p.x, y: p.y }
+}
+
+/// A way, and what it took to find it.
+priv struct Walk { route: net.Route, tiles: u64, bytes: u64, settled: u64, ns: u64 }
+
+/// Reads the file as a device does: its header, and then only the tiles that the search asks for.
+priv fn walk_between(
+    file: str, from: net.Ground, to: net.Ground, move profile: net.Profile
+) -> Walk needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, Trouble } {
+    let fd = std.sys.Fs.open(file, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    try {
+        let prefix = std.sys.Fs.read_exact_at(fd, 0, std.num.min(std.sys.Fs.size(fd)?, net.PREFIX))?
+        let bytes = net.Header.len_of(prefix)?
+        let graph = net.Graph.new(net.Header.read(net_part(fd, 0, bytes)?)?)
+        let start = std.sys.Clock.now()
+        let search = net.Search.new(graph.header.grid, from, to, move profile)
+        loop {
+            match search.run(graph) {
+                .Need(tiles) => for tile in tiles {
+                    let entry = graph.header.tiles[tile.to_u64()]
+                    graph.insert(tile, net_part(fd, entry.offset, entry.len)?)?
+                    bytes += entry.len
+                }
+                .Done(route) => return Walk { route, tiles: graph.loaded(), bytes, settled: search.settled, ns: std.sys.Clock.now() - start }
+            }
+        }
+    } catch {
+        std.sys.IoError { kind, .. } => fail std.sys.IoError { path: file.clone(), kind }
+        e => fail net_trouble(file, e)
+    }
+}
+
+/// Some bytes of a network file, which must have them.
+priv fn net_part(fd: std.os.Fd, at: u64, len: u64) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError, net.NetError } {
+    let size = std.sys.Fs.size(fd)?
+    if at > size || len > size - at { fail .Truncated }
+    std.sys.Fs.read_exact_at(fd, at, len)?
+}
+
+@derive(std.Json)
+priv struct WayFeatures { features: Vec<WayFeature>, @std.Json(rename: "type") kind: str = "FeatureCollection" }
+
+@derive(std.Json)
+priv struct WayFeature { geometry: WayLine, properties: WayRun, @std.Json(rename: "type") kind: str = "Feature" }
+
+/// Places as longitude and latitude, to a millionth of a degree.
+@derive(std.Json)
+priv struct WayLine { coordinates: Vec<Vec<f64>>, @std.Json(rename: "type") kind: str = "LineString" }
+
+@derive(std.Json)
+priv struct WayRun { class: str, metres: f64, name: Option<str> }
+
+priv fn way_features(route: net.Route) -> WayFeatures needs { linz.Libm } {
+    let features: Vec<WayFeature> = []
+    for run in route.runs {
+        let coordinates: Vec<Vec<f64>> = []
+        for p in run.points {
+            let at = linz.from_nztm(topo.Ground { x: p.x, y: p.y })
+            coordinates.push([(at.lng * 1e6).round() / 1e6, (at.lat * 1e6).round() / 1e6])
+        }
+        features.push(WayFeature {
+            geometry: WayLine { coordinates }
+            properties: WayRun { class: run.class.name(), metres: run.metres.round(), name: run.name.clone() }
+        })
+    }
+    WayFeatures { features }
+}

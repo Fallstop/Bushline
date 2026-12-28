@@ -1,0 +1,125 @@
+namespace netbuild
+
+/// An edge of whole pieces, the next going on where one ends: `Chains.steps` from `first` up to `last`.
+@derive(Copy)
+priv struct Chain { priv a: u32, priv b: u32, priv first: u32, priv last: u32, priv attr: net.Attr }
+
+/// Edges joined through the junctions they only pass through. A step is twice a piece's number, and one more where the
+/// edge runs from the piece's end to its start.
+priv struct Chains { priv chains: Vec<Chain>, priv steps: Vec<u32> }
+
+priv fn chains_of(p: Pieces) -> Chains {
+    let m = meets_of(p)
+    let used = Vec.filled<bool>(p.pieces.len(), false)
+    let out = Chains { chains: Vec.with_capacity<Chain>(p.pieces.len()), steps: Vec.with_capacity<u32>(p.pieces.len()) }
+    for i in 0..p.pieces.len() {
+        for end in [p.pieces[i].a, p.pieces[i].b] {
+            if !used[i] && !passes_through(p, m, end) { add_chain(p, m, end, i.to_u32(), mut used, mut out) }
+        }
+    }
+    // What is left are rings with no junction on them: any point will do.
+    for i in 0..p.pieces.len() { if !used[i] { add_chain(p, m, p.pieces[i].a, i.to_u32(), mut used, mut out) } }
+    out
+}
+
+/// Adds the edge that begins at a junction with a piece and goes on through every junction it only passes through.
+priv fn add_chain(p: Pieces, m: Meets, start: u32, piece: u32, mut used: Vec<bool>, mut out: Chains) {
+    let first = out.steps.len().to_u32()
+    let junction = start
+    let at = piece
+    loop {
+        used[at.to_u64()] = true
+        let e = p.pieces[at.to_u64()]
+        let back = e.a != junction
+        out.steps.push(2 * at + if back { 1 } else { 0 })
+        junction = if back { e.a } else { e.b }
+        if junction == start || !passes_through(p, m, junction) { break }
+        let both = meets_at(m, junction)
+        let next = if both[0] != at { both[0] } else { both[1] }
+        if used[next.to_u64()] { break }
+        at = next
+    }
+    out.chains.push(Chain { a: start, b: junction, first, last: out.steps.len().to_u32(), attr: p.pieces[piece.to_u64()].attr })
+}
+
+/// Writes over `out` the points of an edge.
+priv fn chain_line(l: Lines, p: Pieces, steps: [u32], mut out: Vec<net.Ground>) {
+    out.clear()
+    for step in steps {
+        let e = p.pieces[(step >> 1).to_u64()]
+        let mid = l.points[e.first.to_u64()..e.last.to_u64()]
+        let (a, b) = if step & 1 == 0 { (e.a, e.b) } else { (e.b, e.a) }
+        if out.is_empty() { out.push(p.at[a.to_u64()]) }
+        if step & 1 == 0 { add_points(mut out, mid) } else { for i in 0..mid.len() { out.push(mid[mid.len() - 1 - i]) } }
+        out.push(p.at[b.to_u64()])
+    }
+}
+
+/// The shapes of some edges on the lattice: the points between their junctions, edge after edge, and where each edge's
+/// end.
+priv struct Shapes { priv points: Vec<net.Place>, priv ends: Vec<u32>, priv km: [f64; 11] }
+
+/// Simplifies the edges and moves them onto the lattice.
+priv fn shapes_of(l: Lines, p: Pieces, edges: Chains, chains: [Chain], o: Options) -> Shapes {
+    let out = Shapes { points: [], ends: Vec.with_capacity<u32>(chains.len()), km: [0.0; 11] }
+    let line: Vec<net.Ground> = []
+    let kept: Vec<net.Ground> = []
+    let shaper = Shaper { keep: [], stack: [] }
+    for e in chains {
+        let steps = edges.steps.view_of()[e.first.to_u64()..e.last.to_u64()]
+        for step in steps { out.km[e.attr.class.code().to_u64()] += piece_metres(l, p, p.pieces[(step >> 1).to_u64()]) / 1000.0 }
+        chain_line(l, p, steps, mut line)
+        simplify(mut shaper, line, o.simplify, mut kept)
+        let from = out.points.len()
+        let before = o.grid.place(line[0])
+        for q in kept {
+            let place = o.grid.place(q)
+            if place != before { out.points.push(place) }
+            before = place
+        }
+        let last = o.grid.place(line[line.len() - 1])
+        while out.points.len() > from && out.points[out.points.len() - 1] == last { out.points.truncate(out.points.len() - 1) }
+        out.ends.push(out.points.len().to_u32())
+    }
+    out
+}
+
+/// The network of the edges, with the junctions still in use numbered.
+priv fn chains_finished(
+    l: Lines, p: Pieces, edges: Chains, move names: Vec<str>, o: Options, mut stats: Stats
+) -> net.write.Network needs { std.tasks.Tasks } {
+    let out = net.write.Network { nodes: [], edges: Vec.with_capacity<net.write.EdgeIn>(edges.chains.len()), points: [], names: move names }
+    let numbers = Vec.filled<u32>(p.at.len(), UNNUMBERED)
+    let shapes = std.tasks.par_map_dynamic(ranges_of(edges.chains.len(), 2048), 1) { r =>
+        shapes_of(l, p, edges, edges.chains.view_of()[r.0..r.1], o)
+    }
+    let points: u64 = 0
+    for shape in shapes { points += shape.points.len() }
+    out.points.reserve(points)
+    let edge: u64 = 0
+    for shape in move shapes {
+        let start = out.points.len().to_u32()
+        let from = start
+        for end in shape.ends {
+            let e = edges.chains[edge]
+            edge += 1
+            for n in [e.a, e.b] {
+                if numbers[n.to_u64()] == UNNUMBERED {
+                    numbers[n.to_u64()] = out.nodes.len().to_u32()
+                    out.nodes.push(o.grid.place(p.at[n.to_u64()]))
+                }
+            }
+            out.edges.push(net.write.EdgeIn {
+                a: numbers[e.a.to_u64()], b: numbers[e.b.to_u64()], class: e.attr.class, flags: e.attr.flags, name: e.attr.name
+                from, to: start + end
+            })
+            from = start + end
+        }
+        for place in shape.points { out.points.push(place) }
+        for class in 0..shape.km.len() { stats.km[class] += shape.km[class] }
+    }
+    stats.points = out.points.len()
+    stats.junctions = out.nodes.len()
+    stats.edges = out.edges.len()
+    move out
+}

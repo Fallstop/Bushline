@@ -1,0 +1,45 @@
+namespace netbuild
+
+/// A text without the white space round it.
+priv fn trimmed(text: str) -> view str {
+    let from: Option<u64> = .None
+    let to: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        let c = std.text.decode_char(text, at)
+        at += c.len
+        if std.text.is_whitespace(c.c) { continue }
+        if from is .None { from = .Some(at - c.len) }
+        to = at
+    }
+    text[from ?? 0..to]
+}
+
+/// LINZ writes road names in capitals: "MCRAE ROAD" to "McRae Road".
+priv fn title_of(name: str) -> str {
+    let out = ""
+    let words = name.split_views(" ")
+    for i in 0..words.len() {
+        if i > 0 { out.push(" ") }
+        add_title(words[i], mut out)
+    }
+    out
+}
+
+priv fn add_title(word: str, mut out: str) {
+    let letters: u64 = 0
+    for _ in word.chars() { letters += 1 }
+    let at: u64 = 0
+    if letters > 3 && std.text.ascii_upper(word.byte(0)) == 'M' && std.text.ascii_upper(word.byte(1)) == 'C' {
+        out.push("Mc")
+        at = 2
+    }
+    // After a hyphen or apostrophe the next letter is a capital again.
+    let start = true
+    while at < word.len() {
+        let c = std.text.decode_char(word, at)
+        std.text.push_char(mut out, if start { std.text.upper_char(c.c) } else { std.text.lower_char(c.c) })
+        start = c.c == '-' || c.c == '\''
+        at += c.len
+    }
+}

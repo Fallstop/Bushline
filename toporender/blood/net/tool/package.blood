@@ -1,4 +1,5 @@
-/// Looks into walking networks and asks them questions, to hold this reader against another.
+/// Checks and times the reader of walking networks: digests of every tile, tiles written again, lists of questions. What a
+/// person wants to know of a file, `topo net-info` and `topo route` tell.
 Package {
     name: "net.tool"
     version: "0.1.0"

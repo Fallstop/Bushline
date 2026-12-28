@@ -9,8 +9,11 @@ Package {
         Dep { name: "carto" }
         Dep { name: "linz", allow_ffi: true }
         Dep { name: "proof" }
+        Dep { name: "net" }
+        Dep { name: "netbuild", allow_ffi: true }
         Dep { name: "vulkan", allow_ffi: true }
     ]
+    test_deps: [Dep { name: "net.write" }]
     ffi: Ffi {
         symbols: ["ZSTD_*"]
         common: Link { libs: ["zstd"] }

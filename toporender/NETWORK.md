@@ -11,8 +11,7 @@ tool and the readers of source data is without I/O:
 |---|---|---|
 | `blood/net` | `crates/topo-net` | The file format, the tile reader and the router |
 | `blood/net/write` | `crates/topo-net` | Writing the file, cutting edges at tile boundaries |
-| `blood/net/make` | `crates/topo-netbuild` | Making a network of lines and DOC's tracks |
-| | `crates/topo-netbuild` | Reading the lines from the GeoPackage and DOC's GeoJSON |
+| `blood/netbuild` | `crates/topo-netbuild`, `topo network` | Reading LINZ's lines and DOC's tracks, and making a network of them |
 | `blood/net/web` | `crates/topo-net-web` | The browser module, with its JavaScript |
 | `blood/net/tool` | `topo net-info`, `topo route` | Looking into a file, and checks |
 
@@ -173,7 +172,7 @@ and no point or length was off by more than about 0.1 mm.
 ```sh
 cd blood
 PATH="$(sh ../../tooling/blood.sh):$PATH"
-blood test net net.write net.make net.tool net.web
+blood test net net.write net.tool net.web netbuild
 blood build net.tool.main --release -o out/net-tool
 out/net-tool info ../out/nz.tnk
 ```

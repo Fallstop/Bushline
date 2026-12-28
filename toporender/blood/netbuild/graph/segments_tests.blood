@@ -1,4 +1,4 @@
-namespace net.make
+namespace netbuild
 
 test "the nearest stretch is the one a look at all of them finds" (seed: u64) {
     let rng = std.rand.seeded(seed)
@@ -12,7 +12,7 @@ test "the nearest stretch is the one a look at all of them finds" (seed: u64) {
         }
         l.add(points, net.Attr { class: .FootTrack, flags: 0, name: net.NO_NAME }, 0.5)
     }
-    let index = segments_of(l)
+    let index = segments_of(l, 0)
     for _ in 0..50 {
         let p = net.Ground { x: rng.unit() * 2400.0 - 1200.0, y: rng.unit() * 2400.0 - 1200.0 }
         let r = rng.unit() * 200.0

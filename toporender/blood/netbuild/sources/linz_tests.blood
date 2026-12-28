@@ -1,0 +1,171 @@
+namespace netbuild
+
+/// A line and what its table says of it: the values of the columns behind the geometry, as SQL.
+priv struct Drawing { priv parts: Vec<Vec<net.Ground>>, priv says: str }
+
+priv fn drawing(says: str, parts: Vec<Vec<net.Ground>>) -> Drawing { Drawing { parts: parts.clone(), says: says.clone() } }
+
+priv fn hex(bytes: [u8]) -> str {
+    let out: Vec<u8> = []
+    for b in bytes { out.push_hex(b.to_u64(), 2, .Lower) }
+    out.to_str() ?? ""
+}
+
+/// A geometry of several lines in metres, as a GeoPackage has it.
+priv fn shape_of(parts: Vec<Vec<net.Ground>>) -> str {
+    let out = b"GP\x00\x01".to_vec()
+    out.push_u32_le(2193)
+    out.push(1)
+    out.push_u32_le(5)
+    out.push_u32_le(parts.len().to_u32())
+    for part in parts {
+        out.push(1)
+        out.push_u32_le(2)
+        out.push_u32_le(part.len().to_u32())
+        for p in part {
+            out.push_u64_le(p.x.to_bits())
+            out.push_u64_le(p.y.to_bits())
+        }
+    }
+    hex(out)
+}
+
+/// The one node of an R-tree, as SQLite writes it: a row's number and the box round it for each.
+priv fn node_of(drawings: [Drawing]) -> str {
+    let out: Vec<u8> = []
+    out.push_u16_be(0)
+    out.push_u16_be(drawings.len().to_u16())
+    for i in 0..drawings.len() {
+        let (low, high) = (net.Ground { x: std.f64.INFINITY, y: std.f64.INFINITY }, net.Ground { x: 0.0, y: 0.0 })
+        for part in drawings[i].parts {
+            for p in part {
+                low = net.Ground { x: low.x.min(p.x), y: low.y.min(p.y) }
+                high = net.Ground { x: high.x.max(p.x), y: high.y.max(p.y) }
+            }
+        }
+        out.push_u64_be(i + 1)
+        for edge in [low.x - 1.0, high.x + 1.0, low.y - 1.0, high.y + 1.0] { out.push_u32_be(edge.to_f32().to_bits()) }
+    }
+    hex(out)
+}
+
+/// Writes a GeoPackage where `read_linz` looks for it below `folder`. Each table has its columns behind the geometry.
+priv fn write_linz(folder: str, tables: Vec<(str, str, Vec<Drawing>)>) needs { std.sys.Fs } fails { std.sys.IoError, bsqlite.Error } {
+    std.sys.Fs.make_dir_all("$folder/topographic-data")?
+    let db = bsqlite.Database.open_rw("$folder/topographic-data/topographic-data.gpkg")?
+    defer bsqlite.Database.close(move db)
+    let sql: Vec<str> = [
+        "create table gpkg_geometry_columns(table_name text not null, column_name text not null, geometry_type_name text not null, srs_id integer not null, z tinyint not null, m tinyint not null)"
+        "begin"
+    ]
+    for (table, columns, drawings) in tables {
+        sql.push("insert into gpkg_geometry_columns values('$table', 'geom', 'MULTILINESTRING', 2193, 0, 0)")
+        sql.push("create table $table(fid integer primary key autoincrement not null, geom multilinestring$columns)")
+        sql.push("create table rtree_${table}_geom_node(nodeno integer primary key, data)")
+        for d in drawings { sql.push("insert into $table values(null, x'${shape_of(d.parts)}'${d.says})") }
+        sql.push("insert into rtree_${table}_geom_node values(1, x'${node_of(drawings)}')")
+    }
+    sql.push("commit")
+    for s in sql { let _ = db.exec(s)? }
+}
+
+priv const ROADS: str = ", name text, status text, surface text, highway_number text"
+priv const TRACKS: str = ", name text, status text, track_type text, subtype text"
+
+/// A line 100 m long from a place on the mainland.
+priv fn short_line(x: f64) -> Vec<Vec<net.Ground>> { [[at(1.75e6 + x, 5.4e6), at(1.75e6 + x + 100.0, 5.4e6)]] }
+
+/// Some lines of each kind.
+priv fn some_tables() -> Vec<(str, str, Vec<Drawing>)> {
+    let chathams: Vec<Vec<net.Ground>> = [[at(2.45e6, 5.1e6), at(2.45e6, 5.101e6)]]
+    [
+        ("road_line", ROADS, [
+            drawing(", ' MCRAE ROAD', null, 'sealed', null", short_line(0.0))
+            // Read after all of the mainland's.
+            drawing(", 'WAITANGI WHARF ROAD', null, 'metalled', null", chathams)
+            drawing(", 'SOUTHERN MOTORWAY', null, 'sealed', '1'", short_line(200.0))
+            drawing(", 'MCRAE ROAD', 'under construction', 'sealed', '1'", short_line(400.0))
+            drawing(", null, null, null, null", short_line(600.0))
+        ])
+        ("track_line", TRACKS, [
+            drawing(", 'Kepler Track ', null, 'route', 'vehicle'", short_line(0.0))
+            drawing(", '', 'closed', 'route', 'walking'", short_line(200.0))
+            drawing(", 'McRae Road', null, null, 'cycle_only'", short_line(400.0))
+            drawing(", null, 'open', null, null", short_line(600.0))
+        ])
+        ("ferry_line", "", [drawing("", short_line(0.0))])
+        ("bridge_line", "", [drawing("", short_line(50.0))])
+        ("tunnel_line", "", [])
+    ]
+}
+
+test "lines are read with their kind, name and state" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, linz.Libm } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        write_linz(dir.path(), some_tables())?
+        let input = read_linz(dir.path())?
+        // A name is kept once, whichever table it comes from.
+        assert input.names == ["McRae Road", "Southern Motorway", "Waitangi Wharf Road", "Kepler Track"]
+        let (linz, none) = (net.FLAG_LINZ, net.NO_NAME)
+        let shut = linz | net.FLAG_CLOSED
+        let wanted: [(net.Class, u8, u32); 10] = [
+            (.RoadSealed, linz, 0), (.Motorway, linz, 1), (.Highway, shut, 0), (.RoadUnmetalled, linz, none), (.RoadMetalled, linz, 2)
+            (.VehicleTrack, linz, 3), (.Route, shut, none), (.CycleTrack, linz, 0), (.FootTrack, linz, none), (.Ferry, linz, none)
+        ]
+        assert input.lines.lines.len() == wanted.len()
+        for i in 0..wanted.len() {
+            let (class, flags, name) = wanted[i]
+            assert input.lines.lines[i].attr == net.Attr { class, flags, name } && input.lines.lines[i].tol == 0.5
+        }
+        assert input.lines.line(1).to_vec() == short_line(200.0)[0]
+        assert input.lines.line(4).to_vec() == [at(2.45e6, 5.1e6), at(2.45e6, 5.101e6)]
+        assert input.barriers.lines.len() == 1 && input.barriers.line(0).to_vec() == short_line(50.0)[0]
+    }
+}
+
+test "a feature of several lines is that many, without points twice in a row" {
+    let tables = some_tables()
+    let (a, b, c) = (at(1.6e6, 5.4e6), at(1.6e6, 5.41e6), at(1.61e6, 5.41e6))
+    tables[2] = ("ferry_line", "", [drawing("", [[a, a, b, b, b, c], [b, b], [c, a]])])
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, linz.Libm } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        write_linz(dir.path(), tables)?
+        let lines = read_linz(dir.path())?.lines
+        assert lines.lines.len() == 11
+        assert lines.line(9).to_vec() == [a, b, c] && lines.line(10).to_vec() == [c, a]
+        assert lines.along[lines.lines[9].from.to_u64()..].to_vec() == [0.0, 10_000.0, 20_000.0, 0.0, distance(c, a)]
+    }
+}
+
+test "a table that several workers read comes in its own order" {
+    let tables = some_tables()
+    let n: u64 = 2 * PART + 100
+    tables[1] = ("track_line", TRACKS, [
+        drawing(", 'Track ${i % 5000}', null, null, null", [[at(1.5e6 + i.to_f64(), 5.4e6), at(1.5e6 + i.to_f64(), 5.4e6 + 1.0)]]) for i in 0..n
+    ])
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, linz.Libm } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        write_linz(dir.path(), tables)?
+        let input = read_linz(dir.path())?
+        assert input.names.len() == 3 + 5000
+        for i in 0..n {
+            assert input.lines.line(5 + i.to_u32())[0].x == 1.5e6 + i.to_f64()
+            assert input.names[input.lines.lines[5 + i].attr.name.to_u64()] == "Track ${i % 5000}"
+        }
+    }
+}
+
+test "a file that lacks what is needed is refused with the reason" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, linz.Libm } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        assert (try read_linz(dir.path())) is .Err(e) && e.why.starts_with("database `topo`, ")
+        let tables = some_tables()
+        tables[0] = ("road_line", ", name text", [drawing(", 'A'", short_line(0.0))])
+        write_linz(dir.path(), tables)?
+        assert (try read_linz(dir.path())) is .Err(e) && e.why == "topo.road_line: column `status` is missing"
+    }
+}

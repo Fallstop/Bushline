@@ -144,7 +144,7 @@ jobs:
           cd toporender/blood
           blood check
           blood lint
-          blood test topo net net.write net.make net.tool net.web app web watch
+          blood test topo net net.write net.tool net.web netbuild app web watch
 
       - name: Shared tests (JVM + Android host)
         run: ./gradlew :shared:allTests --console=plain

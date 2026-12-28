@@ -1,20 +1,25 @@
 namespace tool
 
-@derive(cli.Command)
-pub struct NetworkArgs {
-    @cli.Command(help: "Bushline's doc-tracks.geojson. Without it the network is LINZ's lines alone")
-    pub doc: Option<str>
-    @cli.Command(default: "16000", help: "Edge of a tile in metres")
-    pub tile_size: f64
-    @cli.Command(default: "0.5", help: "Step of the lattice in metres")
-    pub quantum: f64
-    @cli.Command(default: "1", help: "Points this close to the simplified line are left out, metres")
-    pub simplify: f64
-    @cli.Command(help: "What the file says its data is as of. Default: the date of the DOC snapshot, from its folder's name")
-    pub stamp: Option<str>
-    @cli.Command(short: "o", help: "The network file to write")
-    pub out: str
+/// `topo network`: the walking network of the GeoPackages below `data`.
+priv fn run_network(args: netbuild.NetworkArgs, data: str)
+needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, carto.Compressor, linz.Libm }
+fails { Trouble, std.sys.IoError, carto.SourceError }
+{
+    netbuild.run_network(args, data) catch {
+        std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind }
+        carto.SourceError { why } => fail carto.SourceError { why }
+        net.NetError.BadGrid => fail Trouble { why: "no lattice has a step of ${args.quantum} m and tiles of ${args.tile_size} m" }
+        _ => fail Trouble { why: "the network does not fit the format" }
+    }
 }
 
-/// `topo network`: the walking network of the GeoPackages below `data`.
-priv fn run_network(args: NetworkArgs, data: str) fails { Trouble } { fail Trouble { why: "network is not written yet" } }
+/// `topo net-info`: what a network file holds.
+priv fn run_net_info(args: netbuild.NetInfoArgs) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { Trouble, std.sys.IoError } {
+    netbuild.run_net_info(args) catch {
+        std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind }
+        e => fail net_trouble(args.net, e)
+    }
+}
+
+/// What is wrong with a network file.
+priv fn net_trouble(file: str, e: net.NetError) -> Trouble { Trouble { why: "$file: ${e.text()}" } }

@@ -2,7 +2,7 @@ Workspace {
     members: [
         "topo", "carto", "foundry", "linz", "proof"
         "tool"
-        "net", "net/write", "net/make", "net/tool", "net/web"
+        "net", "net/write", "net/tool", "net/web", "netbuild"
         "watch", "watchbuild", "vulkan", "bench", "app", "web", "web/check"
     ]
     /// tooling/blood.sh fetches this one, by the sum it keeps.

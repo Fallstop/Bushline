@@ -1,6 +1,6 @@
-namespace net.make
+namespace netbuild
 
-@inline priv fn distance(a: net.Ground, b: net.Ground) -> f64 { net.hypot(a.x - b.x, a.y - b.y) }
+@inline priv fn distance(a: net.Ground, b: net.Ground) -> f64 { carto.hypot(a.x - b.x, a.y - b.y) }
 
 @inline priv fn between(a: net.Ground, b: net.Ground, t: f64) -> net.Ground { net.Ground { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t } }
 
@@ -25,9 +25,6 @@ priv fn length_of(line: [net.Ground]) -> f64 {
     for i in 1..line.len() { sum += distance(line[i - 1], line[i]) }
     sum
 }
-
-/// Metres from a line's start to a place on the stretch from its point `at` to the next.
-priv fn along_to(line: [net.Ground], at: u64, part: f64) -> f64 { length_of(line[..at + 1]) + distance(line[at], line[at + 1]) * part }
 
 /// The part of a line between two distances along it, `from` before `to`, goes to the end of `out`. Answers how many
 /// points that is.

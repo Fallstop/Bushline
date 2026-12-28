@@ -1,0 +1,59 @@
+namespace netbuild
+
+/// What `topo net-info` is told.
+@derive(cli.Command)
+pub struct NetInfoArgs {
+    @cli.Command(positional: true, value_name: "NET", help: "The network file")
+    pub net: str
+}
+
+/// `topo net-info`: describes a network file on standard output, decoding every tile.
+pub fn run_net_info(args: NetInfoArgs)
+needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
+fails { std.sys.IoError, net.NetError }
+{
+    let file = std.sys.Fs.read(args.net)?
+    let header = net.Header.read(file)?
+    let out = "data as of ${if header.built.is_empty() { "an unstated date" } else { header.built }}; "
+    out.push("lattice ${plain(header.grid.quantum)} m; tiles ${plain(header.grid.tile.to_f64() * header.grid.quantum / 1000.0)} km\n")
+    for source in header.sources { out.push("  $source\n") }
+    let start = std.sys.Clock.now()
+    let unpacker = net.Unpacker.new()
+    let line: Vec<net.Place> = []
+    let (junctions, edges, points, names, bytes): (u64, u64, u64, u64, u64) = (0, 0, 0, 0, 0)
+    let largest = net.TileEntry { key: net.TileKey { x: 0, y: 0 }, offset: 0, len: 0 }
+    for i in 0..header.tiles.len() {
+        let entry = header.tiles[i]
+        if entry.offset + entry.len > file.len() { fail .Truncated }
+        let tile = net.Tile.decode(header, i.to_u32(), file.view_of()[entry.offset..entry.offset + entry.len], mut unpacker)?
+        junctions += tile.nodes.len()
+        edges += tile.edges.len()
+        for e in 0..tile.edges.len() {
+            tile.line(e.to_u32(), mut line)
+            points += line.len()
+        }
+        names += tile.names.len()
+        bytes += entry.len
+        if larger(entry, largest) { largest = entry }
+    }
+    let seconds = (std.sys.Clock.now() - start).to_f64() / 1e9
+    let head = if header.tiles.is_empty() { file.len() } else { header.tiles[0].offset }
+    out.push("${header.tiles.len()} tiles, ${rounded(bytes.to_f64() / 1e6, 2)} MB; header ${rounded(head.to_f64() / 1e3, 1)} kB\n")
+    out.push("$junctions junctions, $edges edge records, $points points, $names names\n")
+    out.push("largest tile (${largest.key.x}, ${largest.key.y}): ${rounded(largest.len.to_f64() / 1e3, 0)} kB; every tile decoded in ${rounded(seconds, 2)} s\n")
+    std.sys.Stdio.write_out(out)?
+}
+
+/// By size, and of equals the one further east, then north.
+priv fn larger(a: net.TileEntry, b: net.TileEntry) -> bool {
+    a.len > b.len || (a.len == b.len && (a.key.x > b.key.x || (a.key.x == b.key.x && a.key.y >= b.key.y)))
+}
+
+priv fn rounded(v: f64, decimals: u64) -> str { std.text.fmt_f64_fixed_ties_even(v, decimals) }
+
+/// As short as it can be: 16 and 0.5.
+priv fn plain(v: f64) -> str {
+    let out = ""
+    std.text.push_f64_shortest_compact(mut out, v)
+    out
+}

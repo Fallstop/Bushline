@@ -1,0 +1,22 @@
+namespace netbuild
+
+test "road names are title cased" {
+    let cases = [
+        ("MCRAE ROAD", "McRae Road")
+        ("PŪRIRI DRIVE", "Pūriri Drive")
+        ("AUCKLAND-HAMILTON MOTORWAY", "Auckland-Hamilton Motorway")
+        ("STATE HIGHWAY 1", "State Highway 1")
+        ("O'CONNOR STREET", "O'Connor Street")
+        // Three letters are not a name with a capital inside.
+        ("MCK LANE", "Mck Lane")
+        ("mcintyre  road", "McIntyre  Road")
+        ("ŌTĀKOU ROAD", "Ōtākou Road")
+        ("", "")
+    ]
+    for (raw, wanted) in cases { assert title_of(raw) == wanted }
+}
+
+test "white space round a name goes and that within it stays" {
+    let cases = [("  Kepler  Track\t", "Kepler  Track"), ("\u{a0}Ōhau\u{2009}", "Ōhau"), (" \n ", ""), ("", ""), ("x", "x")]
+    for (raw, wanted) in cases { assert trimmed(raw) == wanted }
+}

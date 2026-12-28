@@ -1,4 +1,4 @@
-namespace net.make
+namespace netbuild
 
 /// A number below `n`.
 priv fn pick(mut rng: std.rand.Rng, n: u64) -> u64 { rng.next() % n }
@@ -92,7 +92,7 @@ test "the same lines make the network they always made" {
     for _ in 0..40 {
         let input = some_input(mut rng)
         let tracks = some_tracks(mut rng, input.lines)
-        let built = build(move input, tracks, Options.national())
+        let built = provide { std.tasks.PoolTasks } { build(move input, tracks, Options.national()) }
         digest_built(mut digest, built)
         ramps += built.stats.ramps
         links += built.stats.links
