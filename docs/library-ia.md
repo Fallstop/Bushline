@@ -9,6 +9,7 @@ The reasoning is in [alidade-design.md](alidade-design.md#navigation). This page
 | Library | `Route.Library` | `panels/LibraryPage.kt` |
 | Routes, Places, Walks lists | `Route.Yours(kind)`, opened with `ShellState.showYours` | `panels/YoursList.kt`, shared parts in `panels/Manage.kt` |
 | Your layers | `Route.YourLayers` | `panels/YourLayersPage.kt` |
+| Pebble, only while the Pebble app refuses Bushline | opens the Pebble app | `PebbleRow` in `panels/LibraryPage.kt`, see [pebble-link.md](pebble-link.md) |
 | About Bushline | `Route.About` (replaces `Credits` and `Notices`) | `panels/AboutPage.kt`, with `MapSources` in `CreditsPanel.kt` and `OpenSourceNotices` in `NoticesPage.kt` |
 
 Deletion is deferred (`Pending` and `UndoState` in `panels/Manage.kt`). A pending delete finishes after its timer (none with a screen reader, which `LocalScreenReader` overrides in tests), on the next delete, on leaving the page, or when the app stops. So does anything that recreates the activity: rotation, dark mode and density are handled in place (`configChanges`), but a locale or font-scale change is not. That is accepted.
