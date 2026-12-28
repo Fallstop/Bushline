@@ -16,10 +16,12 @@ Steps, done in order:
     shot FILE            a screenshot
     keep KEY=JSON        set one of the phone script's stored documents (PROJECT:KEY=JSON). Stops the emulator
     logs                 print what the app logged since the last time
+    follow S             print it as it comes, for S seconds
     pebble ARGS          any other pebble command, e.g. "pebble emu-battery --percent 15"
     stop
 
-EMU_ROOT says where the emulators keep their state.
+EMU_ROOT says where the emulators keep their state. With EMU_ICOUNT=2 an emulator that starts
+counts four nanoseconds for each instruction, so that times measured on it repeat.
 """
 
 import dbm.dumb
@@ -164,7 +166,7 @@ class Emulator:
         seen.write_text(str(len(data)))
         for line in data[start:].decode(errors="replace").splitlines():
             if "QemuInboundPacket" not in line and line.strip():
-                print(line)
+                print(line, flush=True)
 
     def stop(self):
         logger = self.running("logger.pid")
@@ -200,6 +202,11 @@ def main():
             case "shot": emulator.pebble("screenshot", "--no-open", str(Path(value).resolve()))
             case "keep": emulator.keep(value)
             case "logs": emulator.logs()
+            case "follow":
+                end = time.time() + float(value)
+                while time.time() < end:
+                    emulator.logs()
+                    time.sleep(0.2)
             case "pebble": emulator.pebble(*shlex.split(value), quiet=False)
             case "stop": emulator.stop()
             case _: raise SystemExit(f"No step {step!r}\n{__doc__}")

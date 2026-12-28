@@ -12,5 +12,8 @@ if "--version" not in args:
         port = s.getsockname()[1]
     with open(os.path.join(os.environ["TMPDIR"], "qmp.port"), "w") as f:
         f.write(str(port))
+    # A nanosecond for each instruction, times two to this power: then the watch's own clock counts them.
+    if "EMU_ICOUNT" in os.environ:
+        args += ["-icount", f"shift={os.environ['EMU_ICOUNT']},sleep=on"]
     args += ["-qmp", f"tcp:127.0.0.1:{port},server=on,wait=off", "-display", "none"]
 os.execvp("qemu-pebble", ["qemu-pebble", *args])

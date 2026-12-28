@@ -46,6 +46,15 @@ node --test test/*.test.ts                # the phone script
 ../web/node_modules/.bin/tsc -p tsconfig.json
 ```
 
+## Measure
+
+```sh
+python3 tools/bench/run.py --save before.json      # after a build of the watchface
+python3 tools/bench/run.py --against before.json
+```
+
+It draws every look of the watchface on a fixed piece of the map, and prints how long that takes, the memory left and the stack used. The emulator counts instructions for it, so the figures repeat to about 1 %. With `--watch` it runs on a real watch.
+
 ## Where things are
 
 | | |
