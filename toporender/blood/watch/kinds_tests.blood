@@ -1,5 +1,7 @@
 namespace watch
 
+priv const BLACK: u32 = 0
+
 priv fn kinds_line(z: i32, rgb: u32, a: u8, width: f32, dashes: [f32]) -> Option<Kind> {
     let shape: topo.Shape = .Stroke {
         colour: made_colour(rgb, a), width, cap: .Butt, join: .Miter, closed: false
@@ -28,7 +30,7 @@ priv fn kinds_shown(z: i32, shape: topo.Shape) -> Option<Kind> {
 }
 
 test "the colours are those that the style prints, as crates/topo-pack/tests/marks.rs has them" {
-    assert [NATIVE, LAKE, BLUE, ORANGE, HIGHWAY, WHITE, BLACK] == [0xe1ebc3u32, 0xd1e7f5, 0x008bca, 0xf19100, 0xea6300, 0xffffff, 0]
+    assert [NATIVE, LAKE, BLUE, ORANGE, HIGHWAY, WHITE] == [0xe1ebc3u32, 0xd1e7f5, 0x008bca, 0xf19100, 0xea6300, 0xffffff]
 }
 
 test "areas are known by place, and by colour or pattern" {

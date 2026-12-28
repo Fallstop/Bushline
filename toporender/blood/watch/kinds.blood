@@ -75,7 +75,6 @@ priv const ORANGE: u32 = 0xf19100
 priv const BLUE: u32 = 0x008bca
 priv const HIGHWAY: u32 = 0xea6300
 priv const WHITE: u32 = 0xffffff
-priv const BLACK: u32 = 0
 
 /// What a mark shows, if the watch draws it or has to know of it.
 priv fn kinds_mark(kinds: Kinds, m: topo.Mark, dashes: [f32]) -> Option<Kind> {
