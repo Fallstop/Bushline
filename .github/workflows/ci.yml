@@ -144,7 +144,7 @@ jobs:
           cd toporender/blood
           blood check
           blood lint
-          blood test topo app web
+          blood test topo app web watch
 
       - name: Shared tests (JVM + Android host)
         run: ./gradlew :shared:allTests --console=plain

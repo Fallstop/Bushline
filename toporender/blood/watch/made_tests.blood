@@ -1,0 +1,92 @@
+namespace watch
+
+// Packs and scenes by hand, for the tests.
+
+priv fn made_dots(turned: bool, width: f32) -> topo.Pattern {
+    let items: Vec<topo.PatternItem> = []
+    for down in if turned { [2.0f32, 1.0] } else { [1.0f32, 2.0] } {
+        items.push(topo.PatternItem { symbol: 0, m: [1.0f32, 0.0, 0.0, 1.0, 0.5, down] })
+    }
+    topo.Pattern { width, height: width, items: move items }
+}
+
+priv fn made_symbol(reach: f32) -> topo.Symbol {
+    let part = topo.Part {
+        verbs: [.Move, .Line], nodes: [topo.Node { x: 0.0, y: 0.0 }, topo.Node { x: reach, y: 0.0 }]
+        fill: .None, even_odd: false, stroke: .None
+    }
+    topo.Symbol { parts: [move part] }
+}
+
+/// Patterns: shingle's two, scree's two, a tree's and one more. Symbols: a hut, a building, a route's dot and a smaller one.
+priv fn made_style(told: bool) -> topo.Style {
+    let patterns: Vec<topo.Pattern> = [
+        made_dots(false, 1.9182), made_dots(false, 2.5191), made_dots(true, 1.9182), made_dots(told, 2.5191)
+        made_dots(false, 2.0395), made_dots(false, 1.0)
+    ]
+    let symbols: Vec<topo.Symbol> = [made_symbol(0.5812), made_symbol(0.3797), made_symbol(0.257), made_symbol(0.1428)]
+    let inks = topo.Inks { plates: [], colours: [] }
+    topo.Style { metres_per_mm: 50.0, fonts: [], symbols: move symbols, patterns: move patterns, inks: move inks }
+}
+
+/// A kit for a pack that has these level 0 tiles.
+priv fn made_kit(places: [Place]) -> Kit {
+    let entries: Vec<topo.Entry> = []
+    for p in places { entries.push(topo.Entry { key: topo.Key { level: 0, x: p.x, y: p.y }, offset: 0, len: 1 }) }
+    let pack = topo.Pack.of(topo.Ground { x: 0.0, y: 0.0 }, 8000.0, made_style(true), move entries)
+    let .Some(kit) = Kit.of(pack) else { return made_kit(places) }
+    kit
+}
+
+priv fn made_colour(rgb: u32, a: u8) -> topo.Colour {
+    topo.Colour { r: (rgb >> 16).to_u8(), g: (rgb >> 8 & 255).to_u8(), b: (rgb & 255).to_u8(), a }
+}
+
+/// The scene of the pack tile at `place`, with nothing on it.
+priv fn made_scene(place: Place) -> topo.Scene {
+    let s = topo.Scene.new()
+    s.origin = topo.Ground { x: (place.x.to_i64() * SIDE).to_f64(), y: (place.y.to_i64() * SIDE).to_f64() }
+    s
+}
+
+/// Add a ring, by metres of the country, and answer its place among the rings.
+priv fn made_ring(mut s: topo.Scene, ring: [(f64, f64)]) -> u32 {
+    let start = s.points.len().to_u32()
+    for (x, y) in ring {
+        s.points.push(topo.Point { x: ((x - s.origin.x) * 2.0).round().to_i32(), y: ((y - s.origin.y) * 2.0).round().to_i32() })
+    }
+    s.rings.push(topo.Span { start, end: s.points.len().to_u32() })
+    s.rings.len().to_u32() - 1
+}
+
+priv fn made_line(mut s: topo.Scene, z: i32, colour: topo.Colour, width: f32, line: [(f64, f64)]) {
+    let at = made_ring(mut s, line)
+    s.marks.push(topo.Mark { z, blend: .Overprint, shape: .Stroke {
+        colour, width, cap: .Butt, join: .Round, closed: false, dashes: topo.Span { start: 0, end: 0 }, dash_offset: 0.0
+        lines: topo.Span { start: at, end: at + 1 }
+    } })
+}
+
+priv fn made_fill(mut s: topo.Scene, z: i32, colour: topo.Colour, ring: [(f64, f64)]) {
+    let at = made_ring(mut s, ring)
+    s.polygons.push(topo.Span { start: at, end: at + 1 })
+    let polygon = s.polygons.len().to_u32() - 1
+    s.marks.push(topo.Mark { z, blend: .Overprint, shape: .Fill { colour, polygons: topo.Span { start: polygon, end: polygon + 1 } } })
+}
+
+/// Relief as the packs have it: 812 samples a side from 60 m outside the tile. `at` gives each by its column and row in the
+/// country.
+priv fn made_relief(mut s: topo.Scene, place: Place, at: (i64, i64) -> u8) {
+    let (west, north) = (place.x.to_i64() * SAMPLES - 6, -(place.y.to_i64() + 1) * SAMPLES - 6)
+    for y in 0i64..812 { for x in 0i64..812 { s.samples.push(at(west + x, north + y)) } }
+    s.tints.push(topo.Tint {
+        pixel: 10.0, corner: topo.Ground { x: s.origin.x - 60.0, y: s.origin.y + 8060.0 }, width: 812, height: 812, plate: 0
+        samples: topo.Span { start: 0, end: 812 * 812 }
+    })
+}
+
+/// Give a kit the scene of a tile as though its block had been read.
+priv fn made_take(mut k: Kit, place: Place, move scene: topo.Scene) {
+    k.scene = move scene
+    kit_take(mut k, place)
+}

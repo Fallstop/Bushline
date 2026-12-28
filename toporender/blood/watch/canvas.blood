@@ -1,0 +1,146 @@
+namespace watch
+
+/// A window of classes on a level's national pixel grid, which counts east and south from NZTM's zero.
+priv struct Canvas {
+    wide: i64
+    high: i64
+    /// Where pixel (0, 0) lies.
+    gx: i64
+    gy: i64
+    /// Row by row.
+    px: Vec<u8>
+}
+
+priv fn canvas_new() -> Canvas { Canvas { wide: 0, high: 0, gx: 0, gy: 0, px: [] } }
+
+/// Start on another window, all of it sea.
+priv fn canvas_clear(mut c: Canvas, gx: i64, gy: i64, wide: i64, high: i64) {
+    c.gx = gx
+    c.gy = gy
+    c.wide = wide
+    c.high = high
+    refill(mut c.px, (wide * high).to_u64(), WATER)
+}
+
+@inline priv fn canvas_put(mut c: Canvas, x: i64, y: i64, ink: Ink) {
+    if x < 0 || y < 0 || x >= c.wide || y >= c.high { return }
+    if !ink_marks(ink.pattern, c.gx + x, c.gy + y) { return }
+    let at = (y * c.wide + x).to_u64()
+    // Contours on ice are blue, also where a pack has them in no colour, under a number.
+    let ice = c.px[at] == ICE && (ink.class == CONTOUR || ink.class == INDEX)
+    c.px[at] = if ice { STREAM } else { ink.class }
+}
+
+priv fn canvas_block(mut c: Canvas, x: i64, y: i64, wide: i64, high: i64, ink: Ink) {
+    for yy in y..y + high { for xx in x..x + wide { canvas_put(mut c, xx, yy, ink) } }
+}
+
+/// A pen `width` pixels across, centred on a pixel.
+priv fn canvas_dab(mut c: Canvas, x: i64, y: i64, width: i64, ink: Ink) {
+    match width {
+        1 => canvas_put(mut c, x, y, ink)
+        2 => canvas_block(mut c, x, y, 2, 2, ink)
+        3 => {
+            canvas_block(mut c, x - 1, y, 3, 1, ink)
+            canvas_block(mut c, x, y - 1, 1, 3, ink)
+        }
+        _ => for j in 0..width {
+            for i in 0..width {
+                // Twice each distance from the middle, so that it is whole.
+                let (dx, dy) = (2 * i - (width - 1), 2 * j - (width - 1))
+                if dx * dx + dy * dy < width * width { canvas_put(mut c, x + i - (width - 1) / 2, y + j - (width - 1) / 2, ink) }
+            }
+        }
+    }
+}
+
+/// Draw a traced line whose tile's north-west corner is at pixel (`dx`, `dy`) of the canvas.
+priv fn canvas_stroke(mut c: Canvas, steps: [Step], dx: i64, dy: i64, pen: Pen) {
+    let ink = ink_plain(pen.class)
+    for s in steps {
+        if pen.off > 0.0 && s.at.rem_euclid(pen.on + pen.off) >= pen.on { continue }
+        canvas_dab(mut c, s.x.to_i64() + dx, s.y.to_i64() + dy, pen.width.to_i64(), ink)
+    }
+}
+
+/// The part of a canvas that a pack tile covers: columns and rows of the canvas.
+@derive(Copy)
+priv struct Patch { x0: i64, y0: i64, x1: i64, y1: i64 }
+
+/// The patch of a tile `side` pixels wide with its north-west corner at pixel (`dx`, `dy`).
+priv fn canvas_patch(c: Canvas, dx: i64, dy: i64, side: i64) -> Patch {
+    Patch {
+        x0: std.num.clamp(dx, 0, c.wide), y0: std.num.clamp(dy, 0, c.high)
+        x1: std.num.clamp(dx + side, 0, c.wide), y1: std.num.clamp(dy + side, 0, c.high)
+    }
+}
+
+/// Pixels `x0` up to `x1` of a row.
+@inline priv fn canvas_run(mut c: Canvas, y: i64, x0: i64, x1: i64, ink: Ink) {
+    if x0 >= x1 { return }
+    if ink.pattern != 0 {
+        for x in x0..x1 { canvas_put(mut c, x, y, ink) }
+        return
+    }
+    std.slice.fill(mut c.px.items.slice_mut((y * c.wide + x0).to_u64(), (y * c.wide + x1).to_u64()), ink.class)
+}
+
+/// Where a polygon's edge crosses a row: the first pixel whose middle is not left of it.
+@derive(Copy)
+priv struct Crossed { row: u32, x: i32 }
+
+/// Room for filling one polygon after another.
+priv struct Filler {
+    crossed: Vec<Crossed>
+    /// Where each row's crossings end in `xs`, after a 0.
+    ends: Vec<u64>
+    xs: Vec<i32>
+}
+
+priv fn filler_new() -> Filler { Filler { crossed: [], ends: [], xs: [] } }
+
+/// Add a ring, in half metres from the pack tile's corner, which is at pixel (`dx`, `dy`) with `m` metres to a pixel. All is in
+/// whole numbers, so a polygon's edge falls the same in every window.
+priv fn filler_add(mut f: Filler, ring: [topo.Point], dx: i64, dy: i64, m: i64, patch: Patch) {
+    if ring.is_empty() { return }
+    let from = ring[ring.len() - 1]
+    for to in ring {
+        let (a, b) = if from.y <= to.y { (from, to) } else { (to, from) }
+        from = to
+        // The middle of row y of the tile is (2 y + 1) m half metres south.
+        let first = std.num.max(ceil_div(a.y.to_i64() - m, 2 * m) + dy, patch.y0)
+        let last = std.num.min(ceil_div(b.y.to_i64() - m, 2 * m) + dy, patch.y1)
+        if first >= last { continue }
+        let (down, across) = ((b.y - a.y).to_i64(), (b.x - a.x).to_i64())
+        for y in first..last {
+            let at = (a.x.to_i64() - m) * down + across * ((2 * (y - dy) + 1) * m - a.y.to_i64())
+            let x = std.num.clamp(ceil_div(at, 2 * m * down) + dx, patch.x0, patch.x1)
+            f.crossed.push(Crossed { row: (y - patch.y0).to_u32(), x: x.to_i32() })
+        }
+    }
+}
+
+/// Fill the pixels whose middles are inside, by the even-odd rule, and forget the polygon.
+priv fn canvas_fill(mut c: Canvas, mut f: Filler, patch: Patch, ink: Ink) {
+    if f.crossed.is_empty() { return }
+    let rows = (patch.y1 - patch.y0).to_u64()
+    refill(mut f.ends, rows + 1, 0u64)
+    for at in f.crossed { f.ends[at.row.to_u64() + 1] += 1 }
+    for y in 0..rows { f.ends[y + 1] += f.ends[y] }
+    refill(mut f.xs, f.crossed.len(), 0i32)
+    // Each row's end is its start until its crossings are in.
+    for at in f.crossed {
+        f.xs[f.ends[at.row.to_u64()]] = at.x
+        f.ends[at.row.to_u64()] += 1
+    }
+    f.crossed.clear()
+    let start: u64 = 0
+    for y in 0..rows {
+        let end = f.ends[y]
+        std.slice.sort_i32(mut f.xs.items.slice_mut(start, end))
+        for i in 0..(end - start) / 2 {
+            canvas_run(mut c, patch.y0 + y.to_i64(), f.xs[start + 2 * i].to_i64(), f.xs[start + 2 * i + 1].to_i64(), ink)
+        }
+        start = end
+    }
+}

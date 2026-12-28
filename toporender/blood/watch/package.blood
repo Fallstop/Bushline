@@ -1,0 +1,6 @@
+/// Draws the tiles of Bushline's Pebble watch from the blocks of a Topo50 pack, without a GPU.
+Package {
+    name: "watch"
+    version: "0.1.0"
+    deps: [Dep { name: "topo" }]
+}

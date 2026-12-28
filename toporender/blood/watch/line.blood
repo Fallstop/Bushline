@@ -1,0 +1,172 @@
+namespace watch
+
+// Lines as chains of whole pixels: no anti-aliasing and no doubled corners. Each is worked out in the pixels of its own pack
+// tile, from the tile's north-west corner, whichever window is drawn, so windows that meet show the same line.
+
+/// A position in pixels, east and south.
+@derive(Copy, Eq, Show)
+priv struct Spot { x: f64, y: f64 }
+
+/// A vertex, and how far along its line it lies, in pixels.
+@derive(Copy)
+priv struct Vertex { x: f64, y: f64, at: f64 }
+
+/// A pixel of a chain and how far along the line it lies.
+@derive(Copy)
+priv struct Step { x: i32, y: i32, at: f64 }
+
+/// A box, edges included.
+@derive(Copy, Eq, Show)
+priv struct Reach { west: f64, north: f64, east: f64, south: f64 }
+
+priv const REACH_NONE: Reach = Reach { west: std.f64.MAX, north: std.f64.MAX, east: std.f64.MIN, south: std.f64.MIN }
+
+@inline priv fn reach_with(r: Reach, x: f64, y: f64) -> Reach {
+    Reach { west: r.west.min(x), north: r.north.min(y), east: r.east.max(x), south: r.south.max(y) }
+}
+
+@inline priv fn reach_meets(a: Reach, b: Reach) -> bool {
+    a.west <= b.east && a.east >= b.west && a.north <= b.south && a.south >= b.north
+}
+
+@inline priv fn reach_grown(r: Reach, by: f64) -> Reach {
+    Reach { west: r.west - by, north: r.north - by, east: r.east + by, south: r.south + by }
+}
+
+/// The length of a vector. The library's own `hypot`, and that of each C library, differ in the last bit.
+@inline priv fn line_length(x: f64, y: f64) -> f64 { (x * x + y * y).sqrt() }
+
+/// How far a vertex may lie from its line and be dropped, in pixels.
+priv const TOLERANCE: f64 = 0.35
+
+/// The two ends of a stretch still to be looked at.
+@derive(Copy)
+priv struct Stretch { from: u64, to: u64 }
+
+/// Room for thinning out one line after another.
+priv struct Thinner { keep: Vec<bool>, stretches: Vec<Stretch> }
+
+/// Add the vertices of `line` to `out`, less those closer than `TOLERANCE` to the line through their neighbours, so that a
+/// digitised line does not jitter once it is only a pixel wide.
+priv fn line_thin(mut t: Thinner, line: [Spot], start: f64, mut out: Vec<Vertex>) {
+    let n = line.len()
+    if n == 0 { return }
+    refill(mut t.keep, n, false)
+    t.keep[0] = true
+    t.keep[n - 1] = true
+    t.stretches.clear()
+    t.stretches.push(Stretch { from: 0, to: n - 1 })
+    while (try t.stretches.pop()).ok() is .Some(s) {
+        let (a, b) = (line[s.from], line[s.to])
+        let (dx, dy) = (b.x - a.x, b.y - a.y)
+        let length = line_length(dx, dy)
+        let (worst, at) = (0.0f64, s.from)
+        for i in s.from + 1..s.to {
+            let (ex, ey) = (line[i].x - a.x, line[i].y - a.y)
+            let far = if length > 1e-9 { (ex * dy - ey * dx).abs() / length } else { line_length(ex, ey) }
+            if far > worst {
+                worst = far
+                at = i
+            }
+        }
+        if worst > TOLERANCE {
+            t.keep[at] = true
+            t.stretches.push(Stretch { from: s.from, to: at })
+            t.stretches.push(Stretch { from: at, to: s.to })
+        }
+    }
+    let (last, at) = (line[0], start)
+    for i in 0..n {
+        if !t.keep[i] { continue }
+        let p = line[i]
+        at += line_length(p.x - last.x, p.y - last.y)
+        out.push(Vertex { x: p.x, y: p.y, at })
+        last = p
+    }
+}
+
+/// Room for tracing one line after another.
+priv struct Tracer { steps: Vec<Step>, chain: Vec<Step> }
+
+/// Leave in `steps` the pixels that `line` passes through, eight-connected, one to a row or column: at least those of the legs
+/// that touch `reach`.
+priv fn line_trace(mut t: Tracer, line: [Vertex], reach: Reach) {
+    t.steps.clear()
+    t.chain.clear()
+    let (whole, any) = (true, false)
+    for i in 1..line.len() {
+        let (a, b) = (line[i - 1], line[i])
+        let leg = Reach { west: a.x.min(b.x), north: a.y.min(b.y), east: a.x.max(b.x), south: a.y.max(b.y) }
+        if !reach_meets(leg, reach) {
+            whole = false
+            trace_thin(mut t.steps, mut t.chain)
+            continue
+        }
+        if trace_leg(mut t.chain, a, b.x - a.x, b.y - a.y) { any = true }
+    }
+    trace_thin(mut t.steps, mut t.chain)
+    if whole && !any && !line.is_empty() {
+        // Too short to cross the middle of a row or column.
+        t.steps.push(Step { x: line[0].x.floor().to_i32(), y: line[0].y.floor().to_i32(), at: line[0].at })
+    }
+}
+
+/// One leg, sampled where it crosses the middle of each column, or of each row if it is steep. Whether it crosses any.
+priv fn trace_leg(mut chain: Vec<Step>, a: Vertex, dx: f64, dy: f64) -> bool {
+    if dx.abs().max(dy.abs()) < 1e-9 { return false }
+    let length = line_length(dx, dy)
+    let steep = dy.abs() > dx.abs()
+    let (from, along) = if steep { (a.y, dy) } else { (a.x, dx) }
+    let (low, high) = if along > 0.0 { (from, from + along) } else { (from + along, from) }
+    let (first, last) = ((low - 0.5).ceil().to_i64(), (high - 0.5).floor().to_i64())
+    for i in 0..last - first + 1 {
+        let c = if along > 0.0 { first + i } else { last - i }
+        let t = (c.to_f64() + 0.5 - from) / along
+        let at = a.at + t * length
+        trace_join(mut chain, if steep {
+            Step { x: (a.x + t * dx).floor().to_i32(), y: c.to_i32(), at }
+        } else {
+            Step { x: c.to_i32(), y: (a.y + t * dy).floor().to_i32(), at }
+        })
+    }
+    last >= first
+}
+
+/// Append a pixel, filling any gap that a change of direction left.
+priv fn trace_join(mut chain: Vec<Step>, s: Step) {
+    if chain.is_empty() {
+        chain.push(s)
+        return
+    }
+    let p = chain[chain.len() - 1]
+    let n = std.num.max((s.x - p.x).abs(), (s.y - p.y).abs())
+    for i in 1..n {
+        let t = i.to_f64() / n.to_f64()
+        chain.push(Step { x: trace_between(p.x, s.x, t), y: trace_between(p.y, s.y, t), at: p.at + (s.at - p.at) * t })
+    }
+    if n > 0 { chain.push(s) }
+}
+
+@inline priv fn trace_between(a: i32, b: i32, t: f64) -> i32 { (a.to_f64() + (b - a).to_f64() * t).round().to_i32() }
+
+/// Move a chain to the end of `steps` without the elbow of any L, so that a diagonal stays one pixel thick.
+priv fn trace_thin(mut steps: Vec<Step>, mut chain: Vec<Step>) {
+    let first = steps.len()
+    for i in 0..chain.len() {
+        let b = chain[i]
+        if steps.len() > first && i + 1 < chain.len() {
+            let (a, c) = (steps[steps.len() - 1], chain[i + 1])
+            let elbow = (a.x == b.x && b.y == c.y) || (a.y == b.y && b.x == c.x)
+            if elbow && (a.x - c.x).abs() == 1 && (a.y - c.y).abs() == 1 { continue }
+        }
+        steps.push(b)
+    }
+    chain.clear()
+}
+
+/// Make `v` hold `x` `n` times.
+priv fn refill<T: Copy>(mut v: Vec<T>, n: u64, x: T) {
+    v.clear()
+    v.reserve(n)
+    for _ in 0..n { v.push(x.clone()) }
+}

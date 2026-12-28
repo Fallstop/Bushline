@@ -1,0 +1,79 @@
+namespace watch
+
+// How each kind is drawn at 4, 8 and 16 m to the pixel, levels 0 to 2: what ../../style/watch has, as a table. A place in the
+// stack is the `z` that it has there.
+
+/// Metres to a pixel, by level.
+priv const METRES: [i64; 3] = [4, 8, 16]
+
+/// How a line is drawn, in pixels; `off` is 0 for a line without gaps.
+@derive(Copy)
+priv struct Pen { z: u32, class: u8, width: i32, on: f64, off: f64 }
+
+/// How an area is drawn.
+@derive(Copy)
+priv struct Wash { z: u32, ink: Ink }
+
+/// Relief shades the land tints, and nothing that lies above it.
+priv const LOOK_RELIEF: u32 = 150
+priv const LOOK_BUILDING: u32 = 482
+
+/// Metres between contours, and between heavy ones.
+priv fn look_contours(level: u64) -> (i64, i64) { [(20i64, 100i64), (40, 200), (100, 500)][level] }
+
+priv fn look_area(kind: Kind, level: u64) -> Option<Wash> {
+    let near = level < 2
+    match kind {
+        .Forest => look_wash(100, 0, FOREST)
+        .Scrub => look_wash(90, 0, SCRUB)
+        .Urban => look_wash(152, 0, URBAN)
+        .Ice => look_wash(153, 0, ICE)
+        .Sea => look_wash(195, 0, WATER)
+        .Water => look_wash(210, 0, WATER)
+        .Building if near => look_wash(480, 0, ROCK)
+        .Scree if near => look_wash(160, 2, ROCK)
+        .Shingle if near => look_wash(160, 1, ROCK)
+        .Swamp if near => look_wash(160, 3, STREAM)
+        _ => .None
+    }
+}
+
+priv fn look_wash(z: u32, pattern: u8, class: u8) -> Option<Wash> { .Some(Wash { z, ink: Ink { pattern, class } }) }
+
+@inline priv fn look_pen(z: u32, class: u8, width: i32) -> Pen { Pen { z, class, width, on: 1.0, off: 0.0 } }
+
+/// Lines are drawn otherwise where they cross a built-up area.
+priv fn look_minds_town(kind: Kind, level: u64) -> bool {
+    match kind {
+        .Sealed | .Unsealed | .Vehicle | .Foot | .Route => true
+        .Contour | .Index => level == 2
+        _ => false
+    }
+}
+
+/// The pens of a line, one over the other: a second one only for roads.
+priv fn look_line(kind: Kind, level: u64, town: bool) -> (Option<Pen>, Option<Pen>) {
+    match kind {
+        .Contour | .Index if town && level == 2 => (.None, .None)
+        .Contour => (.Some(look_pen(200, CONTOUR, 1)), .None)
+        .Index => (.Some(look_pen(201, INDEX, 1)), .None)
+        .IceContour => (.Some(look_pen(200, STREAM, 1)), .None)
+        .Shore => (.Some(look_pen(211, STREAM, 1)), .None)
+        .River => (.Some(look_pen(215, STREAM, 1)), .None)
+        .Coast => (.Some(look_pen(220, STREAM, 1)), .None)
+        .Cliff if level < 2 => (.Some(look_pen(250, ROCK, 1)), .None)
+        .Rail => (.Some(Pen { on: [4.0f64, 4.0, 3.0][level], off: 1.0, ..look_pen(505, ROCK, 2) }), .None)
+        .Sealed | .Unsealed if town => (.Some(look_pen(506, PAPER, [4i32, 2, 1][level])), .None)
+        .Sealed | .Unsealed => {
+            let casing = look_pen(507, INK, [4i32, 3, 1][level])
+            let top = look_pen(512, if kind == .Sealed { ROAD } else { PAPER }, 2 - level.to_i32())
+            (.Some(casing), if level < 2 { .Some(top) } else { .None })
+        }
+        .Highway => (.Some(look_pen(508, INK, 6 - level.to_i32())), .Some(look_pen(514, ROAD, 4 - level.to_i32())))
+        .Vehicle | .Foot | .Route if town && level == 2 => (.None, .None)
+        .Vehicle => (.Some(Pen { on: [6.0f64, 5.0, 3.0][level], off: [2.0f64, 2.0, 3.0][level], ..look_pen(502, INK, 1) }), .None)
+        .Route => (.Some(Pen { on: 2.0, off: 3.0, ..look_pen(520, TRACK, 2) }), .None)
+        .Foot => (.Some(Pen { on: [6.0f64, 5.0, 4.0][level], off: [3.0f64, 3.0, 2.0][level], ..look_pen(520, TRACK, 2) }), .None)
+        _ => (.None, .None)
+    }
+}

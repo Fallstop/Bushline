@@ -274,4 +274,14 @@ mod tests {
     fn an_empty_tile_costs_next_to_nothing() {
         assert!(encode(&vec![0; TILE * TILE]).len() <= 8);
     }
+
+    /// `coder_tests.blood` in ../../../blood/watch has the same picture and the same numbers. Where the priors have
+    /// changed, `embed.py` there takes them over.
+    #[test]
+    fn codes_as_the_blood_renderer_does() {
+        let px: Vec<u8> = (0..TILE * TILE).map(|i| (i % TILE, i / TILE)).map(|(x, y)| ((x * x + 3 * y * y) / 700 + x * y / 90) as u8 % 16).collect();
+        let code = encode(&px);
+        let digest = code.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100_0000_01b3));
+        assert_eq!((code.len(), digest), (3022, 0xe4bf_104d_14e3_c642));
+    }
 }

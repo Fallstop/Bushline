@@ -1,0 +1,234 @@
+namespace watch
+
+// The watch's tiles, drawn from level 0 blocks of a told Topo50 pack. A tile comes out the same whichever blocks a kit has
+// had and whichever tiles it drew before: `needs` names every block that has a say in it, and without them it is not drawn.
+
+/// Metres about a window in which a pack tile can change it: the blur of the relief takes in 80, and a road beside a bridge
+/// with its pen, 105.
+priv const BEYOND: i64 = 120
+/// Blocks kept, with what a screen of tiles needs among them.
+priv const KEPT: u64 = 12
+/// Never more than this, whatever is added.
+priv const KEPT_MOST: u64 = 64
+/// Pixels from the north of the watch's grid to NZTM's zero, times the metres to one.
+priv const NORTH: i64 = 8_192_000
+/// Pixels along a side of the largest window.
+priv const WINDOW: i64 = 2048
+
+/// Everything it takes to draw one tile after another. For one thread at a time.
+pub struct Kit {
+    priv kinds: Kinds
+    priv metres_per_mm: f64
+    /// The pack's level 0 tiles. All other ground is open sea.
+    priv index: Set<Place>
+    priv level: u64
+    priv unpacker: topo.Unpacker
+    priv scene: topo.Scene
+    priv sorter: Sorter
+    priv blocks: Vec<Block>
+    /// Goes up with each look about a window.
+    priv clock: u64
+    /// Which of `blocks` a window needs, from the south-west and row by row, and what is not there.
+    priv near: Vec<u64>
+    priv missing: Vec<Place>
+    /// Bridges near the window that have not been joined: a block and a place among its bridges.
+    priv open: Vec<(u64, u64)>
+    priv joiner: Joiner
+    priv room: Lines
+    /// What to draw, in order.
+    priv marks: Vec<u64>
+    priv canvas: Canvas
+    priv filler: Filler
+    priv tracer: Tracer
+    priv shader: Shader
+    priv coder: Coder
+}
+
+/// A kit for a pack, from the start of its file. Nothing if the watch cannot be drawn from it: it is not told, or not Topo50.
+pub fn Kit.open(head: [u8]) -> Option<Kit> {
+    let .Some(pack) = (try topo.Pack.open(head)).ok() else { return .None }
+    Kit.of(pack)
+}
+
+pub fn Kit.of(pack: topo.Pack) -> Option<Kit> {
+    if pack.origin.x != 0.0 || pack.origin.y != 0.0 || pack.tile_size != SIDE.to_f64() { return .None }
+    let .Some(kinds) = kinds_of(pack.style) else { return .None }
+    let index: Set<Place> = Set.new()
+    for e in pack.entries { if e.key.level == 0 { let _ = index.insert(Place { x: e.key.x, y: e.key.y }) } }
+    .Some(Kit {
+        kinds: move kinds, metres_per_mm: pack.style.metres_per_mm, index: move index, level: 0
+        unpacker: topo.Unpacker.new(topo.vectors_narrow()), scene: topo.Scene.new(), sorter: sorter_new()
+        blocks: [], clock: 0, near: [], missing: [], open: [], joiner: joiner_new(), room: lines_new(), marks: []
+        canvas: canvas_new(), filler: filler_new(), tracer: Tracer { steps: [], chain: [] }, shader: shader_new()
+        coder: Coder.new()
+    })
+}
+
+/// Go on at another level: 0, 1 and 2 have 4, 8 and 16 m to the pixel. False for any other.
+pub fn Kit.begin(mut k: Kit, level: u64) -> bool {
+    if level >= METRES.len() { return false }
+    k.level = level
+    true
+}
+
+/// Take a level 0 tile's compressed block. False if the pack has no such tile.
+pub fn Kit.add(mut k: Kit, place: Place, block: [u8]) -> bool fails { topo.PackError } {
+    if !k.index.contains(place) { return false }
+    k.unpacker.unpack(block, mut k.scene)?
+    kit_take(mut k, place)
+    true
+}
+
+/// Sort what is in `scene`.
+priv fn kit_take(mut k: Kit, place: Place) {
+    let at = kit_slot(mut k, place)
+    block_sort(mut k.blocks[at], mut k.sorter, k.scene, k.kinds, k.metres_per_mm, place, k.level)
+    k.blocks[at].used = k.clock
+}
+
+/// Where a block is to go: over itself, or over the one unused for longest, but not over any that the last window needs.
+priv fn kit_slot(mut k: Kit, place: Place) -> u64 {
+    if kit_held(k, place) is .Some(i) { return i }
+    let oldest: u64 = 0
+    for i in 1..k.blocks.len() { if k.blocks[i].used < k.blocks[oldest].used { oldest = i } }
+    let count = k.blocks.len()
+    if count < KEPT || (k.blocks[oldest].used == k.clock && count < KEPT_MOST) {
+        k.blocks.push(block_new())
+        return count
+    }
+    oldest
+}
+
+priv fn kit_held(k: Kit, place: Place) -> Option<u64> {
+    for i in 0..k.blocks.len() { if k.blocks[i].place == place && k.blocks[i].level == k.level { return .Some(i) } }
+    .None
+}
+
+/// The level 0 tiles whose blocks are still to be added before the watch's tile at `x`, `y` can be drawn. A bridge may need
+/// more than the last answer named, so ask until there are none.
+pub fn Kit.needs(mut k: Kit, x: u32, y: u32) -> [Place] from { k } {
+    k.missing.clear()
+    if kit_corner(k, x, y) is .Some((gx, gy)) { kit_look(mut k, gx, gy, TILE.to_i64(), TILE.to_i64()) }
+    k.missing
+}
+
+/// The same for a window as `draw` takes it.
+pub fn Kit.needs_for(mut k: Kit, gx: i64, gy: i64, wide: i64, high: i64) -> [Place] from { k } {
+    k.missing.clear()
+    if kit_fair(gx, gy, wide, high) { kit_look(mut k, gx, gy, wide, high) }
+    k.missing
+}
+
+/// Whether a window is of a size and at a place that anyone needs.
+priv fn kit_fair(gx: i64, gy: i64, wide: i64, high: i64) -> bool {
+    wide > 0 && high > 0 && wide <= WINDOW && high <= WINDOW && gx.abs() < 1 << 30 && gy.abs() < 1 << 30
+}
+
+/// The pixel of the national grid at a watch tile's north-west corner, or nothing for a tile that no message can name.
+priv fn kit_corner(k: Kit, x: u32, y: u32) -> Option<(i64, i64)> {
+    if x > 65535 || y > 65535 { return .None }
+    .Some((x.to_i64() * TILE.to_i64(), y.to_i64() * TILE.to_i64() - NORTH / METRES[k.level]))
+}
+
+/// Draw the watch's tile at `x`, `y`, and leave its pixels and its code in the kit. False if `needs` names any block, or there
+/// is no such tile.
+pub fn Kit.tile(mut k: Kit, x: u32, y: u32) -> bool {
+    let .Some((gx, gy)) = kit_corner(k, x, y) else { return false }
+    if !k.draw(gx, gy, TILE.to_i64(), TILE.to_i64()) { return false }
+    k.coder.encode(k.canvas.px)
+    true
+}
+
+/// The tile just drawn, as the watch reads it. Its names go after it. One that is plain paper has no bytes.
+pub fn Kit.code(k: Kit) -> [u8] from { k } { k.coder.out }
+
+/// The classes just drawn, row by row.
+pub fn Kit.pixels(k: Kit) -> [u8] from { k } { k.canvas.px }
+
+/// Find what a window needs: blocks in `near`, bridges in `open`, and those that are not there in `missing`.
+priv fn kit_look(mut k: Kit, gx: i64, gy: i64, wide: i64, high: i64) {
+    let m = METRES[k.level]
+    k.clock += 1
+    k.near.clear()
+    k.missing.clear()
+    k.open.clear()
+    let (west, east) = (gx * m - BEYOND, (gx + wide) * m + BEYOND)
+    let (south, north) = (-(gy + high) * m - BEYOND, -gy * m + BEYOND)
+    for y in floor_div(south, SIDE)..=floor_div(north, SIDE) {
+        for x in floor_div(west, SIDE)..=floor_div(east, SIDE) {
+            if kit_want(mut k, Place { x: x.to_i32(), y: y.to_i32() }) is .Some(i) { k.near.push(i) }
+        }
+    }
+    if !k.missing.is_empty() { return }
+    let window = Reach { west: west.to_f64(), north: south.to_f64(), east: east.to_f64(), south: north.to_f64() }
+    for n in 0..k.near.len() {
+        let i = k.near[n]
+        for b in 0..k.blocks[i].bridges.len() {
+            let bridge = k.blocks[i].bridges[b]
+            if bridge.joined || !reach_meets(bridge.reach, window) { continue }
+            k.open.push((i, b))
+            for place in bridge_about(bridge) { let _ = kit_want(mut k, place) }
+        }
+    }
+}
+
+/// The pack tiles whose roads may end at a bridge.
+priv fn bridge_about(b: Bridge) -> Vec<Place> {
+    let about: Vec<Place> = []
+    let r = reach_grown(b.reach, JOIN_ABOUT.to_f64())
+    for y in floor_div(r.north.floor().to_i64(), SIDE)..=floor_div(r.south.floor().to_i64(), SIDE) {
+        for x in floor_div(r.west.floor().to_i64(), SIDE)..=floor_div(r.east.floor().to_i64(), SIDE) {
+            about.push(Place { x: x.to_i32(), y: y.to_i32() })
+        }
+    }
+    about
+}
+
+/// The block of a tile that a window needs. If it is not there but in the pack, note that.
+priv fn kit_want(mut k: Kit, place: Place) -> Option<u64> {
+    let held = kit_held(k, place)
+    if held is .Some(i) {
+        k.blocks[i].used = k.clock
+    } else if k.index.contains(place) && !k.missing.contains(place) {
+        k.missing.push(place)
+    }
+    held
+}
+
+/// Draw `wide` by `high` pixels from (`gx`, `gy`) of the level's grid, which counts east and south from NZTM's zero. False if
+/// `needs_for` names any block, or the window is too large or too far away.
+pub fn Kit.draw(mut k: Kit, gx: i64, gy: i64, wide: i64, high: i64) -> bool {
+    if !kit_fair(gx, gy, wide, high) { return false }
+    kit_look(mut k, gx, gy, wide, high)
+    if !k.missing.is_empty() { return false }
+    for i in 0..k.open.len() { kit_join(mut k, k.open[i].0, k.open[i].1) }
+    canvas_clear(mut k.canvas, gx, gy, wide, high)
+    kit_paper(mut k)
+    kit_marks(mut k)
+    for i in 0..k.marks.len() { kit_paint(mut k, k.marks[i]) }
+    true
+}
+
+/// Lay the roads over bridge `b` of block `i`.
+priv fn kit_join(mut k: Kit, i: u64, b: u64) {
+    let bridge = k.blocks[i].bridges[b]
+    let about: Vec<u64> = []
+    for place in bridge_about(bridge) { if kit_held(k, place) is .Some(j) { about.push(j) } }
+    for j in about { joiner_look(mut k.joiner, k.blocks[i].decks[bridge.deck.start..bridge.deck.end], k.blocks[j].ends) }
+    joiner_join(mut k.joiner, k.blocks[i].decks[bridge.deck.start..bridge.deck.end])
+    let m = METRES[k.level]
+    std.mem.swap(mut k.room, mut k.blocks[i].joins)
+    for road in k.joiner.made {
+        for j in about {
+            let place = k.blocks[j].place
+            k.sorter.line.clear()
+            for p in k.joiner.spots[road.spots.start..road.spots.end] { k.sorter.line.push(place_spot(place, m, p)) }
+            cut_square(k.sorter.line, 0.0, (SIDE / m).to_f64(), mut k.sorter.cut)
+            for part in 0..k.sorter.cut.all.len() {
+                lines_add(mut k.room, mut k.sorter, k.blocks[j].town, road.kind, place, k.level, part, b.to_u32())
+            }
+        }
+    }
+    std.mem.swap(mut k.room, mut k.blocks[i].joins)
+    k.blocks[i].bridges[b].joined = true
+}

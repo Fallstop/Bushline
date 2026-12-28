@@ -1,0 +1,194 @@
+namespace watch
+
+/// Parts of a line, end to end.
+priv struct Parts { all: Vec<Part>, spots: Vec<Spot> }
+
+/// One of them: how far along the line it starts, in pixels, and whether it lies in a town.
+@derive(Copy)
+priv struct Part { spots: topo.Span, start: f64, town: bool }
+
+priv fn parts_new() -> Parts { Parts { all: [], spots: [] } }
+
+priv fn parts_clear(mut p: Parts) {
+    p.all.clear()
+    p.spots.clear()
+}
+
+priv fn parts_of(p: Parts, i: u64) -> [Spot] from { p } { p.spots[p.all[i].spots.start..p.all[i].spots.end] }
+
+priv fn parts_begin(mut p: Parts, start: f64, town: bool) {
+    let at = p.spots.len().to_u32()
+    p.all.push(Part { spots: topo.Span { start: at, end: at }, start, town })
+}
+
+priv fn parts_push(mut p: Parts, s: Spot) {
+    p.spots.push(s)
+    p.all[p.all.len() - 1].spots.end += 1
+}
+
+@inline priv fn spot_between(a: Spot, b: Spot, t: f64) -> Spot { Spot { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t } }
+
+/// Leave in `out` the parts of `line`, which starts `from` along, that lie on a pack tile `side` pixels wide. A pack gives every
+/// tile a line that it touches, so what lies outside is drawn from the tile beside.
+priv fn cut_square(line: [Spot], from: f64, side: f64, mut out: Parts) {
+    parts_clear(mut out)
+    let (open, along) = (false, from)
+    for i in 1..line.len() {
+        let (p, q) = (line[i - 1], line[i])
+        let length = line_length(q.x - p.x, q.y - p.y)
+        if cut_holds(p, side) && cut_holds(q, side) {
+            if !open {
+                parts_begin(mut out, along, false)
+                parts_push(mut out, p)
+                open = true
+            }
+            parts_push(mut out, q)
+            along += length
+            continue
+        }
+        let (x0, x1) = cut_range(p.x, q.x - p.x, side)
+        let (y0, y1) = cut_range(p.y, q.y - p.y, side)
+        let (t0, t1) = (x0.max(y0).max(0.0), x1.min(y1).min(1.0))
+        if t0 < t1 {
+            if !open {
+                parts_begin(mut out, along + t0 * length, false)
+                parts_push(mut out, if t0 > 0.0 { spot_between(p, q, t0) } else { p })
+                open = true
+            }
+            parts_push(mut out, if t1 < 1.0 { spot_between(p, q, t1) } else { q })
+        }
+        if t0 >= t1 || t1 < 1.0 { open = false }
+        along += length
+    }
+}
+
+@inline priv fn cut_holds(p: Spot, side: f64) -> bool { p.x >= 0.0 && p.x <= side && p.y >= 0.0 && p.y <= side }
+
+/// Between which parts of a leg it lies from 0 to `side`, one way.
+@inline priv fn cut_range(from: f64, by: f64, side: f64) -> (f64, f64) {
+    if by == 0.0 { return if from < 0.0 || from > side { (0.0, -1.0) } else { (0.0, 1.0) } }
+    let (a, b) = ((0.0 - from) / by, (side - from) / by)
+    (a.min(b), a.max(b))
+}
+
+/// The built-up areas of a pack tile as one shape.
+priv struct Town {
+    edges: Vec<Edge>
+    /// Which of `edges` touch each row of `TOWN_ROW` pixels: where each row's part of `in_row` ends, after a 0.
+    ends: Vec<u32>
+    in_row: Vec<u32>
+    bounds: Reach
+}
+
+@derive(Copy)
+priv struct Edge { a: Spot, b: Spot }
+
+priv const TOWN_ROW: f64 = 16.0
+
+priv fn town_new() -> Town { Town { edges: [], ends: [], in_row: [], bounds: REACH_NONE } }
+
+priv fn town_clear(mut t: Town) { t.edges.clear() }
+
+priv fn town_add(mut t: Town, ring: [Spot]) {
+    if ring.is_empty() { return }
+    let a = ring[ring.len() - 1]
+    for b in ring {
+        t.edges.push(Edge { a, b })
+        a = b
+    }
+}
+
+/// Make ready for questions, once every ring is in.
+priv fn town_done(mut t: Town, side: f64) {
+    let rows = (side / TOWN_ROW).ceil().to_u64()
+    refill(mut t.ends, rows + 1, 0u32)
+    t.bounds = REACH_NONE
+    for e in t.edges {
+        t.bounds = reach_with(reach_with(t.bounds, e.a.x, e.a.y), e.b.x, e.b.y)
+        for r in town_row(rows, e.a.y.min(e.b.y))..=town_row(rows, e.a.y.max(e.b.y)) { t.ends[r + 1] += 1 }
+    }
+    for r in 0..rows { t.ends[r + 1] += t.ends[r] }
+    refill(mut t.in_row, t.ends[rows].to_u64(), 0u32)
+    // Each row's end is its start until its edges are in.
+    for i in 0..t.edges.len() {
+        let e = t.edges[i]
+        for r in town_row(rows, e.a.y.min(e.b.y))..=town_row(rows, e.a.y.max(e.b.y)) {
+            t.in_row[t.ends[r]] = i.to_u32()
+            t.ends[r] += 1
+        }
+    }
+    let r = rows
+    while r > 0 {
+        t.ends[r] = t.ends[r - 1]
+        r -= 1
+    }
+    t.ends[0] = 0
+}
+
+@inline priv fn town_row(rows: u64, y: f64) -> u64 { std.num.min((y / TOWN_ROW).floor().max(0.0).to_u64(), rows - 1) }
+
+priv fn town_near(t: Town, line: [Spot]) -> bool {
+    if t.edges.is_empty() { return false }
+    let r = REACH_NONE
+    for p in line { r = reach_with(r, p.x, p.y) }
+    reach_meets(r, t.bounds)
+}
+
+/// Whether a spot is built up, by the even-odd rule.
+priv fn town_holds(t: Town, p: Spot) -> bool {
+    if t.edges.is_empty() { return false }
+    let row = town_row(t.ends.len() - 1, p.y)
+    let inside = false
+    for i in t.in_row[t.ends[row]..t.ends[row + 1]] {
+        let Edge { a, b } = t.edges[i]
+        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x { inside = !inside }
+    }
+    inside
+}
+
+/// Leave in `out` the parts of `line`, which starts `from` along, inside and outside the town. `room` is written over.
+priv fn town_split(t: Town, line: [Spot], from: f64, mut room: Vec<f64>, mut out: Parts) {
+    parts_clear(mut out)
+    let along = from
+    for i in 1..line.len() {
+        let (a, b) = (line[i - 1], line[i])
+        let leg = reach_with(reach_with(REACH_NONE, a.x, a.y), b.x, b.y)
+        let near = reach_meets(leg, t.bounds)
+        room.clear()
+        if near { town_meets(t, a, b, mut room) }
+        room.push(1.0)
+        std.slice.sort_f64(mut room)
+        let length = line_length(b.x - a.x, b.y - a.y)
+        let last = 0.0f64
+        for at in room {
+            // An edge in two rows is met twice.
+            if at - last < 1e-9 { continue }
+            let (p, q) = (spot_between(a, b, last), spot_between(a, b, at))
+            let inside = near && town_holds(t, spot_between(p, q, 0.5))
+            if out.all.is_empty() || out.all[out.all.len() - 1].town != inside {
+                parts_begin(mut out, along + last * length, inside)
+                parts_push(mut out, p)
+            }
+            parts_push(mut out, q)
+            last = at
+        }
+        along += length
+    }
+}
+
+/// Add to `ts` how far from `a` to `b` each edge of the town is met.
+priv fn town_meets(t: Town, a: Spot, b: Spot, mut ts: Vec<f64>) {
+    let rows = t.ends.len() - 1
+    let (dx, dy) = (b.x - a.x, b.y - a.y)
+    for row in town_row(rows, a.y.min(b.y))..=town_row(rows, a.y.max(b.y)) {
+        for i in t.in_row[t.ends[row]..t.ends[row + 1]] {
+            let Edge { a: c, b: d } = t.edges[i]
+            let (ex, ey) = (d.x - c.x, d.y - c.y)
+            let turn = dx * ey - dy * ex
+            if turn.abs() < 1e-12 { continue }
+            let at = ((c.x - a.x) * ey - (c.y - a.y) * ex) / turn
+            let on = ((c.x - a.x) * dy - (c.y - a.y) * dx) / turn
+            if at > 0.0 && at < 1.0 && on >= 0.0 && on <= 1.0 { ts.push(at) }
+        }
+    }
+}

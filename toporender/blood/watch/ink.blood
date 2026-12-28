@@ -1,0 +1,53 @@
+namespace watch
+
+// What a watch pixel can be: the classes of toporender/crates/topo-watch/src/class.rs. The three land tints are each followed
+// by the same under relief shade.
+
+pub const PAPER: u8 = 0
+priv const FOREST: u8 = 2
+priv const SCRUB: u8 = 4
+priv const WATER: u8 = 6
+priv const STREAM: u8 = 7
+priv const CONTOUR: u8 = 8
+priv const INDEX: u8 = 9
+priv const ROAD: u8 = 10
+priv const TRACK: u8 = 11
+priv const INK: u8 = 12
+priv const ROCK: u8 = 13
+priv const ICE: u8 = 14
+priv const URBAN: u8 = 15
+
+/// A class, and which of a mark's pixels take it.
+@derive(Copy, Eq, Show)
+priv struct Ink { pattern: u8, class: u8 }
+
+@inline priv fn ink_plain(class: u8) -> Ink { Ink { pattern: 0, class } }
+
+/// Whether a pattern marks the pixel at `x`, `y` of the level's national grid. Tied to the ground, so tiles meet without a
+/// seam.
+@inline priv fn ink_marks(pattern: u8, x: i64, y: i64) -> bool {
+    match pattern {
+        0 => true
+        // Loose dots for shingle, sand and scree.
+        1 => (floor_mod(x, 6) == 0 && floor_mod(y, 6) == 0) || (floor_mod(x, 6) == 3 && floor_mod(y, 6) == 3)
+        2 => (floor_mod(x, 4) == 0 && floor_mod(y, 4) == 0) || (floor_mod(x, 4) == 2 && floor_mod(y, 4) == 2)
+        // Swamp: short dashes in staggered rows.
+        3 => (floor_mod(y, 8) == 0 && floor_mod(x, 10) < 4) || (floor_mod(y, 8) == 4 && floor_mod(x, 10) >= 5 && floor_mod(x, 10) < 9)
+        _ => false
+    }
+}
+
+/// A land tint under relief shade.
+@inline priv fn ink_shaded(class: u8) -> u8 {
+    if class == PAPER || class == FOREST || class == SCRUB { class + 1 } else { class }
+}
+
+/// `a` divided by `b`, which is more than 0, rounded down.
+@inline priv fn floor_div(a: i64, b: i64) -> i64 { if a % b < 0 { a / b - 1 } else { a / b } }
+/// `a` divided by `b`, which is more than 0, rounded up.
+@inline priv fn ceil_div(a: i64, b: i64) -> i64 { if a % b > 0 { a / b + 1 } else { a / b } }
+/// What `floor_div` leaves.
+@inline priv fn floor_mod(a: i64, b: i64) -> i64 {
+    let r = a % b
+    if r < 0 { r + b } else { r }
+}

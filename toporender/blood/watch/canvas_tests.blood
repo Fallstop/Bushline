@@ -1,0 +1,116 @@
+namespace watch
+
+/// Whether a pixel's middle is inside by the even-odd rule, asked of each edge in turn. In half metres.
+priv fn plain_inside(ring: [topo.Point], x: i64, y: i64) -> bool {
+    let inside = false
+    let a = ring[ring.len() - 1]
+    for b in ring {
+        let (ax, ay, bx, by) = (a.x.to_i64(), a.y.to_i64(), b.x.to_i64(), b.y.to_i64())
+        // A pixel whose middle is on an edge is right of it.
+        let side = (bx - ax) * (y - ay) - (x - ax) * (by - ay)
+        if (ay > y) != (by > y) && (if by > ay { side <= 0 } else { side >= 0 }) { inside = !inside }
+        a = b
+    }
+    inside
+}
+
+test "a fill marks the pixels whose middles are inside, in every window" {
+    let (rng, canvas, filler) = (std.rand.seeded(11), canvas_new(), filler_new())
+    for trial in 0u64..200 {
+        let m = METRES[trial % 3]
+        let ring: Vec<topo.Point> = []
+        for _ in 0..rng.below(9) + 3 {
+            ring.push(topo.Point { x: rng.below(1500).to_i32() - 200, y: rng.below(1500).to_i32() - 200 })
+        }
+        // The window starts at pixel (left, top) of the tile.
+        let (left, top) = (rng.below(40).to_i64() - 20, rng.below(40).to_i64() - 20)
+        canvas_clear(mut canvas, 0, 0, 48, 32)
+        let patch = canvas_patch(canvas, -left, -top, SIDE / m)
+        filler_add(mut filler, ring, -left, -top, m, patch)
+        canvas_fill(mut canvas, mut filler, patch, ink_plain(ROCK))
+        for y in 0i64..32 {
+            for x in 0i64..48 {
+                let (px, py) = (x + left, y + top)
+                let on = px >= 0 && py >= 0 && plain_inside(ring, (2 * px + 1) * m, (2 * py + 1) * m)
+                assert canvas.px[(y * 48 + x).to_u64()] == if on { ROCK } else { WATER }
+            }
+        }
+    }
+}
+
+test "patterns stay on the ground when the window moves" {
+    let (a, b) = (canvas_new(), canvas_new())
+    for pattern in 1u8..4 {
+        canvas_clear(mut a, -40, 24, 16, 16)
+        canvas_clear(mut b, -37, 29, 16, 16)
+        canvas_block(mut a, 0, 0, 16, 16, Ink { pattern, class: ROCK })
+        canvas_block(mut b, 0, 0, 16, 16, Ink { pattern, class: ROCK })
+        let marked: u64 = 0
+        for y in 5u64..16 {
+            for x in 3u64..16 {
+                assert a.px[y * 16 + x] == b.px[(y - 5) * 16 + x - 3]
+                if a.px[y * 16 + x] == ROCK { marked += 1 }
+            }
+        }
+        assert marked > 0
+    }
+}
+
+test "contours turn blue on ice" {
+    let canvas = canvas_new()
+    canvas_clear(mut canvas, 0, 0, 2, 1)
+    canvas_put(mut canvas, 0, 0, ink_plain(ICE))
+    canvas_block(mut canvas, 0, 0, 2, 1, ink_plain(CONTOUR))
+    assert canvas.px == [STREAM, CONTOUR]
+}
+
+/// Slopes and some noise, by a sample's column and row in the country.
+priv fn plain_sample(x: i64, y: i64) -> u8 { (190 + floor_mod(x + 2 * y, 53) + floor_mod(x * y, 7)).to_u8() }
+
+/// Whether the pixel at `gx`, `gy` is in shade: a box of samples passed twice each way comes to a pyramid of weights.
+priv fn plain_shaded(gx: i64, gy: i64, m: i64) -> bool {
+    let n: i64 = if m == 16 { 4 } else { 3 }
+    let (sum, weights): (i64, i64) = (0, 0)
+    for dy in -2 * n..2 * n + 1 {
+        for dx in -2 * n..2 * n + 1 {
+            let weight = (2 * n + 1 - dx.abs()) * (2 * n + 1 - dy.abs())
+            sum += weight * plain_sample(shade_at(gx, m) + dx, shade_at(gy, m) + dy).to_i64()
+            weights += weight
+        }
+    }
+    sum < 216 * weights
+}
+
+test "relief is blurred the same in every window, and over the edges of tiles" {
+    let reliefs: Vec<(Place, Relief)> = []
+    for x in 0i32..2 {
+        for y in 0i32..2 {
+            let place = Place { x, y }
+            let scene = made_scene(place)
+            made_relief(mut scene, place) { x, y => plain_sample(x, y) }
+            if block_relief(scene, place) is .Some(r) { reliefs.push((place, r.clone())) }
+        }
+    }
+    assert reliefs.len() == 4
+    let (canvas, shader) = (canvas_new(), shader_new())
+    for m in METRES {
+        // About the corner that the four tiles share.
+        for (x, y) in [(-32i64, -32i64), (-7, -40)] {
+            let (gx, gy) = (SIDE / m + x, -SIDE / m + y)
+            canvas_clear(mut canvas, gx, gy, 64, 48)
+            std.slice.fill(mut canvas.px, PAPER)
+            shader_begin(mut shader, canvas, m)
+            for (place, relief) in reliefs { shader_lay(mut shader, place, relief) }
+            canvas_shade(mut canvas, mut shader, m)
+            let dark: u64 = 0
+            for y in 0i64..48 {
+                for x in 0i64..64 {
+                    let shaded = plain_shaded(gx + x, gy + y, m)
+                    assert canvas.px[(y * 64 + x).to_u64()] == if shaded { ink_shaded(PAPER) } else { PAPER }
+                    if shaded { dark += 1 }
+                }
+            }
+            assert dark > 0 && dark < 64 * 48
+        }
+    }
+}

@@ -1,0 +1,92 @@
+namespace watch
+
+/// The coder read back, a decision at a time, as the watch does it.
+priv struct PlainDecoder { chances: [u16; 1792], code: u32, range: u32, bytes: Vec<u8>, at: u64 }
+
+@overflow(wrap) priv fn PlainDecoder.bit(mut d: PlainDecoder, context: u64) -> bool {
+    let p = d.chances[context].to_u32()
+    let split = (d.range >> 12) * std.num.clamp(p >> 4, 1, 4095)
+    let one = d.code < split
+    if one {
+        d.range = split
+        d.chances[context] = (p + ((65535 - p) >> RATE)).to_u16()
+    } else {
+        d.code -= split
+        d.range -= split
+        d.chances[context] = (p - (p >> RATE)).to_u16()
+    }
+    while d.range < 1 << 24 {
+        d.range <<= 8
+        d.code = d.code << 8 | d.next()
+    }
+    one
+}
+
+priv fn PlainDecoder.next(mut d: PlainDecoder) -> u32 {
+    d.at += 1
+    if d.at <= d.bytes.len() { d.bytes[d.at - 1].to_u32() } else { 0 }
+}
+
+priv fn plain_decode(bytes: [u8]) -> Vec<u8> {
+    let d = PlainDecoder { chances: START, code: 0, range: std.u32.MAX, bytes: bytes.to_vec(), at: 0 }
+    for _ in 0..4 { d.code = d.code << 8 | d.next() }
+    let px: Vec<u8> = Vec.filled(PIXELS, 0u8)
+    for y in 0..TILE {
+        for x in 0..TILE {
+            let near = near_at(px, x, y)
+            let shape = near_shape(near) * 4
+            let (found, asked, seen): (Option<u8>, u64, u32) = (.None, 0, 0)
+            for guess in [near.w, near.n, near.ne, near.nw, near.ww, near.nn] {
+                if found is .Some(_) || seen & (1 << guess.to_u32()) != 0 { continue }
+                seen |= 1 << guess.to_u32()
+                if d.bit(shape + std.num.min(asked, 3)) { found = .Some(guess) }
+                asked += 1
+            }
+            if found is .None {
+                let node: u64 = 1
+                for _ in 0..4 { node = node * 2 + if d.bit(GUESSES + near.w.to_u64() * 16 + node) { 1 } else { 0 } }
+                found = .Some((node - 16).to_u8())
+            }
+            if found is .Some(c) { px[y * TILE + x] = c }
+        }
+    }
+    px
+}
+
+test "paper alone comes to a few bytes, and what is coded comes back" {
+    let coder = Coder.new()
+    let paper: Vec<u8> = Vec.filled(PIXELS, 0u8)
+    coder.encode(paper)
+    assert coder.out.len() < 16
+    assert plain_decode(coder.out) == paper
+}
+
+test "noise and stripes come back" {
+    let (coder, rng) = (Coder.new(), std.rand.seeded(5))
+    for calm in [1u64, 9, 200] {
+        let px: Vec<u8> = []
+        let last: u8 = 0
+        for _ in 0..PIXELS {
+            if rng.below(calm) == 0 { last = rng.below(16).to_u8() }
+            px.push(last)
+        }
+        coder.encode(px)
+        assert plain_decode(coder.out) == px
+    }
+}
+
+/// `codec.rs` in ../../crates/topo-watch/src has the same picture and the same numbers.
+test "a picture is coded as the Rust coder does it" {
+    let px: Vec<u8> = []
+    for y in 0u64..TILE { for x in 0u64..TILE { px.push((((x * x + 3 * y * y) / 700 + x * y / 90) % 16).to_u8()) } }
+    let coder = Coder.new()
+    coder.encode(px)
+    assert coder.out.len() == 3022
+    assert coder_digest(coder.out) == 0xe4bf_104d_14e3_c642
+}
+
+@overflow(wrap) priv fn coder_digest(bytes: [u8]) -> u64 {
+    let digest: u64 = 0xcbf29ce484222325
+    for b in bytes { digest = (digest ^ b.to_u64()) * 0x100000001b3 }
+    digest
+}

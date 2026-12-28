@@ -1,0 +1,74 @@
+namespace watch
+
+priv fn cut_total(line: [Spot]) -> f64 {
+    let total: f64 = 0.0
+    for i in 1..line.len() { total += line_length(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y) }
+    total
+}
+
+priv fn cut_box(x0: f64, y0: f64, x1: f64, y1: f64) -> [Spot; 4] {
+    [Spot { x: x0, y: y0 }, Spot { x: x1, y: y0 }, Spot { x: x1, y: y1 }, Spot { x: x0, y: y1 }]
+}
+
+test "the parts of a line on neighbouring tiles make up the line" {
+    let (rng, parts) = (std.rand.seeded(8), parts_new())
+    for _ in 0..50 {
+        let line = line_walk(mut rng, 30, 200)
+        let total: f64 = 0.0
+        for ty in -20i64..21 {
+            for tx in -20i64..21 {
+                let moved: Vec<Spot> = []
+                for p in line { moved.push(Spot { x: p.x - tx.to_f64() * 64.0, y: p.y - ty.to_f64() * 64.0 }) }
+                cut_square(moved, 5.0, 64.0, mut parts)
+                for i in 0..parts.all.len() {
+                    let part = parts_of(parts, i)
+                    for p in part { assert p.x > -1e-9 && p.x < 64.0 + 1e-9 && p.y > -1e-9 && p.y < 64.0 + 1e-9 }
+                    assert parts.all[i].start >= 5.0 && parts.all[i].start <= 5.0 + cut_total(line)
+                    total += cut_total(part)
+                }
+            }
+        }
+        // Points on eighths of a pixel run along a tile's edge now and then, and then both tiles have the leg.
+        assert total >= cut_total(line) - 1e-6
+    }
+}
+
+test "a line is parted where it enters and leaves a town" {
+    let (town, parts) = (town_new(), parts_new())
+    town_add(mut town, cut_box(10.0, 10.0, 50.0, 40.0))
+    // A park in it.
+    town_add(mut town, cut_box(20.0, 18.0, 30.0, 34.0))
+    town_done(mut town, 64.0)
+    for (x, inside) in [(5.0f64, false), (15.0, true), (25.0, false), (35.0, true)] {
+        assert town_holds(town, Spot { x, y: 20.0 }) == inside
+    }
+    let room: Vec<f64> = []
+    town_split(town, [Spot { x: 0.0, y: 20.0 }, Spot { x: 60.0, y: 20.0 }], 1.0, mut room, mut parts)
+    let want: [(f64, bool); 5] = [(1.0, false), (11.0, true), (21.0, false), (31.0, true), (51.0, false)]
+    assert parts.all.len() == 5
+    for i in 0u64..5 { assert (parts.all[i].start - want[i].0).abs() < 1e-9 && parts.all[i].town == want[i].1 }
+}
+
+test "parts of a wandering line are in or out of the town along all their length" {
+    let (rng, town, parts, room) = (std.rand.seeded(21), town_new(), parts_new(), Vec.new<f64>())
+    let ring: Vec<Spot> = []
+    for _ in 0..12 { ring.push(Spot { x: rng.below(6400).to_f64() / 100.0, y: rng.below(6400).to_f64() / 100.0 }) }
+    town_add(mut town, ring)
+    town_done(mut town, 64.0)
+    for _ in 0..60 {
+        let line = line_walk(mut rng, 12, 160)
+        town_split(town, line, 0.0, mut room, mut parts)
+        let total: f64 = 0.0
+        for i in 0..parts.all.len() {
+            let part = parts_of(parts, i)
+            total += cut_total(part)
+            for k in 1..part.len() {
+                if line_length(part[k].x - part[k - 1].x, part[k].y - part[k - 1].y) < 1e-6 { continue }
+                for t in [0.01f64, 0.3, 0.99] {
+                    assert town_holds(town, spot_between(part[k - 1], part[k], t)) == parts.all[i].town
+                }
+            }
+        }
+        assert (total - cut_total(line)).abs() < 1e-6
+    }
+}

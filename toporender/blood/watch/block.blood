@@ -1,0 +1,302 @@
+namespace watch
+
+/// Metres along a side of a level 0 tile of the pack.
+priv const SIDE: i64 = 8000
+
+/// A level 0 tile of the pack: columns east and rows north from NZTM's zero.
+@derive(Copy, Eq, Hash, Show) @repr(C)
+pub struct Place { pub x: i32, pub y: i32 }
+
+/// The pixel of a level's grid at a pack tile's north-west corner.
+priv fn place_corner(p: Place, metres: i64) -> (i64, i64) { (p.x.to_i64() * SIDE / metres, -(p.y.to_i64() + 1) * SIDE / metres) }
+
+/// Metres, y north, of a pixel position of a pack tile.
+@inline priv fn place_ground(p: Place, metres: i64, s: Spot) -> Spot {
+    let (west, north) = ((p.x.to_i64() * SIDE).to_f64(), ((p.y.to_i64() + 1) * SIDE).to_f64())
+    Spot { x: west + s.x * metres.to_f64(), y: north - s.y * metres.to_f64() }
+}
+
+/// The other way.
+@inline priv fn place_spot(p: Place, metres: i64, g: Spot) -> Spot {
+    let (west, north) = ((p.x.to_i64() * SIDE).to_f64(), ((p.y.to_i64() + 1) * SIDE).to_f64())
+    Spot { x: (g.x - west) / metres.to_f64(), y: (north - g.y) / metres.to_f64() }
+}
+
+/// What the watch draws of a pack tile at one level. Nothing in it depends on the tiles about it.
+priv struct Block {
+    place: Place
+    level: u64
+    areas: Vec<Area>
+    /// Their rings, as spans of `corners`, and the box about each.
+    rings: Vec<Ring>
+    /// Half metres east and south of the tile's north-west corner.
+    corners: Vec<topo.Point>
+    /// Where buildings that a pack has as symbols lie, in pixels.
+    stamps: Vec<Spot>
+    lines: Lines
+    /// Ends of roads and tracks, for `bridges` here and on the tiles beside it.
+    ends: Vec<End>
+    bridges: Vec<Bridge>
+    /// Their vertices, metres.
+    decks: Vec<Spot>
+    /// What goes over those bridges that a window has needed.
+    joins: Lines
+    town: Town
+    relief: Option<Relief>
+    /// When it was last of use.
+    used: u64
+}
+
+/// A polygon: a span of `Block.rings`.
+@derive(Copy)
+priv struct Area { wash: Wash, rings: topo.Span }
+
+@derive(Copy)
+priv struct Ring { corners: topo.Span, min: topo.Point, max: topo.Point }
+
+/// Lines ready to trace, each a span of `spots`.
+priv struct Lines { all: Vec<Line>, spots: Vec<Vertex> }
+
+/// A line in the pixels of `place`, the pack tile that it is cut to. `bridge` is a place in `Block.bridges`, for one of `joins`.
+@derive(Copy)
+priv struct Line { kind: Kind, town: bool, bridge: u32, place: Place, spots: topo.Span, reach: Reach }
+
+/// A bridge or tunnel, a span of `Block.decks`. `joined` once `Block.joins` has what goes over it.
+@derive(Copy)
+priv struct Bridge { deck: topo.Span, reach: Reach, joined: bool }
+
+priv fn lines_new() -> Lines { Lines { all: [], spots: [] } }
+
+priv fn lines_clear(mut l: Lines) {
+    l.all.clear()
+    l.spots.clear()
+}
+
+priv fn block_new() -> Block {
+    Block {
+        place: Place { x: 0, y: 0 }, level: 0, areas: [], rings: [], corners: [], stamps: [], lines: lines_new()
+        ends: [], bridges: [], decks: [], joins: lines_new(), town: town_new(), relief: .None, used: 0
+    }
+}
+
+/// Room for sorting one block after another.
+priv struct Sorter { line: Vec<Spot>, cut: Parts, split: Parts, meets: Vec<f64>, thinner: Thinner }
+
+priv fn sorter_new() -> Sorter {
+    Sorter { line: [], cut: parts_new(), split: parts_new(), meets: [], thinner: Thinner { keep: [], stretches: [] } }
+}
+
+/// Paper mm that no two dots of a route are further apart than: they lie 1.02 apart along it.
+priv const ROUTE_DOTS: f64 = 1.05
+
+/// Put what the watch draws of `scene`, the pack tile at `place`, in place of what `b` was.
+priv fn block_sort(mut b: Block, mut r: Sorter, scene: topo.Scene, kinds: Kinds, metres_per_mm: f64, place: Place, level: u64) {
+    b.place = place
+    b.level = level
+    b.areas.clear()
+    b.rings.clear()
+    b.corners.clear()
+    b.stamps.clear()
+    lines_clear(mut b.lines)
+    b.ends.clear()
+    b.bridges.clear()
+    b.decks.clear()
+    lines_clear(mut b.joins)
+    town_clear(mut b.town)
+    b.relief = block_relief(scene, place)
+    let marks: Vec<(Kind, topo.Mark)> = []
+    for m in scene.marks { if kinds_mark(kinds, m, scene.dashes) is .Some(kind) { marks.push((kind, m)) } }
+    let from = block_frame(scene, place, METRES[level])
+    // Lines are parted by the towns, so those come first.
+    for (kind, m) in marks { if kind == .Urban { block_town(mut b.town, mut r.line, scene, m.shape, from) } }
+    town_done(mut b.town, (SIDE / METRES[level]).to_f64())
+    for (kind, m) in marks {
+        match m.shape {
+            .Fill { polygons, .. } | .Hatch { polygons, .. } => {
+                if look_area(kind, level) is .Some(wash) { block_areas(mut b, scene, polygons, wash) }
+            }
+            .Stroke { width, closed, dash_offset, lines, .. } => {
+                let start = dash_offset.to_f64() * metres_per_mm / METRES[level].to_f64()
+                if kind == .Crossing {
+                    block_bridges(mut b, scene, lines)
+                } else if block_wanted(kind, width, level) is .Some(kind) {
+                    for i in lines.start..lines.end {
+                        block_spots(mut r.line, scene, scene.rings[i], from)
+                        let n = r.line.len()
+                        if closed && n > 0 && r.line[0] != r.line[n - 1] { r.line.push(r.line[0]) }
+                        block_line(mut b, mut r, kind, start)
+                    }
+                }
+            }
+            .Stamps { stamps, .. } => if kind == .Building {
+                if level < 2 { block_stamps(mut b, scene, stamps, from) }
+            } else {
+                block_dots(mut b, mut r, kind, scene, stamps, from, ROUTE_DOTS * metres_per_mm / METRES[level].to_f64())
+            }
+            _ => {}
+        }
+    }
+}
+
+/// How a scene's points become pixels of its tile: `by` for each step, from `x`, `y` steps.
+@derive(Copy)
+priv struct Frame { x: f64, y: f64, by: f64 }
+
+priv fn block_frame(scene: topo.Scene, place: Place, metres: i64) -> Frame {
+    let corner = place_ground(place, metres, Spot { x: 0.0, y: 0.0 })
+    let by = topo.STEP / metres.to_f64()
+    Frame { x: (scene.origin.x - corner.x) / topo.STEP, y: (corner.y - scene.origin.y) / topo.STEP, by }
+}
+
+@inline priv fn frame_spot(f: Frame, p: topo.Point) -> Spot {
+    Spot { x: (f.x + p.x.to_f64()) * f.by, y: (f.y - p.y.to_f64()) * f.by }
+}
+
+priv fn block_spots(mut line: Vec<Spot>, scene: topo.Scene, points: topo.Span, from: Frame) {
+    line.clear()
+    for p in scene.points[points.start..points.end] { line.push(frame_spot(from, p)) }
+}
+
+priv fn block_town(mut town: Town, mut line: Vec<Spot>, scene: topo.Scene, shape: topo.Shape, from: Frame) {
+    let .Fill { polygons, .. } = shape else { return }
+    for polygon in scene.polygons[polygons.start..polygons.end] {
+        for ring in scene.rings[polygon.start..polygon.end] {
+            block_spots(mut line, scene, ring, from)
+            town_add(mut town, line)
+        }
+    }
+}
+
+/// The relief of a scene, if it has any that lies on the grid of samples.
+priv fn block_relief(scene: topo.Scene, place: Place) -> Option<Relief> {
+    let corner = place_ground(place, 1, Spot { x: 0.0, y: 0.0 })
+    for t in scene.tints {
+        if t.pixel != SAMPLE.to_f64() { continue }
+        return .Some(Relief {
+            x0: ((t.corner.x - corner.x) / t.pixel).round().to_i64(), y0: ((corner.y - t.corner.y) / t.pixel).round().to_i64()
+            wide: t.width.to_i64(), high: t.height.to_i64(), samples: scene.samples[t.samples.start..t.samples.end].to_vec()
+        })
+    }
+    .None
+}
+
+/// What a line is at a level, if it is drawn there.
+priv fn block_wanted(kind: Kind, width: f32, level: u64) -> Option<Kind> {
+    let (every, heavy) = look_contours(level)
+    match kind {
+        .Contour | .IceContour if kinds_height(width) % every != 0 => .None
+        .Contour => .Some(if kinds_height(width) % heavy == 0 { .Index } else { .Contour })
+        .River if level == 2 && !kinds_named(width) => .None
+        _ => .Some(kind)
+    }
+}
+
+priv fn block_areas(mut b: Block, scene: topo.Scene, polygons: topo.Span, wash: Wash) {
+    let corner = place_ground(b.place, 1, Spot { x: 0.0, y: 0.0 })
+    let (dx, dy) = (((scene.origin.x - corner.x) / topo.STEP).to_i32(), ((corner.y - scene.origin.y) / topo.STEP).to_i32())
+    for polygon in scene.polygons[polygons.start..polygons.end] {
+        let first = b.rings.len().to_u32()
+        for ring in scene.rings[polygon.start..polygon.end] {
+            let start = b.corners.len().to_u32()
+            let (min, max) = (topo.Point { x: std.i32.MAX, y: std.i32.MAX }, topo.Point { x: std.i32.MIN, y: std.i32.MIN })
+            for p in scene.points[ring.start..ring.end] {
+                let q = topo.Point { x: dx + p.x, y: dy - p.y }
+                min = topo.Point { x: std.num.min(min.x, q.x), y: std.num.min(min.y, q.y) }
+                max = topo.Point { x: std.num.max(max.x, q.x), y: std.num.max(max.y, q.y) }
+                b.corners.push(q)
+            }
+            b.rings.push(Ring { corners: topo.Span { start, end: b.corners.len().to_u32() }, min, max })
+        }
+        b.areas.push(Area { wash, rings: topo.Span { start: first, end: b.rings.len().to_u32() } })
+    }
+}
+
+priv fn block_bridges(mut b: Block, scene: topo.Scene, lines: topo.Span) {
+    for line in scene.rings[lines.start..lines.end] {
+        if line.len() < 2 { continue }
+        let start = b.decks.len().to_u32()
+        let reach = REACH_NONE
+        for p in scene.points[line.start..line.end] {
+            let at = Spot { x: scene.origin.x + p.x.to_f64() * topo.STEP, y: scene.origin.y + p.y.to_f64() * topo.STEP }
+            // North is up here, so its south is the least.
+            reach = reach_with(reach, at.x, at.y)
+            b.decks.push(at)
+        }
+        b.bridges.push(Bridge { deck: topo.Span { start, end: b.decks.len().to_u32() }, reach, joined: false })
+    }
+}
+
+priv fn block_stamps(mut b: Block, scene: topo.Scene, stamps: topo.Span, from: Frame) {
+    let side = (SIDE / METRES[b.level]).to_f64()
+    for s in scene.stamps[stamps.start..stamps.end] {
+        let p = frame_spot(from, s.at)
+        // Each is on every tile that it touches, and drawn from the one that it lies on.
+        let here = p.x >= 0.0 && p.x < side && p.y >= 0.0 && p.y < side
+        if here && !(b.level == 1 && town_holds(b.town, p)) { b.stamps.push(p) }
+    }
+}
+
+/// The dots of routes, one route after another, each as a line.
+priv fn block_dots(mut b: Block, mut r: Sorter, kind: Kind, scene: topo.Scene, stamps: topo.Span, from: Frame, apart: f64) {
+    r.line.clear()
+    for s in scene.stamps[stamps.start..stamps.end] {
+        let p = frame_spot(from, s.at)
+        if !r.line.is_empty() {
+            let last = r.line[r.line.len() - 1]
+            if !((last.x - p.x) * (last.x - p.x) + (last.y - p.y) * (last.y - p.y) < apart * apart) {
+                block_line(mut b, mut r, kind, 0.0)
+                r.line.clear()
+            }
+        }
+        r.line.push(p)
+    }
+    block_line(mut b, mut r, kind, 0.0)
+}
+
+/// Take the line in `r.line`, which starts `start` pixels along.
+priv fn block_line(mut b: Block, mut r: Sorter, kind: Kind, start: f64) {
+    cut_square(r.line, start, (SIDE / METRES[b.level]).to_f64(), mut r.cut)
+    for i in 0..r.cut.all.len() {
+        if join_carries(kind) { block_ends(mut b, parts_of(r.cut, i), kind) }
+        lines_add(mut b.lines, mut r, b.town, kind, b.place, b.level, i, 0)
+    }
+}
+
+/// Note where a road ends on the ground.
+priv fn block_ends(mut b: Block, part: [Spot], kind: Kind) {
+    let ground: Vec<Spot> = []
+    for p in part { ground.push(place_ground(b.place, METRES[b.level], p)) }
+    let line = b.ends.len().to_u32() / 2
+    b.ends.push(End { place: b.place, line, kind, at: ground[0], out: join_heading(ground, true) })
+    b.ends.push(End { place: b.place, line, kind, at: ground[ground.len() - 1], out: join_heading(ground, false) })
+}
+
+/// Add part `i` of `r.cut`, in the pixels of `place`, whose built-up areas are `town`.
+priv fn lines_add(mut l: Lines, mut r: Sorter, town: Town, kind: Kind, place: Place, level: u64, i: u64, bridge: u32) {
+    let part = r.cut.all[i]
+    if !look_minds_town(kind, level) || !town_near(town, parts_of(r.cut, i)) {
+        lines_thin(mut l, mut r.thinner, Line { kind, town: false, bridge, place, ..LINE_NONE }, parts_of(r.cut, i), part.start)
+        return
+    }
+    town_split(town, parts_of(r.cut, i), part.start, mut r.meets, mut r.split)
+    for k in 0..r.split.all.len() {
+        let piece = r.split.all[k]
+        // Nor does a town have contours, where it matters to them.
+        if piece.town && (kind == .Contour || kind == .Index) { continue }
+        let line = Line { kind, town: piece.town, bridge, place, ..LINE_NONE }
+        lines_thin(mut l, mut r.thinner, line, parts_of(r.split, k), piece.start)
+    }
+}
+
+priv const LINE_NONE: Line = Line {
+    kind: .Foot, town: false, bridge: 0, place: Place { x: 0, y: 0 }, spots: topo.Span { start: 0, end: 0 }, reach: REACH_NONE
+}
+
+/// Add `line` with the vertices of `part`, which starts `start` pixels along.
+priv fn lines_thin(mut l: Lines, mut t: Thinner, line: Line, part: [Spot], start: f64) {
+    let first = l.spots.len()
+    line_thin(mut t, part, start, mut l.spots)
+    let reach = REACH_NONE
+    for v in l.spots[first..] { reach = reach_with(reach, v.x, v.y) }
+    l.all.push(Line { spots: topo.Span { start: first.to_u32(), end: l.spots.len().to_u32() }, reach, ..line })
+}

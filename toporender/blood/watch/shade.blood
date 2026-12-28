@@ -1,0 +1,106 @@
+namespace watch
+
+// Relief samples darker than 216 are drawn as shade. LINZ's shade runs from 201 on slopes that face away from the light to
+// 254, and flat ground is near 240. The relief is blurred first, so that the shade is a few clean shapes and not speckle.
+//
+// The blur is a box of `2 n + 1` samples passed twice each way, in whole numbers and without dividing: floats would come out
+// a little different for every place a window can start from. Every sample is taken from the pack tile that it lies in.
+
+priv const SHADE_BELOW: u64 = 216
+/// Metres of a relief sample.
+priv const SAMPLE: i64 = 10
+/// Samples along a pack tile.
+priv const SAMPLES: i64 = SIDE / SAMPLE
+/// Where there is no relief.
+priv const SHADE_NONE: u8 = 255
+
+/// A pack tile's relief, whose first sample is `x0` columns and `y0` rows from the tile's north-west corner.
+priv struct Relief { x0: i64, y0: i64, wide: i64, high: i64, samples: Vec<u8> }
+
+/// Room for the relief of one window after another.
+priv struct Shader {
+    /// The window's samples and those that its blur takes in: the first one's column and row from NZTM's zero, and how many.
+    left: i64
+    top: i64
+    wide: i64
+    high: i64
+    n: i64
+    raw: Vec<u8>
+    row: Vec<u32>
+    sums: Vec<u32>
+}
+
+priv fn shader_new() -> Shader { Shader { left: 0, top: 0, wide: 0, high: 0, n: 0, raw: [], row: [], sums: [] } }
+
+/// The sample at the middle of a pixel.
+@inline priv fn shade_at(g: i64, metres: i64) -> i64 { floor_div((2 * g + 1) * (metres / 2), SAMPLE) }
+
+/// Start on a canvas with `metres` to a pixel.
+priv fn shader_begin(mut s: Shader, c: Canvas, metres: i64) {
+    s.n = if metres == 16 { 4 } else { 3 }
+    s.left = shade_at(c.gx, metres) - 2 * s.n
+    s.top = shade_at(c.gy, metres) - 2 * s.n
+    s.wide = shade_at(c.gx + c.wide - 1, metres) + 2 * s.n - s.left + 1
+    s.high = shade_at(c.gy + c.high - 1, metres) + 2 * s.n - s.top + 1
+    refill(mut s.raw, (s.wide * s.high).to_u64(), SHADE_NONE)
+}
+
+/// Take what the window needs of a pack tile's relief.
+priv fn shader_lay(mut s: Shader, place: Place, r: Relief) {
+    let (west, north) = (place.x.to_i64() * SAMPLES, -(place.y.to_i64() + 1) * SAMPLES)
+    let x0 = std.num.max(s.left, west + std.num.max(r.x0, 0))
+    let x1 = std.num.min(s.left + s.wide, west + std.num.min(r.x0 + r.wide, SAMPLES))
+    let y0 = std.num.max(s.top, north + std.num.max(r.y0, 0))
+    let y1 = std.num.min(s.top + s.high, north + std.num.min(r.y0 + r.high, SAMPLES))
+    if x0 >= x1 { return }
+    let count = (x1 - x0).to_u64()
+    for y in y0..y1 {
+        let from = ((y - north - r.y0) * r.wide + x0 - west - r.x0).to_u64()
+        let to = ((y - s.top) * s.wide + x0 - s.left).to_u64()
+        let _ = std.slice.copy_bytes(mut s.raw.items.slice_mut(to, to + count), r.samples[from..from + count])
+    }
+}
+
+/// Turn the land tints under dark relief into their shaded classes.
+priv fn canvas_shade(mut c: Canvas, mut s: Shader, metres: i64) {
+    let n = s.n.to_u64()
+    let wide = (s.wide - 4 * s.n).to_u64()
+    let high = (s.high - 4 * s.n).to_u64()
+    s.sums.clear()
+    for y in 0..s.high.to_u64() {
+        let from = y * s.wide.to_u64()
+        s.row.clear()
+        for v in s.raw[from..from + s.wide.to_u64()] { s.row.push(v.to_u32()) }
+        shade_box(mut s.row, 0, 1, wide + 2 * n, n)
+        shade_box(mut s.row, 0, 1, wide, n)
+        for v in s.row[..wide] { s.sums.push(v) }
+    }
+    for x in 0..wide {
+        shade_box(mut s.sums, x, wide, high + 2 * n, n)
+        shade_box(mut s.sums, x, wide, high, n)
+    }
+    let side = 2 * n + 1
+    let limit = SHADE_BELOW * side * side * side * side
+    let at: u64 = 0
+    for y in 0..c.high {
+        let row = (shade_at(c.gy + y, metres) - s.top - 2 * s.n).to_u64() * wide
+        for x in 0..c.wide {
+            let column = (shade_at(c.gx + x, metres) - s.left - 2 * s.n).to_u64()
+            if s.sums[row + column].to_u64() < limit { c.px[at] = ink_shaded(c.px[at]) }
+            at += 1
+        }
+    }
+}
+
+/// Put in place of each of `count` numbers, `step` apart, the sum of it and the `2 n` after it.
+@inline priv fn shade_box(mut v: [u32], start: u64, step: u64, count: u64, n: u64) {
+    let sum: u32 = 0
+    for i in 0..2 * n { sum += v[start + i * step] }
+    for i in 0..count {
+        let at = start + i * step
+        let first = v[at]
+        sum += v[at + 2 * n * step]
+        v[at] = sum
+        sum -= first
+    }
+}

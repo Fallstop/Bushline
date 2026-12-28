@@ -1,0 +1,66 @@
+namespace watch
+
+priv fn line_steps(line: [Spot], reach: Reach) -> Vec<Step> {
+    let thinner = Thinner { keep: [], stretches: [] }
+    let tracer = Tracer { steps: [], chain: [] }
+    let vertices: Vec<Vertex> = []
+    line_thin(mut thinner, line, 0.0, mut vertices)
+    line_trace(mut tracer, vertices, reach)
+    tracer.steps
+}
+
+priv const LINE_ALL: Reach = Reach { west: -1e6, north: -1e6, east: 1e6, south: 1e6 }
+
+/// A wandering line of `count` points.
+priv fn line_walk(mut rng: std.rand.Rng, count: u64, far: u64) -> Vec<Spot> {
+    let (line, p): (Vec<Spot>, Spot) = ([], Spot { x: 64.0, y: 64.0 })
+    for _ in 0..count {
+        line.push(p)
+        let (east, south) = (rng.below(2 * far + 1).to_f64() - far.to_f64(), rng.below(2 * far + 1).to_f64() - far.to_f64())
+        p = Spot { x: p.x + east / 8.0, y: p.y + south / 8.0 }
+    }
+    line
+}
+
+test "a line is a chain of whole pixels without gaps or elbows" {
+    let steps = line_steps([Spot { x: 0.2, y: 0.2 }, Spot { x: 9.7, y: 3.1 }, Spot { x: 12.4, y: 14.9 }], LINE_ALL)
+    for i in 1..steps.len() {
+        let (a, b) = (steps[i - 1], steps[i])
+        assert std.num.max((a.x - b.x).abs(), (a.y - b.y).abs()) == 1
+        assert b.at > a.at
+        if i + 1 < steps.len() { assert (steps[i + 1].x - a.x).abs() == 2 || (steps[i + 1].y - a.y).abs() == 2 }
+    }
+    assert steps.len() == 21
+}
+
+test "vertices that hardly bend a line are dropped" {
+    let thinner = Thinner { keep: [], stretches: [] }
+    let out: Vec<Vertex> = []
+    let line = [Spot { x: 0.0, y: 0.0 }, Spot { x: 5.0, y: 0.3 }, Spot { x: 10.0, y: 0.0 }, Spot { x: 10.0, y: 8.0 }]
+    line_thin(mut thinner, line, 2.0, mut out)
+    assert out.len() == 3
+    assert out[0].at == 2.0 && out[1].at == 12.0 && out[2].at == 20.0
+}
+
+test "a speck is one pixel" {
+    let steps = line_steps([Spot { x: 3.6, y: 4.6 }, Spot { x: 3.8, y: 4.8 }], LINE_ALL)
+    assert steps.len() == 1 && steps[0].x == 3 && steps[0].y == 4
+}
+
+/// The steps from 40 to 88 each way.
+priv fn line_seen(steps: [Step]) -> Vec<(i32, i32, u64)> {
+    let seen: Vec<(i32, i32, u64)> = []
+    for s in steps { if s.x >= 40 && s.y >= 40 && s.x < 88 && s.y < 88 { seen.push((s.x, s.y, s.at.to_bits())) } }
+    seen
+}
+
+test "following only what touches a window changes no pixel in it" {
+    let rng = std.rand.seeded(3)
+    for far in [4u64, 40, 400] {
+        for _ in 0..40 {
+            let line = line_walk(mut rng, 60, far)
+            let reach = Reach { west: 24.0, north: 24.0, east: 104.0, south: 104.0 }
+            assert line_seen(line_steps(line, LINE_ALL)) == line_seen(line_steps(line, reach))
+        }
+    }
+}

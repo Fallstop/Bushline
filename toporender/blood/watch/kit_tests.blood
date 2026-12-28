@@ -1,0 +1,183 @@
+namespace watch
+
+// Four pack tiles about one corner, near the middle of the country.
+priv const KIT_PLACES: [Place; 4] = [
+    Place { x: 200, y: 700 }, Place { x: 201, y: 700 }, Place { x: 200, y: 701 }, Place { x: 201, y: 701 }
+]
+/// The corner that they share, metres.
+priv const KIT_X: f64 = 201.0 * 8000.0
+priv const KIT_Y: f64 = 701.0 * 8000.0
+
+/// Marks over all of the four tiles, by chance but the same each time: areas, contours, rivers, roads and a town.
+priv struct Ground { fills: Vec<(i32, u32, Vec<(f64, f64)>)>, lines: Vec<(i32, u32, f32, Vec<(f64, f64)>)> }
+
+priv fn kit_ground(seed: u64) -> Ground {
+    let rng = std.rand.seeded(seed)
+    let ground = Ground { fills: [], lines: [] }
+    for (z, colour) in [(100i32, NATIVE), (100, 0), (120, 0u32), (153, 0), (196, LAKE), (196, LAKE), (480, 0)] {
+        let ring: Vec<(f64, f64)> = []
+        let far = if z == 480 { 60u64 } else { 2600 }
+        let (x, y) = (kit_near(mut rng, KIT_X, 1500), kit_near(mut rng, KIT_Y, 1500))
+        for _ in 0..7 { ring.push((kit_near(mut rng, x, far), kit_near(mut rng, y, far))) }
+        ground.fills.push((z, colour, move ring))
+    }
+    for (z, colour, width) in [
+        (200i32, ORANGE, 0.1301f32), (200, ORANGE, 0.2603), (200, BLUE, 0.2603), (330, BLUE, 0.2602), (504, BLACK, 0.43)
+        (512, ORANGE, 0.4), (510, WHITE, 0.4), (514, HIGHWAY, 0.6), (502, BLACK, 0.275)
+    ] {
+        for _ in 0..3 {
+            let line: Vec<(f64, f64)> = []
+            let (x, y) = (kit_near(mut rng, KIT_X, 2500), kit_near(mut rng, KIT_Y, 2500))
+            for _ in 0..40 {
+                line.push((x, y))
+                x = kit_near(mut rng, x, 300)
+                y = kit_near(mut rng, y, 300)
+            }
+            ground.lines.push((z, colour, width, move line))
+        }
+    }
+    ground
+}
+
+priv fn kit_near(mut rng: std.rand.Rng, at: f64, far: u64) -> f64 { at + rng.below(4 * far + 1).to_f64() / 2.0 - far.to_f64() }
+
+/// That ground as the pack has it for one tile. Fills are cut 60 m outside it; ours are whole, which must show the same.
+priv fn kit_scene(ground: Ground, place: Place) -> topo.Scene {
+    let scene = made_scene(place)
+    for (z, colour, ring) in ground.fills { made_fill(mut scene, z, made_colour(colour, 255), ring) }
+    for (z, colour, width, line) in ground.lines { made_line(mut scene, z, made_colour(colour, 255), width, line) }
+    made_relief(mut scene, place) { x, y => plain_sample(x, y) }
+    scene
+}
+
+/// Give a kit all that it asks for, for a tile.
+priv fn kit_feed(mut k: Kit, ground: Ground, x: u32, y: u32) {
+    loop {
+        let places = k.needs(x, y).to_vec()
+        if places.is_empty() { break }
+        for p in places { made_take(mut k, p, kit_scene(ground, p)) }
+    }
+}
+
+/// The watch tile that has the shared corner of the pack tiles in it, or on its edge.
+priv fn kit_middle(level: u64) -> (u32, u32) {
+    let side = METRES[level] * 128
+    ((KIT_X.to_i64() / side).to_u32(), ((NORTH - KIT_Y.to_i64()) / side).to_u32())
+}
+
+test "tiles drawn one by one, each by a kit of its own, meet as though drawn at once" {
+    let ground = kit_ground(5)
+    for level in 0u64..3 {
+        let (x, y) = kit_middle(level)
+        let whole = made_kit(KIT_PLACES)
+        assert whole.begin(level)
+        for p in KIT_PLACES { made_take(mut whole, p, kit_scene(ground, p)) }
+        let (gx, gy) = ((x.to_i64() - 1) * 128, (y.to_i64() - 1) * 128 - NORTH / METRES[level])
+        assert whole.draw(gx, gy, 384, 384)
+        let seen: Set<u8> = Set.new()
+        for ty in 0u32..3 {
+            for tx in 0u32..3 {
+                let one = made_kit(KIT_PLACES)
+                assert one.begin(level)
+                kit_feed(mut one, ground, x - 1 + tx, y - 1 + ty)
+                assert one.tile(x - 1 + tx, y - 1 + ty)
+                assert plain_decode(one.code()) == one.pixels().to_vec()
+                for row in 0u64..128 {
+                    let from = (ty.to_u64() * 128 + row) * 384 + tx.to_u64() * 128
+                    assert one.pixels()[row * 128..row * 128 + 128] == whole.pixels()[from..from + 128]
+                    for v in one.pixels()[row * 128..row * 128 + 128] { let _ = seen.insert(v) }
+                }
+            }
+        }
+        // Land and shade, water, lines and roads: not a blank picture.
+        assert seen.len() >= 11
+    }
+}
+
+test "a tile is not drawn while the pack has more for it, and is sea where the pack has nothing" {
+    let kit = made_kit([KIT_PLACES[0]])
+    let (x, y) = kit_middle(1)
+    // Taken for another level.
+    made_take(mut kit, KIT_PLACES[0], made_scene(KIT_PLACES[0]))
+    assert kit.begin(1)
+    assert kit.needs(x, y) == [KIT_PLACES[0]] && !kit.tile(x, y)
+    made_take(mut kit, KIT_PLACES[0], made_scene(KIT_PLACES[0]))
+    assert kit.needs(x, y).is_empty() && kit.tile(x, y)
+    // The pack tile lies south-west of its corner. Both are whole pixels.
+    let (cx, cy) = (KIT_X.to_i64() / 8 - x.to_i64() * 128, (NORTH - KIT_Y.to_i64()) / 8 - y.to_i64() * 128)
+    for row in 0i64..128 {
+        for column in 0i64..128 {
+            assert kit.pixels()[(row * 128 + column).to_u64()] == if column < cx && row >= cy { PAPER } else { WATER }
+        }
+    }
+    assert kit.tile(0, 0)
+    assert kit.pixels() == Vec.filled(16384, WATER)
+}
+
+test "a tile of plain paper has no bytes" {
+    let kit = made_kit([KIT_PLACES[0]])
+    made_take(mut kit, KIT_PLACES[0], made_scene(KIT_PLACES[0]))
+    let (x, y) = kit_middle(0)
+    assert kit.tile(x - 4, y + 4)
+    assert kit.code().is_empty() && plain_decode(kit.code()) == Vec.filled(16384, PAPER)
+}
+
+test "a bridge between two pack tiles is drawn from both, on either's side" {
+    let bridge = [(KIT_X - 30.0, KIT_Y - 900.0), (KIT_X + 470.0, KIT_Y - 900.0)]
+    let scenes: Vec<(Place, topo.Scene)> = []
+    for p in [KIT_PLACES[0], KIT_PLACES[1]] {
+        let scene = made_scene(p)
+        made_line(mut scene, 512, made_colour(ORANGE, 255), 0.4, [(KIT_X - 1500.0, KIT_Y - 900.0), bridge[0]])
+        made_line(mut scene, 512, made_colour(ORANGE, 255), 0.4, [bridge[1], (KIT_X + 1500.0, KIT_Y - 900.0)])
+        made_line(mut scene, 520, made_colour(BLACK, 255), 0.3, bridge)
+        scenes.push((p, move scene))
+    }
+    let kit = made_kit(KIT_PLACES)
+    // The tile holds the bridge's east end, and is too far from the other pack tile to need it for itself.
+    let (x, y) = (((KIT_X + 300.0).to_i64() / 512).to_u32(), ((NORTH - KIT_Y.to_i64() + 900) / 512).to_u32())
+    assert kit.needs(x, y) == [KIT_PLACES[1]]
+    made_take(mut kit, KIT_PLACES[1], scenes[1].1.clone())
+    assert kit.needs(x, y) == [KIT_PLACES[0]] && !kit.tile(x, y)
+    made_take(mut kit, KIT_PLACES[0], scenes[0].1.clone())
+    assert kit.needs(x, y).is_empty() && kit.tile(x, y)
+    let row = ((NORTH - KIT_Y.to_i64() + 900) / 4 - y.to_i64() * 128).to_u64()
+    for column in 0u64..128 { assert kit.pixels()[row * 128 + column] == ROAD }
+}
+
+test "a kit keeps a dozen blocks, and forgetting changes nothing" {
+    let places: Vec<Place> = []
+    for x in 200i32..220 { places.push(Place { x, y: 700 }) }
+    let (kit, ground) = (made_kit(places), kit_ground(9))
+    let (x, y) = kit_middle(2)
+    assert kit.begin(2)
+    kit_feed(mut kit, ground, x, y)
+    assert kit.tile(x, y)
+    let first = kit.code().to_vec()
+    for i in 1u32..60 {
+        kit_feed(mut kit, ground, x + i, y + 1)
+        assert kit.tile(x + i, y + 1)
+    }
+    assert kit.blocks.len() == KEPT
+    assert !kit.needs(x, y).is_empty()
+    kit_feed(mut kit, ground, x, y)
+    assert kit.tile(x, y) && kit.code() == first
+}
+
+test "numbers that no message could have are refused" {
+    let kit = made_kit([KIT_PLACES[0]])
+    assert !kit.begin(3) && !kit.begin(std.u64.MAX)
+    assert !kit.tile(65536, 0) && !kit.tile(0, std.u32.MAX) && kit.needs(std.u32.MAX, 5).is_empty()
+    assert !kit.draw(0, 0, 0, 128) && !kit.draw(0, 0, 4096, 4096) && !kit.draw(std.i64.MIN + 1, 0, 128, 128)
+    assert kit.needs_for(0, std.i64.MAX, 128, 128).is_empty()
+    // Not in the pack, so its bytes are not looked at.
+    assert !kit.add(Place { x: 5, y: -5 }, b"")?
+    assert (try kit.add(KIT_PLACES[0], b"no block")).is_err()
+}
+
+test "a pack on another grid is refused" {
+    for (x, side) in [(500.0f64, 8000.0f64), (0.0, 4000.0)] {
+        assert Kit.of(topo.Pack.of(topo.Ground { x, y: 0.0 }, side, made_style(true), [])).is_none()
+    }
+    assert Kit.of(topo.Pack.of(topo.Ground { x: 0.0, y: 0.0 }, 8000.0, made_style(false), [])).is_none()
+    assert Kit.open(b"no pack").is_none()
+}

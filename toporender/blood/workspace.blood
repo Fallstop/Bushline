@@ -1,1 +1,1 @@
-Workspace { members: ["topo", "vulkan", "bench", "app", "web", "web/check"] }
+Workspace { members: ["topo", "watch", "vulkan", "bench", "app", "web", "web/check"] }

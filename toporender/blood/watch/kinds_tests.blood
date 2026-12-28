@@ -1,0 +1,60 @@
+namespace watch
+
+priv fn kinds_line(z: i32, rgb: u32, a: u8, width: f32, dashes: [f32]) -> Option<Kind> {
+    let shape: topo.Shape = .Stroke {
+        colour: made_colour(rgb, a), width, cap: .Butt, join: .Miter, closed: false
+        dashes: topo.Span { start: 0, end: dashes.len().to_u32() }, dash_offset: 0.0, lines: topo.Span { start: 0, end: 0 }
+    }
+    let .Some(kinds) = kinds_of(made_style(true)) else { return .None }
+    kinds_mark(kinds, topo.Mark { z, blend: .Overprint, shape }, dashes)
+}
+
+test "a pack is told by the pattern that is listed last to first" {
+    assert kinds_of(made_style(true)).is_some()
+    assert kinds_of(made_style(false)).is_none()
+}
+
+test "patterns and symbols go by their size, whatever their number" {
+    let .Some(kinds) = kinds_of(made_style(true)) else { fail std.NotFound {} }
+    let want: [Option<Kind>; 6] = [.Some(.Shingle), .Some(.Shingle), .None, .Some(.Scree), .Some(.Forest), .None]
+    for i in 0..6u32 { assert kinds_hatch(kinds, i) == want[i] }
+    assert kinds_hatch(kinds, 6) == .None
+    assert kinds.stamps[0].building == .None && kinds.stamps[1].building == .Some(.Building)
+    assert kinds.stamps[2].dots == .Route && kinds.stamps[3].dots == .Foot
+}
+
+test "lines are known by place, colour, width and dashes" {
+    assert kinds_line(200, ORANGE, 255, 0.13, []) == .Some(.Contour)
+    // Under a number, in no colour.
+    assert kinds_line(200, WHITE, 0, 0.26, []) == .Some(.Contour)
+    assert kinds_line(200, ORANGE, 255, 0.13, [2.0, 1.0]) == .None
+    assert kinds_line(200, BLUE, 255, 0.13, []) == .Some(.IceContour)
+    assert kinds_line(330, BLUE, 255, 0.2602, []) == .Some(.River)
+    assert kinds_line(502, BLACK, 255, 0.275, [2.5, 0.5]) == .Some(.Vehicle)
+    assert kinds_line(502, BLACK, 255, 0.275, [1.0, 0.5]) == .Some(.Foot)
+    assert kinds_line(512, ORANGE, 255, 0.4, []) == .Some(.Sealed)
+    assert kinds_line(512, ORANGE, 255, 0.4, [1.0, 1.0]) == .None
+    assert kinds_line(520, BLACK, 255, 0.3, []) == .Some(.Crossing)
+    assert kinds_line(700, BLACK, 255, 0.3, []) == .None
+}
+
+test "a width says what a height is a multiple of, and if a river has a name" {
+    let want: [(f32, i64); 6] = [(0.13, 20), (0.1301, 40), (0.26, 100), (0.2601, 200), (0.2602, 500), (0.2603, 1000)]
+    for (width, height) in want { assert kinds_height(width) == height }
+    assert !kinds_named(0.26) && kinds_named(0.2601) && kinds_named(0.2602)
+}
+
+test "each level has its own contours" {
+    // Widths of 20, 40, 100, 200, 500 and 1000 m: none, a line or a heavy one.
+    let want: [[Option<Kind>; 6]; 3] = [
+        [.Some(.Contour), .Some(.Contour), .Some(.Index), .Some(.Index), .Some(.Index), .Some(.Index)]
+        [.None, .Some(.Contour), .None, .Some(.Index), .None, .Some(.Index)]
+        [.None, .None, .Some(.Contour), .Some(.Contour), .Some(.Index), .Some(.Index)]
+    ]
+    for level in 0u64..3 {
+        for (i, width) in [(0u64, 0.13f32), (1, 0.1301), (2, 0.26), (3, 0.2601), (4, 0.2602), (5, 0.2603)] {
+            assert block_wanted(.Contour, width, level) == want[level][i]
+        }
+    }
+    assert block_wanted(.River, 0.26, 2) == .None && block_wanted(.River, 0.26, 1) == .Some(.River)
+}
