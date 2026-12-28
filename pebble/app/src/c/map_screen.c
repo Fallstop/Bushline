@@ -352,12 +352,9 @@ static void on_event(void *context, const Event *event) {
       if (time(NULL) - s.touched > COME_BACK) come_back();
       refresh();
       break;
+    case EVENT_LINK: fetch_reset();  // Fall through.
     case EVENT_TILES:
     case EVENT_WALK: refresh(); break;
-    case EVENT_LINK:
-      fetch_reset();
-      refresh();
-      break;
     case EVENT_MINUTE: redraw(); break;
     case EVENT_MESSAGE: break;
   }
