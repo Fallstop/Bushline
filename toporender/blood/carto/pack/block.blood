@@ -72,7 +72,11 @@ priv fn block_parse(head: [u8], name: str) -> Option<BlockIndex> fails { BlockEr
         let .Some(x) = block_int(mut r) else { return .None }
         let .Some(y) = block_int(mut r) else { return .None }
         let .Some(len) = block_uint(mut r) else { return .None }
-        tiles.push(topo.Entry { key: topo.Key { level: level.to_u8(), x: x.to_i32(), y: y.to_i32() }, offset: at, len: len.to_u32() })
+        let key = topo.Key { level: level.to_u8(), x: x.to_i32(), y: y.to_i32() }
+        if key.level.to_u64() != level || key.x.to_i64() != x || key.y.to_i64() != y || len > std.u32.MAX.to_u64() {
+            fail BlockError { why: "${name} has a tile that no pack can hold" }
+        }
+        tiles.push(topo.Entry { key, offset: at, len: len.to_u32() })
         at += len
     }
     .Some(BlockIndex { style: move style, tiles: move tiles })
