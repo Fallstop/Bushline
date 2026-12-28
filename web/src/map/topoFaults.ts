@@ -7,7 +7,7 @@ const FIRST = 3, EVERY = 600, POLL_MS = 50;
 interface Drawer {
   error(): string | undefined;
   /** Looks at what drawing does not wait to hear of; `error` then says. */
-  check?(): void;
+  check(): void;
 }
 
 export interface TopoFaults {
@@ -28,7 +28,7 @@ export function topoFaults(topo: Drawer, fail: (reason: string) => void, repaint
 
   const look = (g: WebGL2RenderingContext) => {
     if (signal.aborted) return;
-    topo.check?.();
+    topo.check();
     const error = topo.error(), code = g.getError();
     if (error) return fail(error);
     if (code === g.NO_ERROR || code === g.CONTEXT_LOST_WEBGL) return;

@@ -194,17 +194,17 @@ async function checkShares({page, click, shot, go, walk, link}) {
   await page.goto(doc);
   await title('Milford Track');
   await page.waitForFunction(() => window.__map?.getSource('walk-selected') && !window.__map.isMoving());
-  await page.waitForTimeout(450);
-  const margins = await page.evaluate(coords => {
+  // The walk is framed again when its sheet has its final height.
+  const margins = await page.waitForFunction(coords => {
     const map = window.__map, wide = !!document.querySelector('.wide');
     const {top,right} = document.querySelector('.sheet').getBoundingClientRect();
-    return coords.reduce((m, point) => {
+    const margin = coords.reduce((m, point) => {
       const p = map.project(point);
       return Math.min(m, p.x - (wide ? right : 0), innerWidth - p.x, p.y - 60, (wide ? innerHeight : top) - p.y);
     },Infinity);
-  },walk.geometry.coordinates.flat());
+    return !map.isMoving() && margin > 15 && margin;
+  },walk.geometry.coordinates.flat()).then(m => m.jsonValue());
   await shot('shared-walk');
-  assert.ok(margins > 15,'a shared walk is obscured by the controls or sheet, margin ' + margins);
   await click('Close');
   const input = page.getByLabel('Search places, DOC tracks, huts and campsites');
   await input.fill(doc);

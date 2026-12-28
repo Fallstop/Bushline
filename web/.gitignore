@@ -4,6 +4,5 @@ dist/
 public/glyphs/
 public/licences/bundled.txt
 src/topo/pkg/
-src/topo/pkg-rust/
 wrangler.deploy.jsonc
 .dev.vars

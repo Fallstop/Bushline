@@ -2556,14 +2556,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "topo-net-web"
-version = "0.1.0"
-dependencies = [
- "topo-net",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "topo-netbuild"
 version = "0.1.0"
 dependencies = [
@@ -2632,25 +2624,6 @@ dependencies = [
  "topo-core",
  "topo-gpkg",
  "topo-relief",
-]
-
-[[package]]
-name = "topo-web"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "console_error_panic_hook",
- "glow",
- "js-sys",
- "topo-core",
- "topo-gpu",
- "topo-pack",
- "topo-view",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
- "web-time",
- "wgpu",
 ]
 
 [[package]]

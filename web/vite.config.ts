@@ -21,16 +21,6 @@ const topoWasm = (): Plugin => ({
   },
 });
 
-/**
- * BUSHLINE_TOPO=rust swaps in the Rust version of the vector Topo renderer (scripts/build-topo.sh), whose
- * module has the same exports.
- */
-function topoRenderer(name: string) {
-  if (name === 'blood') return [];
-  if (name === 'rust') return [{ find: /\/topo\/pkg\/(?=topo_web)/, replacement: '/topo/pkg-rust/' }];
-  throw new Error(`BUSHLINE_TOPO is blood or rust, not ${name}`);
-}
-
 // In development the tile API and packs are proxied to the server named by
 // BUSHLINE_API_ORIGIN in the repository's ignored .env, as the deployed
 // Worker does in production, so the app only ever talks to its own origin.
@@ -40,7 +30,6 @@ export default defineConfig(({ mode }) => {
   const proxy = target ? { '/v1': { target, changeOrigin: true }, '/topo': { target, changeOrigin: true } } : undefined;
   return {
     plugins: [react(), topoWasm()],
-    resolve: { alias: topoRenderer(env.BUSHLINE_TOPO || 'blood') },
     server: { port: 8090, proxy, fs: { allow: ['..'] } },
     preview: { proxy },
     worker: { format: 'es' },

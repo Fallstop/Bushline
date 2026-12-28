@@ -147,11 +147,30 @@ test('offline questions: which tiles, which outline, a sound index', () => {
 });
 
 test('a tile of a second pack that a layer was made without does it no harm', () => {
-  const worker = {}, layer = topo.TopoLayer.ahead(head, '/pack', [worker]);
+  const worker = {}, layer = new topo.TopoLayer(head, '/pack', [worker]);
   worker.onmessage({ data: { key: [0, 0, 0], data: prepared(100), slot: 1 } });
   worker.onmessage({ data: { key: [0, 0, 0], error: 'cut off', slot: 1 } });
   assert.equal(layer.error(), undefined);
   worker.onmessage({ data: { key: [0, 0, 0], data: prepared(100), slot: 0 } });
   assert.equal(layer.error(), undefined);
   layer.free();
+});
+
+test('the same workers serve a layer\'s two packs, and each order says whose tile it is for', () => {
+  const orders = [], worker = { postMessage: (order) => orders.push(order) };
+  const layer = new topo.TopoLayer(head, '/main', [worker]);
+  layer.add_overview(head, '/overview');
+  assert.throws(() => layer.add_overview(head, '/overview'), /already has an overview/);
+  // 400 pixels square round 173 E, 41.55 S, at zoom 16.
+  const world = 512 * 2 ** 16, x = 353 / 360, y = 0.5 - Math.log(Math.tan(Math.PI / 4 - (41.55 * Math.PI) / 360)) / (2 * Math.PI);
+  const camera = new Float64Array([world, 0, 200 - world * x, 0, world, 200 - world * y]);
+  for (const over of [true, false]) {
+    layer.set_overview(over);
+    layer.expect(400, 400, camera);
+  }
+  assert.deepEqual(orders.map(({ key, url, offset, len, slot }) => [url, slot, key[0], offset, len]), [
+    ['/overview', 1, 0, head.length, 40], ['/main', 0, 0, head.length, 40],
+  ]);
+  layer.free();
+  assert.equal(worker.onmessage, null);
 });
