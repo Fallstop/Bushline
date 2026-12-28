@@ -1,0 +1,42 @@
+namespace net.tool
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, net.NetError } {
+    let args = std.os.args()
+    if args[0] == "proj" { projections(args[1])? }
+    if args[0] == "tiles" { digests(args[1])? }
+    if args[0] == "routes" { answers(args[1], args[2], args[3])? }
+    0
+}
+
+priv fn digests(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, net.NetError } {
+    let file = std.sys.Fs.read(path)?
+    let header = net.Header.read(file)?
+    let unpacker = net.Unpacker.new()
+    let out = std.bytes.Bytes.new()
+    for i in 0..header.tiles.len() {
+        let tile = net.Tile.decode(header, i.to_u32(), block_of(file, header, i.to_u32()), mut unpacker)?
+        let key = header.tiles[i].key
+        out.push_str("$i ${key.x},${key.y} ${tile.nodes.len()} ${tile.edges.len()} ${points_of(tile)} ")
+        out.push_hex(digest_of(tile), 16, .Lower)
+        out.push_byte('\n')
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+priv fn projections(list: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let text = std.sys.Fs.read_text(list)?
+    let out = std.bytes.Bytes.new()
+    for line in text.lines() {
+        let ask = Ask.read(line)?
+        for p in [ask.from, ask.to] {
+            let g = p.to_nztm()
+            let back = g.to_degrees()
+            for v in [g.x, g.y, back.lon, back.lat] {
+                out.push_hex(v.to_bits(), 16, .Lower)
+                out.push_byte(' ')
+            }
+            out.push_byte('\n')
+        }
+    }
+    std.sys.Stdio.write_out(out)?
+}
