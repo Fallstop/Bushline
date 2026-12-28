@@ -18,6 +18,7 @@ static void app_event_loop(void) {}
 #include "../app/src/c/app.c"
 #undef main
 #include "../app/src/c/keep.h"
+#include "../common/c/cover.h"
 
 void walk_fix(const Fix *fix) {}
 bool walk_following(void) { return false; }
@@ -159,6 +160,25 @@ static void keeps_without_signal(void) {
   printf("  the rest %d s after the signal\n", kept(120000));
 }
 
+// Another place is to be kept, while the word on the last one's tiles is still to come.
+static void keeps_another(void) {
+  Side half = APP, off = SCRIPT;
+  half.lacks = CLOSE;
+  half.half = true;
+  off.lacks = UINT32_MAX;
+  begin(off, half);
+  keep_around(1500000, 5250000, 5);
+  while (!g_script.asked[ASK_KEEP]) run(10);
+  run(130);  // that word comes before the new place is looked at
+  keep_around(1700000, 5250000, 5);
+  TileKey first;
+  cover_place(&(Cover) { .keys = &first, .room = 1, .budget = store_keeps() }, 1700000, 5250000, 5);
+  int asked = g_app.asked[ASK_KEEP];
+  while (g_app.asked[ASK_KEEP] == asked) run(10);
+  const uint8_t *name = g_sent.body;
+  SAME(tile_key(name[0], name[1] | name[2] << 8, name[3] | name[4] << 8), first);
+}
+
 // Past the edge of what the app keeps and back, with no signal.
 static void over_the_edge(void) {
   Side near = APP, off = SCRIPT;
@@ -247,7 +267,7 @@ static void any_day(void) {
 }
 
 int main(void) {
-  static void (*const ALL[])(void) = { pans, keeps, keeps_without_signal, over_the_edge, app_dies_as_it_keeps, no_script, editions };
+  static void (*const ALL[])(void) = { pans, keeps, keeps_without_signal, keeps_another, over_the_edge, app_dies_as_it_keeps, no_script, editions };
   enum { CASES = sizeof ALL / sizeof ALL[0] };
   g_free = 1 << 24;
   // Each on a watch that has just started, and eight at a time.
@@ -259,6 +279,7 @@ int main(void) {
       continue;
     }
     s_view.top = i;
+    s_failed = 0;
     if (i < CASES) ALL[i]();
     else any_day();
     if (s_failed) printf("day %d\n", i);

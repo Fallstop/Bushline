@@ -61,6 +61,7 @@ static void let_keys_go(void) {
 
 static void start_over(uint32_t ms) {
   let_keys_go();
+  link_forget(ASK_KEEP);
   s_asked = 0;
   later(ms);
 }
