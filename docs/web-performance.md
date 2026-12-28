@@ -243,11 +243,68 @@ On the desktop's phone profile (CPU x4) the picture came after 840 ms instead of
 Topo50, and 46 instead of 55 on Topo250. The module is 0.76 MB instead of 3.40, or 211 kB instead of 878 with
 Brotli 11.
 
-Worse than before: the first paint of a cold visit, by 20 ms on Topo250 and 80 on Topo50, and the workers'
-memory at a first view of Topo250, 74 MB instead of 50. After moving about it is the lower of the two.
+Worse than before: the first paint of a cold visit, by 20 ms on Topo250 and 80 on Topo50. The workers' modules
+also show more memory at a first view of Topo250, 74 MB instead of 50, but about 24 of that is room not yet used,
+which takes none. After moving about it is the lower of the two.
 
 The other tables, what each change gave and what was dropped are in
 [toporender/blood/PERFORMANCE.md](../toporender/blood/PERFORMANCE.md).
+
+## Once the site is open
+
+Measured on 29 December 2026 in Chrome 159 on the workstation (load average 4 to 30), builds in turn.
+
+**Moving the map.** No frame of a scripted pan came late, on the desktop profile or on the phone's with the CPU slowed
+four times. Of the page thread's 4.4 ms a frame on Topo250, desktop, unslowed:
+
+| MapLibre | The browser's own | Vector Topo | Garbage collection | The rest |
+| ---: | ---: | ---: | ---: | ---: |
+| 1.76 | 1.05 | 0.85 | 0.26 | 0.49 |
+
+MapLibre also makes nearly all of the garbage, 616 kB a frame; vector Topo makes about 5.
+
+Vector Topo's own time a frame on Topo250, milliseconds, median / 95th percentile / longest, three rounds:
+
+| | Pan over new ground | The same ground again | Zoom |
+| --- | ---: | ---: | ---: |
+| Desktop | 0.2 / 0.8 / 3.2 | 0.2 / 0.7 / 2.9 | 0.4 / 3.4 / 11.0 |
+| Phone's window, CPU slowed four times | 0.7 / 1.9 / 5.2 | 0.6 / 1.7 / 5.7 | 0.7 / 4.1 / 15.3 |
+
+One frame of the zoom came late. Nothing here was worth a change, and the changes below leave these times and the
+pictures as they were.
+
+**Memory.** What the page's process holds to itself, Topo250, five moves and then no touch. Medians of three rounds, MB:
+
+| Before / after | Desktop | Phone's window |
+| --- | ---: | ---: |
+| First view | 352 / 312 | 272 / 300 |
+| After the moves | 386 / 378 | 331 / 321 |
+| 14 s later | 367 / 254 | 313 / 234 |
+| 44 s later | 243 / 163 | 207 / 154 |
+
+The first two rows vary by 50 to 90 MB from run to run, so they say nothing; the last by less than 10.
+
+- A tile worker that rests for ten seconds opens a fresh instance of the module, but the promise it had waited for at
+  the start held the first one, so its memory, about 80 MB in all, was never freed. Loading the module now answers with
+  nothing.
+- Buffers that a tile worker keeps for the next tile, and the files the data worker has read, are given back when they
+  are done with. An idle worker may not collect its garbage for minutes. In the tile workers 36 MB became 1.5, and
+  in the data worker at the first view it is about half of what it was.
+- The data worker's own objects are now the largest heap, 38 to 60 MB: the DOC data and 45,646 place names.
+
+**Planning a route.** The planner waited for the link a tile at a time. A leg of 102 km took 6.0 s on 4G and takes 1.5,
+and legs over 400 km came to nothing where they now take 4.4 to 5.3 s. The tables are in
+[toporender/NETWORK.md](../toporender/NETWORK.md#in-the-browser).
+
+Tried or weighed, and left:
+
+| What | Why |
+| --- | --- |
+| Workers' memory grown by a page at a time, not 16 MB at first | The process holds the same |
+| Asking for 64 or 128 MB and giving it back, so that the browser collects sooner | No difference |
+| MapLibre with symbols that fade in (`fadeDuration`), which would spare it placing them on every frame | 7% of the page's frame, and labels would look different |
+| Place names packed into one string and arrays | They hold 14 MB. The search would have to be written round it |
+| The browser's own zstd for tile blocks | Under 10% of a detail tile by estimate, and browsers without it would still need the present code |
 
 ## Left alone, and why
 

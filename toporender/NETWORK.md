@@ -4,8 +4,9 @@ Every road and track in the country as one routable graph, so a leg in the
 app can follow the lines the Topo map draws instead of only DOC's. Built from
 the same LINZ rows as the map, so a routed leg lies on the printed line.
 
-Most of it is written twice, with the same files and the same answers. All but
-the tool and the readers of source data is without I/O:
+Most of it is written twice, with the same files and the same answers, but for
+[two things only the Blood does](#early-ends-and-asking-ahead). All but the tool
+and the readers of source data is without I/O:
 
 | Blood | Rust | |
 |---|---|---|
@@ -125,7 +126,7 @@ Choices, by measurement (before edges were cut at tile boundaries): 8 km tiles
 made the file 20.0 MB and the Auckland route 138 kB; 32 km tiles 17.0 MB and
 661 kB. A 1 m lattice saves 13%;
 simplifying to 2 m saves 16%; neither was taken, to keep the leg on the drawn
-line. No phone or browser numbers yet.
+line.
 
 ## Routing
 
@@ -159,6 +160,25 @@ is not loaded it returns `Outcome::Need(tiles)`, the host loads them with
 - **Result.** Runs of one kind of line each, with name and flags (LINZ, DOC,
   DOC's category), in NZTM metres.
 
+### Early ends and asking ahead
+
+The Blood router does two things more than the Rust one:
+
+- **An end that no way leads to** is known early (`blood/net/around.blood`). A
+  hut's own bit of track may join nothing, and the search would look at
+  everything within reach of the start before it gave the straight line. It now
+  also walks outwards from the goal, over tiles it already holds, and stops if
+  that piece of the network ends within 2,000 junctions without meeting the
+  start. With ferries never used it also knows that nothing walks across Cook
+  Strait; no edge of the published network does.
+- **Tiles ahead** (`blood/net/ahead.blood`). A search asks for the one tile it has
+  come to, which costs a round trip for every 16 km. `Session.step_ahead` asks for
+  up to 16 more: those on the likeliest way to the goal, and those round it.
+
+Neither changes a way that is found. Of 5,000 questions 4,997 have the same
+answer; the other three now have a way of 180, 316 and 441 km where the search
+used to give up at its limit of 150,000 junctions.
+
 **Last digits decide.** Which of two ways as good as each other is taken hangs
 on the order junctions leave the heap, and a cost is a sum of rounded numbers.
 So `heap.blood` keeps the order of a standard binary heap, `hypot.blood` gives
@@ -181,23 +201,76 @@ out/net-tool info ../out/nz.tnk
 Without arguments `net-tool` lists what else it does: `tiles` prints a digest
 of what each tile says, `rewrite` writes every tile again and compares,
 `routes` answers a list of questions into a file, `time` and `decode` take the
-time. Two builds of the router are the same if their `tiles` and `routes` are.
+time. Two builds of the Blood router are the same if their `tiles` and `routes`
+are. Against the Rust, `tiles` is the same and `routes` differs in those three.
 
-Measured 2026-12-29 on the same workstation, with other work running; the
-instructions are those of the whole program, on the published network:
+Measured 2026-12-29 on the same workstation, with other work running (load 21 to
+24), least of three; the instructions are those of the whole program, on the
+published network. "Before" is without the early ends:
 
-| | Blood | Rust |
-|---|---|---|
-| 400 routes of under 10 km | 1.05 G instructions, 0.08 s | 2.32 G, 0.19 s |
-| 200 routes of 10 to 60 km | 3.28 G, 0.28 s | 7.35 G, 0.76 s |
-| 150 routes of over 60 km | 26.1 G, 2.24 s | 60.4 G, 5.57 s |
-| Every tile decoded three times | 3.35 G, 0.23 s | 8.59 G, 0.76 s |
-| The same 150 in the browser module, under node | 39.5 G, 2.9 s | 163.8 G, 12.7 s |
-| Its memory after them | 33 MB | 54 MB |
-| The module, with Brotli 11 | 62 kB | 77 kB |
+| | Blood | Before | Rust |
+|---|---|---|---|
+| 400 routes of under 10 km | 1.04 G instructions | 1.06 G | 2.32 G |
+| 200 routes of 10 to 60 km | 2.44 G, 0.26 s | 3.32 G, 0.47 s | 7.35 G |
+| 150 routes of over 60 km | 10.6 G, 1.3 s | 26.4 G, 3.2 s | 60.4 G |
+| The same 150 in the browser module, under node | 17.7 G, 2.0 s | 39.5 G, 4.0 s | 163.8 G |
+| Its memory after them | 28 MB | 33 MB | 54 MB |
+| The module, with Brotli 11 | 65 kB | 62 kB | 77 kB |
+| Every tile decoded three times | 3.35 G | 3.35 G | 8.59 G |
 
 The browser module in Rust is no longer in the tree. `c307eef` is the last commit
 that has it.
+
+### In the browser
+
+Planning is a wait for the link, not for the router: 150 far routes take 2 s of
+computing in all, and one alone took 25 round trips and more. So the website:
+
+- starts the router when a plan is opened, and reads round the first point;
+- places both ends of a leg at once;
+- has tiles come sixteen at a time, and goes on with each that arrives;
+- keeps the worker when a leg is replaced by another.
+
+Measured 2026-12-29 in Chrome 159 on the workstation, with the site's own routing
+worker over a made-up 4G link, one run each. Milliseconds from the second tap to
+the leg; "after" the plan had been open for 3 s and the first point known for 1.5:
+
+| Leg | Before | After |
+|---|---:|---:|
+| Five of 4 to 19 km | 830 to 1,455 | 3 to 623 |
+| Five of 19 to 83 km | 1,266 to 3,988 | 376 to 1,568 |
+| 102 km | 5,967 | 1,463 |
+| 200 km | 9,403 | 2,051 |
+| 269 km | 20,495 | 2,554 |
+| 434 and 444 km | none within 25 s | 5,326 and 4,441 |
+| Any of the first ten again, in a new worker | 412 to 462 | 3 to 25 |
+| One that takes the place of a leg being looked for | 788 to 1,233 | 203 to 638 |
+| The first ten on wifi | 216 to 951 | 3 to 370 |
+
+The same questions with the time of the link worked out from what each step asks
+for, 150 routes in each list, milliseconds, median / 90th percentile / longest:
+
+| | 4G, before | 4G | Wifi, before | Wifi |
+|---|---:|---:|---:|---:|
+| Under 10 km | 276 / 554 / 1,475 | 274 / 537 / 1,109 | 60 / 131 / 348 | 60 / 128 / 262 |
+| 10 to 60 km | 845 / 3,917 / 43,638 | 549 / 1,385 / 3,718 | 204 / 933 / 10,423 | 128 / 323 / 872 |
+| Over 60 km | 8,417 / 73,768 / 105,962 | 407 / 4,127 / 7,482 | 2,011 / 17,491 / 25,315 | 94 / 889 / 1,645 |
+
+4G is 165 ms and 9 Mbit/s, wifi 40 ms and 50 Mbit/s. The page gives up after 25 s,
+as it would have on 51 of the far routes and 2 of the middle ones on 4G, and now
+on none. The far list has many ends that nothing leads to, so for a way that is
+found see the first table. The price is a few tiles that are not used: 97 kB
+instead of 85 at the median of the middle routes, 519 instead of 387 at the 90th
+percentile.
+
+Tried and dropped:
+
+| What | Why |
+|---|---|
+| 8 or 32 tiles ahead instead of 16 | Far routes 1.69 s and 1.44 s on average, against 1.45 |
+| Two tiles ahead for each tile of distance | 18% faster at the 90th percentile of the middle routes, 18% more bytes at the median of all |
+| Guessing a tile to cost 1.3 or 1.6 times the straight way across | No better |
+| Waiting for all tiles asked for before going on | Far routes 2.10 s on average, against 1.45 |
 
 ## Publishing
 
