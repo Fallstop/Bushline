@@ -26,6 +26,9 @@ typedef struct AppTimer AppTimer;
 AppTimer *app_timer_register(uint32_t ms, void (*f)(void *), void *context);
 bool app_timer_reschedule(AppTimer *t, uint32_t ms);
 void app_timer_cancel(AppTimer *t);
+// Each comes with a word to the wearer. phone_test.c has them.
+void vibes_short_pulse(void);
+void vibes_double_pulse(void);
 time_t phone_time(void);
 #define time(to) phone_time()
 typedef struct { void (*pebblekit_connection_handler)(bool); } ConnectionHandlers;

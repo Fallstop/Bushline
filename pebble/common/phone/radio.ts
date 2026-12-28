@@ -14,7 +14,7 @@ export class Radio {
   private last: Promise<unknown> = Promise.resolve();
   private readonly greeting: () => Uint8Array;
   private readonly takes: { [type: number]: Take };
-  /** By type of request: whether the watch last asked it of Bushline's own app, and not of us. */
+  /** Of the tiles, by type of request: whether the watch last asked Bushline's own app, and not us. */
   private readonly theirs: { [type: number]: boolean } = {};
 
   /** `greeting` is what the watch is told whenever it or this script starts, after the version. */
@@ -26,7 +26,8 @@ export class Radio {
       const { Type, Room, Body } = event.payload;
       const body = new Reader(Uint8Array.from(Body ?? [])), type = Type & ~BY_APP;
       this.most = Room;
-      this.theirs[type] = type !== Type;
+      // Of all else, what the app is asked for has nothing to do with what we are asked for.
+      if (type === ASK.tiles || type === ASK.keep) this.theirs[type] = type !== Type;
       if (Type === ASK.hello) this.greet();
       else this.takes[Type]?.(body);
     });

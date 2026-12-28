@@ -62,7 +62,7 @@ static void the_app_too(void) {
   run(6000);
   CHECK(link_by_app(ASK_TILES), "it is late, and there");
   close("app is late");
-  CHECK(g_flash.writes == writes && persist_read_int(KEY_ANSWERS) == DRAWS, "nothing is written of that");
+  CHECK(g_flash.writes == writes && persist_read_int(KEY_ANSWERS) == (DRAWS | ALONE), "nothing is written of that");
 
   open(NONE, APP, false);
   link_send(ASK_LIST, "a", 1);
@@ -285,18 +285,6 @@ static void crossing(void) {
 // --- The bytes that the phone's app has in its tests too
 
 static uint8_t s_golden[64];
-static int golden(const char *name, uint8_t type) {
-  static char text[2000];
-  FILE *f = fopen("golden/link.json", "r");
-  text[fread(text, 1, sizeof text - 1, f)] = 0;
-  fclose(f);
-  const char *at = strstr(text, name);
-  unsigned is = 0, byte;
-  int length = 0;
-  CHECK(at && sscanf(strstr(at, "\"type\""), "\"type\": \"%2x", &is) == 1 && is == type, "%s", name);
-  for (at = strstr(at, "\"hex\": \"") + 8; sscanf(at, "%2x", &byte) == 1; at += 2) s_golden[length++] = byte;
-  return length;
-}
 static void on_raw(uint8_t type, const uint8_t *body, int length) {
   static const uint8_t FIRST[] = { 0, 0x4e, 9, 0x13, 0x18, 3, 0, 0xaa, 0xbb, 0xcc }, SECOND[] = { 3, 0x29, 1, 2, 3, 0, 0 };
   CHECK(type == TELL_TILES && length == sizeof FIRST + sizeof SECOND, "%x of %d bytes", type, length);
@@ -311,17 +299,17 @@ static void golden_messages(void) {
   open(SCRIPT, quiet, false);
   run(1500);
   s_raw = on_raw;
-  int length = golden("app ready", TELL_READY | BY_APP);
+  int length = phone_golden("app ready", TELL_READY | BY_APP, s_golden);
   SAME(length, 9);
   phone_says(&g_app, 0, TELL_READY, s_golden, length);
   run(1);
   CHECK(link_by_app(ASK_TILES) && link_by_app(ASK_KEEP) && s_answers == 0x108, "it answers %x", (int)s_answers);
   for (int lacks = 0; lacks < 2; lacks++) {
-    length = golden("ask the app", ASK_TILES | BY_APP);
+    length = phone_golden("ask the app", ASK_TILES | BY_APP, s_golden);
     link_send(ASK_TILES, s_golden, length);
     CHECK(g_sent.type == (ASK_TILES | BY_APP) && g_sent.length == length && !memcmp(g_sent.body, s_golden, length), "the question");
     run(100);
-    length = lacks ? golden("the app lacks", TELL_SORRY | BY_APP) : golden("the app's answer", TELL_TILES | BY_APP);
+    length = lacks ? phone_golden("the app lacks", TELL_SORRY | BY_APP, s_golden) : phone_golden("the app's answer", TELL_TILES | BY_APP, s_golden);
     phone_says(&g_app, 0, lacks ? TELL_SORRY : TELL_TILES, s_golden, length);
     run(1);
     if (!lacks) CHECK(!link_waits(ASK_TILES), "all of it is here");

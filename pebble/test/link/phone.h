@@ -19,6 +19,10 @@ typedef struct {
 extern Side g_script, g_app;
 enum { BY_SCRIPT = 1, BY_THE_APP };  // who made a tile, which its third byte tells
 
+// Has the app do something else with what it alone is asked than send it back. It hears an ASK_HELLO when it says
+// that it is ready.
+extern void (*g_app_hears)(uint8_t type, const uint8_t *body, int length);
+
 extern int g_now;
 void run(int ms);
 // The watch's app opens beside this phone, at the time 0.
@@ -33,6 +37,9 @@ void phone_ready(Side *side, int after);
 // What the watch sent last.
 typedef struct { uint8_t type, body[256]; int length; } Sent;
 extern Sent g_sent;
+
+// The bytes of a message that the phone's app has in its tests too, which are to be of this type. How many they are.
+int phone_golden(const char *name, uint8_t type, uint8_t *to);
 
 // A tile as either makes it, and how long it is. Some are open sea.
 int tile_made(TileKey key, uint8_t by, uint8_t *to);

@@ -1,15 +1,18 @@
 #pragma once
-// A watch that only asks for tiles, for the tests of the link. It has all of link.c, whose state it sets back.
+// A watch that mostly asks for tiles, for the tests of the link. It has all of link.c, whose state it sets back.
 #include "../../common/c/link.c"
 #include "../check.h"
 #include "phone.h"
 
 #define DRAWS (1u << ASK_TILES | 1u << ASK_KEEP)
+#define ROUTE(from) (1u << (ROUTE_BIT + (from)))
+#define ALONE (1u << ASK_PHONE | ROUTE(ROUTE_PHONE))  // what the app alone is asked, and always answers
 #define INBOX 4101
 static const Side NONE = { .there = false }, SCRIPT = { .there = true, .ack = 30, .ready = 500, .answer = 150, .next = 60 },
-  APP = { .there = true, .ack = 45, .ready = 600, .answer = 40, .next = 60, .answers = DRAWS };
+  APP = { .there = true, .ack = 45, .ready = 600, .answer = 40, .next = 60, .answers = DRAWS | ALONE };
 
 static int s_ready[2], s_sorry[16], s_took[16], s_changes;
+static int s_theirs[16], s_refused[16], s_why;  // of what the app alone is asked
 static struct { TileKey key; uint8_t by; int at; } s_tiles[2000];
 static int s_count;
 static void (*s_raw)(uint8_t type, const uint8_t *body, int length);
@@ -19,7 +22,15 @@ static void take(uint8_t type, const uint8_t *body, int length) {
     s_ready[type != TELL_READY]++;
     return;
   }
-  CHECK(!(type & BY_APP), "%x is told as the app's", type);
+  if (type & BY_APP) {
+    bool sorry = type == (TELL_SORRY | BY_APP);
+    uint8_t about = sorry ? body[0] : type & 0x3f;
+    CHECK(about == ASK_PHONE || about == ASK_ROUTE, "%x is told as the app's", type);
+    (sorry ? s_refused : s_theirs)[about]++;
+    if (sorry) s_why = body[1];
+    link_forget(about | BY_APP);  // as whoever asked it does
+    return;
+  }
   if (s_raw) {
     s_raw(type, body, length);
     return;
@@ -45,11 +56,13 @@ static void change(void) { s_changes++; }
 
 static void open(Side script, Side app, bool app_was_there) {
   flash_erase();
-  if (app_was_there) persist_write_int(KEY_ANSWERS, DRAWS);
+  if (app_was_there) persist_write_int(KEY_ANSWERS, DRAWS | ALONE);
   phone_open(script, app);
   memset(s_ready, 0, sizeof s_ready);
   memset(s_sorry, 0, sizeof s_sorry);
   memset(s_took, 0, sizeof s_took);
+  memset(s_theirs, 0, sizeof s_theirs);
+  memset(s_refused, 0, sizeof s_refused);
   s_changes = s_count = 0;
   // The watch's app starts from nothing.
   s_turn = s_sending_turn = s_sending = s_failures = s_hellos = s_doubts = 0;

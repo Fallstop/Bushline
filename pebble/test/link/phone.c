@@ -57,6 +57,7 @@ typedef struct { Side *side; int id, kind; bool ok; uint8_t type; int length; ui
 typedef struct { uint8_t keys[256]; int length, at, id; bool lacked; } Job;
 
 Side g_script, g_app;
+void (*g_app_hears)(uint8_t type, const uint8_t *body, int length);
 Sent g_sent;
 static Job s_jobs[2][16];
 static bool s_said, s_connected;  // whether the app has said that it is ready
@@ -105,6 +106,7 @@ void phone_ready(Side *side, int after) {
   memcpy(body + 5, &side->answers, 4);
   if (side == &g_app) s_said = true;
   phone_says(side, after, TELL_READY, body, side == &g_app ? 9 : 5);
+  if (side == &g_app && g_app_hears) g_app_hears(ASK_HELLO, NULL, 0);
 }
 
 int tile_made(TileKey key, uint8_t by, uint8_t *to) {
@@ -161,7 +163,9 @@ static void work(void *context) {
 
 static void echo(void *context) {
   Post *p = context;
-  if (!p->side->dead && !p->side->mute) phone_says(p->side, 20, p->type | 0x80, p->body, p->length);
+  if (p->side->dead || p->side->mute) return free(p);
+  if (p->side == &g_app && g_app_hears) g_app_hears(p->type, p->body, p->length);
+  else phone_says(p->side, 20, p->type | 0x80, p->body, p->length);
   free(p);
 }
 
@@ -287,4 +291,17 @@ void phone_open(Side script, Side app) {
   // Each says that it is ready when it has started.
   if (script.there && !script.dead) phone_starts(&g_script);
   if (app.there && !app.dead) phone_starts(&g_app);
+}
+
+int phone_golden(const char *name, uint8_t type, uint8_t *to) {
+  static char text[4000];
+  FILE *f = fopen("golden/link.json", "r");
+  text[fread(text, 1, sizeof text - 1, f)] = 0;
+  fclose(f);
+  const char *at = strstr(text, name);
+  unsigned is = 0, byte;
+  int length = 0;
+  if (!at || sscanf(strstr(at, "\"type\""), "\"type\": \"%2x", &is) != 1 || is != type) printf("no golden %s\n", name), abort();
+  for (at = strstr(at, "\"hex\": \"") + 8; sscanf(at, "%2x", &byte) == 1; at += 2) to[length++] = byte;
+  return length;
 }

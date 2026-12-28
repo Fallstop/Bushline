@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { beforeEach, test } from 'node:test';
 import * as host from './host.ts';
-import { ASK, BY_APP, SORRY, TELL } from '../common/phone/messages.ts';
+import { ASK, BY_APP, ROUTE, SORRY, TELL } from '../common/phone/messages.ts';
 import { Writer } from '../common/phone/bytes.ts';
 import { Radio } from '../common/phone/radio.ts';
 import { readKeys, sendTiles } from '../common/phone/tiles.ts';
@@ -88,6 +88,16 @@ test('an answer that was being worked out is not sent', async () => {
   hear(ASK.keep, row(2));
   await rest();
   assert.deepEqual(told[1], { Type: TELL.sorry, Body: [ASK.keep, SORRY.noNetwork] }, 'until it is asked again');
+});
+
+test('a route or a word asked of the app leaves what the script is asked for alone', async () => {
+  const radio = tiles(null);
+  hear(ASK.route, [ROUTE.walk, 7, 0, 0, 0]);
+  hear(ASK.route | BY_APP, [ROUTE.phone, 9, 0, 0, 0]);
+  hear(ASK.phone | BY_APP, [0, 0, 0, 0, 0]);
+  radio.send(TELL.route, new Uint8Array(60));
+  await rest();
+  assert.deepEqual(types(), [TELL.route]);
 });
 
 // The same bytes are in link_test.c, and in the tests of the phone's app.
