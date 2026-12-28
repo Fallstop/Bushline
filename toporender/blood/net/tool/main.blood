@@ -1,9 +1,10 @@
 namespace net.tool
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, net.NetError } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, net.NetError, net.write.WriteError } {
     let args = std.os.args()
     if args[0] == "proj" { projections(args[1])? }
     if args[0] == "tiles" { digests(args[1])? }
+    if args[0] == "rewrite" { rewrite(args[1])? }
     if args[0] == "routes" { answers(args[1], args[2], args[3])? }
     0
 }

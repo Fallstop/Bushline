@@ -1,0 +1,126 @@
+namespace net.write
+
+/// Something of a session's answer at `at`, little-endian.
+priv fn said_f64(said: std.bytes.Bytes, at: u64) -> f64 { std.f64.from_bits(std.bytes.load_u64_le(said, at)) }
+
+priv fn apart(p: net.Degrees, q: net.Ground) -> f64 {
+    let g = p.to_nztm()
+    (g.x - q.x).hypot(g.y - q.y)
+}
+
+test "a session speaks degrees and bytes" {
+    // Somewhere real, so the projection is exercised: near Aoraki / Mount Cook village.
+    let x: f64 = 1_366_000.0
+    let y: f64 = 5_157_000.0
+    let file = test_file([at(x, y), at(x + 1500.0, y)], [way(0, 1, .FootTrack, [])])?
+    let s = net.Session.open(file)?
+    let said = std.bytes.Bytes.new()
+    assert !s.step(mut said)
+    assert said.is_empty()
+    s.begin(at(x, y).to_degrees(), at(x + 1500.0, y).to_degrees())
+    assert s.step(mut said)
+    assert said.view_of()[0] == 0
+    let count = std.bytes.load_u32_le(said, 1).to_u64()
+    assert count >= 1 && said.len() == 5 + 16 * count
+    for i in 0..count {
+        let from = std.bytes.load_u64_le(said, 5 + 16 * i + 4)
+        let len = std.bytes.load_u32_le(said, 5 + 16 * i + 12).to_u64()
+        s.insert(std.bytes.load_u32_le(said, 5 + 16 * i), file.view_of()[from..from + len])?
+    }
+    said.clear()
+    assert s.step(mut said)
+    assert said.view_of()[..2].eq([1, 1])
+    assert (said_f64(said, 2) - 1500.0).abs() < 0.01
+    assert std.bytes.load_u32_le(said, 10) == 1
+    assert said.view_of()[14] == net.Class.FootTrack.code()
+    let name = std.bytes.load_u16_le(said, 24).to_u64()
+    assert said.view_of()[26..26 + name].eq(b"Ridge Track")
+    // Both ends, and the point where the track was cut at a tile boundary.
+    let points = 26 + name
+    assert std.bytes.load_u32_le(said, points) == 3
+    assert apart(net.Degrees { lat: said_f64(said, points + 4), lon: said_f64(said, points + 12) }, at(x, y)) < 0.01
+    assert !s.step(mut said)
+    // A tap 20 m off the track moves onto it; one 80 m off, asked for 35 m, stays.
+    said.clear()
+    s.snap(at(x + 700.0, y + 20.0).to_degrees(), 35.0, mut said)
+    assert said.view_of()[..2].eq([2, 1])
+    assert apart(net.Degrees { lat: said_f64(said, 2), lon: said_f64(said, 10) }, at(x + 700.0, y)) < 0.01
+    said.clear()
+    s.snap(at(x + 700.0, y + 80.0).to_degrees(), 35.0, mut said)
+    assert said.view_of()[..2].eq([2, 0])
+}
+
+test "a session refuses what is no network" {
+    assert (try { net.Session.open(b"TOPOPACK\x00\x00\x00\x00")? }) is .Err(.NotANetwork)
+    assert (try { net.Session.open(b"TOPONETW\x20\x00\x00\x00\x01")? }) is .Err(.Truncated)
+    let file = test_file([at(0.0, 0.0), at(900.0, 0.0)], [way(0, 1, .FootTrack, [])])?
+    let s = net.Session.open(file)?
+    assert (try { s.insert(7, file)? }) is .Err(.NoSuchTile(7))
+    assert (try { s.insert(0, b"no block")? }) is .Err(.Compression(_))
+}
+
+test "a tile is written as it was read" {
+    let file = test_file(
+        [at(100.0, 100.0), at(2900.0, 100.0), at(400.0, 900.0)],
+        [way(0, 1, .FootTrack, [at(900.0, 1900.0), at(1100.0, 1950.0)]), way(2, 0, .Highway, [at(-20.0, 500.0)]), way(2, 2, .Route, [at(410.0, 910.0), at(400.0, 920.0)])],
+    )?
+    let g = net.Graph.new(net.Header.read(file)?)
+    assert g.header.built == "2026-11-24T00:00:00Z"
+    assert g.header.sources == ["test"]
+    for i in 0..g.header.tiles.len().to_u32() {
+        g.insert(i, block(file, g.header, i))?
+        let tile = g.tile(i)
+        let line: Vec<net.Place> = []
+        for e in 0..tile.edges.len() {
+            tile.line(e.to_u32(), mut line)
+            let edge = tile.edges[e]
+            assert line[0] == tile.nodes[edge.a.to_u64()]
+            assert tile.far(i, edge).tile != i || line[line.len() - 1] == tile.nodes[edge.b.to_u64()]
+            let box = tile.bounds[e]
+            let long: f64 = 0.0
+            for j in 0..line.len() {
+                let p = line[j]
+                assert box.min.x <= p.x && p.x <= box.max.x && box.min.y <= p.y && p.y <= box.max.y
+                if j > 0 { long += (p.x - line[j - 1].x).to_f64().hypot((p.y - line[j - 1].y).to_f64()) }
+            }
+            assert (long * 0.5 - edge.len.to_f64()).abs() < 0.001
+        }
+        // Every edge is in the lists of the junctions it has here, once in each.
+        let ends: u64 = 0
+        for node in 0..tile.nodes.len() {
+            for arc in tile.arcs_at(node.to_u32()) {
+                let edge = tile.edges[(arc >> 1).to_u64()]
+                assert (if arc & 1 == 1 { edge.b } else { edge.a }) == node.to_u32()
+                ends += 1
+            }
+        }
+        let wanted: u64 = 0
+        for e in tile.edges { wanted += if e.b & net.FOREIGN != 0 || e.a == e.b { 1 } else { 2 } }
+        assert ends == wanted
+    }
+}
+
+test "a damaged tile is refused or read, whatever its bytes" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let file = test_file(
+        [at(100.0, 100.0), at(2900.0, 100.0), at(400.0, 900.0)],
+        [way(0, 1, .FootTrack, [at(900.0, 1900.0), at(1100.0, 1950.0)]), way(2, 0, .Highway, [at(120.0, 500.0)]), way(2, 2, .Route, [at(410.0, 910.0)])],
+    )?
+    let header = net.Header.read(file)?
+    let unpacker = net.Unpacker.new()
+    let raw = unpacker.raw(block(file, header, 0))?.to_vec()
+    let refused: u64 = 0
+    let line: Vec<net.Place> = []
+    for _ in 0..60 {
+        let damaged = raw.clone()
+        for _ in 0..1 + rng.below(3) { damaged[rng.below(raw.len())] = rng.below(256).to_u8() }
+        match try net.Tile.decode(header, 0, std.compress.zstd.compress(damaged), mut unpacker) {
+            .Err(_) => refused += 1
+            .Ok(tile) => for e in 0..tile.edges.len() {
+                tile.line(e.to_u32(), mut line)
+                assert line.len() >= 2
+            }
+        }
+    }
+    assert refused > 10
+}

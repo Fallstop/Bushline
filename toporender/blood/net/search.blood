@@ -62,11 +62,11 @@ pub struct Search {
     pub settled: u64
 }
 
-pub fn Search.new(grid: Grid, from: Ground, to: Ground, profile: Profile) -> Search {
+pub fn Search.new(grid: Grid, from: Ground, to: Ground, move profile: Profile) -> Search {
     let floor = std.f32.INFINITY
     for f in profile.factor { floor = floor.min(f) }
     Search {
-        grid, from: from.to_spot(grid), to: to.to_spot(grid), profile, floor: floor.to_f64()
+        grid, from: from.to_spot(grid), to: to.to_spot(grid), profile: move profile, floor: floor.to_f64()
         snapped: false, starts: [], goals: [], wide: false, open: [], seen: [], rooms: [], ends: []
         best: std.f64.INFINITY, finish: .Straight, settled: 0
     }

@@ -58,14 +58,14 @@ pub fn Ways.answer(mut w: Ways, file: [u8], ask: Ask, mut out: std.bytes.Bytes) 
 
 priv fn ways_search(mut w: Ways, file: [u8], ask: Ask, mut out: std.bytes.Bytes) fails { net.NetError } {
     if w.graph.loaded() > 96 { w.graph.clear() }
-    let profile = net.FOOT
+    let profile = net.Profile.foot()
     if ask.kind is .NeverClosed {
         profile.closed = std.f32.INFINITY
     } else {
         profile.factor[net.Class.Motorway.code().to_u64()] = 1.3
         profile.factor[net.Class.Ferry.code().to_u64()] = 1.0
     }
-    let search = net.Search.new(w.graph.header.grid, ask.from.to_nztm(), ask.to.to_nztm(), profile)
+    let search = net.Search.new(w.graph.header.grid, ask.from.to_nztm(), ask.to.to_nztm(), move profile)
     loop {
         match search.run(w.graph) {
             .Need(tiles) => for tile in tiles {

@@ -1,0 +1,60 @@
+namespace net
+
+/// Whether `r` is the double nearest to the hypotenuse, by exact sums on both sides of it.
+priv fn is_nearest(x: f64, y: f64, r: f64) -> bool {
+    let up = std.f64.from_bits(r.to_bits() + 1)
+    let down = std.f64.from_bits(r.to_bits() - 1)
+    let even = r.to_bits() & 1 == 0
+    let over = beyond(x, y, r, (up - r) * 0.5)
+    let under = beyond(x, y, r, (down - r) * 0.5)
+    (over < 0.0 || (over == 0.0 && even)) && (under > 0.0 || (under == 0.0 && even))
+}
+
+/// Something of the sign of x² + y² - (r + part)².
+priv fn beyond(x: f64, y: f64, r: f64, part: f64) -> f64 {
+    let (xx, xx_low) = square(x)
+    let (yy, yy_low) = square(y)
+    let (rr, rr_low) = square(r)
+    sum_exactly([xx, xx_low, yy, yy_low, -rr, -rr_low, -2.0 * r * part, -part * part])
+}
+
+test "a hypotenuse is the nearest double" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for i in 0..500 {
+        let scale: f64 = if i % 2 == 0 { 1.0 } else { 1e6 }
+        let x = (rng.unit() - 0.5) * scale
+        let y = (rng.unit() - 0.5) * 1e6
+        assert is_nearest(x, y, hypot(x, y))
+        assert hypot(x, y) == hypot(-y, x)
+        assert (hypot(x, y) - x.hypot(y)).abs() <= 1e-9
+    }
+}
+
+test "a hypotenuse half-way between two doubles goes to the even one" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let ties: u64 = 0
+    for _ in 0..500 {
+        // m² - n², 2mn and m² + n², the last an odd number of 54 bits.
+        let m = (rng.next() >> 38 | 1 << 26) | 1
+        let n = (rng.next() >> 38 | 1 << 25) & ~1u64
+        let x = m * m - n * n
+        let whole = m * m + n * n
+        if x >= 1 << 53 || whole < 1 << 53 || whole >= 1 << 54 { continue }
+        ties += 1
+        let r = hypot(x.to_f64(), (2 * m * n).to_f64())
+        assert r.to_u64() == whole - 1 || r.to_u64() == whole + 1
+        assert r.to_bits() & 1 == 0
+        // And of its neighbours each goes its way.
+        let above = std.f64.from_bits(x.to_f64().to_bits() + 1)
+        assert is_nearest(above, (2 * m * n).to_f64(), hypot(above, (2 * m * n).to_f64()))
+    }
+    assert ties > 50
+}
+
+test "hypotenuses at the edges" {
+    assert hypot(0.0, 0.0) == 0.0
+    assert hypot(-3.0, 0.0) == 3.0
+    assert hypot(std.f64.NEG_INFINITY, std.f64.NAN) == std.f64.INFINITY
+    assert hypot(1.0, std.f64.NAN).is_nan()
+    assert hypot_whole(67_108_864.0, 67_108_863.0) == hypot(67_108_864.0, 67_108_863.0)
+}

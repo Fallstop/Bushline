@@ -1,0 +1,113 @@
+namespace net
+
+// Arguments and what the libm crate, a port of msun, makes of them, as bits.
+
+priv const SINES: [(u64, u64, u64); 12] = [
+    (0x413229459b54cc2e, 0x3fe612c1a41da4d3, 0xbfe72b16c4a2e716)
+    (0xbec715bb10dab013, 0xbec715bb10da900a, 0x3fefffffffff7ac6)
+    (0xc0235737880ec19e, 0x3fcf1e20ab54b134, 0xbfef0a3c62b3116b)
+    (0xc003b063afc483f2, 0xbfe42208b3c4ccb4, 0xbfe8df7accf15335)
+    (0x401222900eac075e, 0xbfef7da3d8919b05, 0xbfc6be78f685964d)
+    (0xbebbaed492d4a1e2, 0xbebbaed492d49412, 0x3fefffffffffd01a)
+    (0xbff4742964b45de1, 0xbfeea433f0a5e00d, 0x3fd27347d83d022b)
+    (0x408e04589cf60094, 0xbfe6990023c251ef, 0x3fe6a83a197b7fdb)
+    (0xc021e6364dcb970c, 0xbfdd4724f2d728b4, 0xbfec748b02b63b46)
+    (0x3ef79d2a88caa5ce, 0x3ef79d2a88c21337, 0x3fefffffffdd261e)
+    (0xc01bf03227ca94f9, 0xbfe4a61444111d7b, 0x3fe8724b01030ba8)
+    (0xbe9a3c0cb2344390, 0xbe9a3c0cb23442d4, 0x3feffffffffffd50)
+]
+priv const HYPERBOLIC: [(u64, u64, u64); 12] = [
+    (0x406f973e03688dff, 0x56a85e9bc1ae71b8, 0x56a85e9bc1ae71b8)
+    (0xbe476ab984c85617, 0xbe476ab984c85617, 0x3ff0000000000000)
+    (0x3fd83beb4ac4a6de, 0x3fd8d13d68541401, 0x3ff1292b935714e2)
+    (0x3ef0e4f94601950f, 0x3ef0e4f94604b8bb, 0x3ff000000008eb60)
+    (0x3feb63f7958c129c, 0x3feedc1ca900bcb6, 0x3ff63a5b4a0db31f)
+    (0xc062b50d131b6de4, 0xcd5e13f1bc4d98b6, 0x4d5e13f1bc4d98b6)
+    (0xbfe7c2cd245af5bf, 0xbfea015f7e4b7098, 0x3ff49e0215350b7b)
+    (0xbf18cbcad2c9ce6c, 0xbf18cbcad3689db3, 0x3ff0000001336c21)
+    (0x3fce6066cf2a6c74, 0x3fcea999de1c9887, 0x3ff073e26420f98b)
+    (0xbfd84325a22f2655, 0xbfd8d8fe26ecf703, 0x3ff129df0feada64)
+    (0x40826aa812d6e0c2, 0x7502b820cbf39a0a, 0x7502b820cbf39a0a)
+    (0x3eb37c69a9755c69, 0x3eb37c69a975613a, 0x3ff0000000000bde)
+]
+priv const ARCS: [(u64, u64); 12] = [
+    (0xc12d9de7d19ac07d, 0xbff921fa3faaae0e)
+    (0x3fe02c9a28a9004c, 0x3fddf39c427e03c5)
+    (0x3ffe2bdda24d6838, 0x3ff154c9a93990ed)
+    (0x3f24c62bb182ef8b, 0x3f24c62bae97d2e4)
+    (0x400a67e8f34f13d9, 0x3ff46d0d089af215)
+    (0xc113b858cb5c02c6, 0xbff921f81570682a)
+    (0x4005ae1d0cfecb3c, 0x3ff37a0a4fb85b18)
+    (0x3f80a2441ca950d2, 0x3f80a22c2474374f)
+    (0xc00ddc6d25872159, 0xbff4f1cf749dcbb1)
+    (0xbe800b8c80972a72, 0xbe800b8c80972a5c)
+    (0x41217de29fd89695, 0x3ff921f97fee52f6)
+    (0xbf757070ee2beeb2, 0xbf7570641972dcc1)
+]
+priv const ARC_SINES: [(u64, u64); 10] = [
+    (0x3fe64c14654ef376, 0x3fe8ab47ffb2081e)
+    (0xbeae88a0cb12db6a, 0xbeae88a0cb12e00c)
+    (0x3fea2ec2ba90b190, 0x3feeaa4a162150ce)
+    (0xbea97053dc2ed572, 0xbea97053dc2ed820)
+    (0xbfee68f4e64ec3cc, 0xbff4115ab89e50ba)
+    (0x3f3a80b506d1653e, 0x3f3a80b512eff849)
+    (0xbfd66415fa687066, 0xbfd6dff9815e0f1c)
+    (0x3f58ac4890ff1d63, 0x3f58ac492d740750)
+    (0x3fe6d948b962a945, 0x3fe972840a2f5db4)
+    (0x3fcbe2e2024b55af, 0x3fcc1c98dad977fe)
+]
+priv const LOGARITHMS: [(u64, u64); 10] = [
+    (0xbfe7ca4b96753ba8, 0xbff5c43c83d6e453)
+    (0xbeb73b2216fc01fa, 0xbeb73b2324d2f6bb)
+    (0xbfe35514e687b566, 0xbfeda76613b92b8d)
+    (0xbf9e4c9555a6bcaf, 0xbf9ec1a73dc4aa5f)
+    (0xbfeb795908a588bc, 0xbfff4b5e742dc017)
+    (0x3fb02e74ad04fd0b, 0x3faf619b7fd5e7aa)
+    (0xbfd4c13f2f543d4c, 0xbfd91680bc0ac0b6)
+    (0x3e10fb7971051f5c, 0x3e10fb7970e11295)
+    (0xbfeb6087c679016e, 0xbffef48fefeaecc1)
+    (0xbe60161da16a0756, 0xbe60161da5751dcc)
+]
+
+test "elementary functions are msun's to the bit" {
+    for (x, sine, cosine) in SINES {
+        let (s, c) = msun_sin_cos(std.f64.from_bits(x))
+        assert s.to_bits() == sine && c.to_bits() == cosine
+    }
+    for (x, sine, cosine) in HYPERBOLIC {
+        let (s, c) = msun_sinh_cosh(std.f64.from_bits(x))
+        assert s.to_bits() == sine && c.to_bits() == cosine
+    }
+    for (x, arc) in ARCS { assert msun_atan(std.f64.from_bits(x)).to_bits() == arc }
+    for (x, arc) in ARC_SINES { assert msun_asin(std.f64.from_bits(x)).to_bits() == arc }
+    for (x, log) in LOGARITHMS { assert msun_log1p(std.f64.from_bits(x)).to_bits() == log }
+}
+
+priv fn near(a: f64, b: f64) -> bool { (a - b).abs() <= 4.0 * std.f64.EPSILON * b.abs() }
+
+test "elementary functions are near those of std" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0..200 {
+        let x = rng.unit() * 2.0 - 1.0
+        let (s, c) = msun_sin_cos(x * 10.0)
+        assert (s - (x * 10.0).sin()).abs() < 1e-15 && (c - (x * 10.0).cos()).abs() < 1e-15
+        let (sh, ch) = msun_sinh_cosh(x * 3.0)
+        assert near(sh, (x * 3.0).sinh()) && near(ch, (x * 3.0).cosh())
+        assert near(msun_atan(x * 4.0), (x * 4.0).atan())
+        assert near(msun_asin(x), x.asin())
+        assert near(msun_log1p(x), x.log1p())
+    }
+}
+
+test "elementary functions at the edges" {
+    assert msun_sin_cos(-0.0).0.to_bits() == (-0.0f64).to_bits()
+    assert msun_sin_cos(0.0).1 == 1.0
+    assert msun_sin_cos(std.f64.INFINITY).0.is_nan()
+    assert msun_atan(std.f64.NEG_INFINITY) == -std.f64.HALF_PI
+    assert msun_asin(1.0) == std.f64.HALF_PI
+    assert msun_asin(1.5).is_nan()
+    assert msun_log1p(-1.0) == std.f64.NEG_INFINITY
+    assert msun_log1p(-2.0).is_nan()
+    assert msun_sinh_cosh(std.f64.NEG_INFINITY).0 == std.f64.NEG_INFINITY
+    assert msun_sinh_cosh(std.f64.NAN).1.is_nan()
+}

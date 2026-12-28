@@ -13,7 +13,7 @@ pub fn Session.open(head: [u8]) -> Session fails { NetError } { Session { graph:
 /// Starts a search between two points, in place of any in progress.
 pub fn Session.begin(mut s: Session, from: Degrees, to: Degrees) {
     if s.graph.loaded() > MOST_TILES { s.graph.clear() }
-    s.search = .Some(Search.new(s.graph.header.grid, from.to_nztm(), to.to_nztm(), FOOT))
+    s.search = .Some(Search.new(s.graph.header.grid, from.to_nztm(), to.to_nztm(), Profile.foot()))
 }
 
 pub fn Session.insert(mut s: Session, tile: u32, block: [u8]) fails { NetError } { s.graph.insert(tile, block)? }
@@ -22,7 +22,7 @@ pub fn Session.insert(mut s: Session, tile: u32, block: [u8]) fails { NetError }
 /// tiles needed first, as from `step`, or `2`, whether a place was found (u8) and its latitude and longitude (f64).
 pub fn Session.snap(s: Session, at: Degrees, within: f64, mut out: std.bytes.Bytes) {
     let grid = s.graph.header.grid
-    let found = s.graph.nearest(FOOT, at.to_nztm().to_spot(grid), within) catch {
+    let found = s.graph.nearest(Profile.foot(), at.to_nztm().to_spot(grid), within) catch {
         NeedTiles { tiles } => {
             answer_need(s.graph, tiles, mut out)
             return
