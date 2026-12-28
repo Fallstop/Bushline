@@ -1,0 +1,45 @@
+namespace watchbuild
+
+/// Metres along the side of a cell by which heights are found.
+priv const HEIGHT_CELL: f64 = 1000.0
+
+/// LINZ's spot heights, by square kilometre.
+pub struct Heights { priv all: Vec<SpotHeight>, priv cells: Map<(i64, i64), Vec<u32>> }
+
+@derive(Copy)
+priv struct SpotHeight { at: topo.Ground, height: i16 }
+
+pub fn Heights.new() -> Heights { Heights { all: [], cells: Map.new() } }
+
+priv fn height_cell(p: topo.Ground) -> (i64, i64) {
+    ((p.x / HEIGHT_CELL).floor().to_i64(), (p.y / HEIGHT_CELL).floor().to_i64())
+}
+
+pub fn Heights.add(mut h: Heights, at: topo.Ground, height: i16) {
+    let place = h.all.len().to_u32()
+    h.all.push(SpotHeight { at, height })
+    let cell = height_cell(at)
+    if h.cells.index_of_opt(cell) is .Some(i) {
+        h.cells.with_value_mut(i) { mut held => held.push(place) }
+    } else {
+        let _ = h.cells.put(cell, [place])
+    }
+}
+
+/// The height nearest to `p` that is at most `reach` metres away, which is no more than a cell. Of two as near, the one
+/// in the cell further west, and then south, has it, and of two in one cell the one that was added first.
+pub fn Heights.near(h: Heights, p: topo.Ground, reach: f64) -> Option<i16> {
+    let (column, row) = height_cell(p)
+    let best: Option<(f64, i16)> = .None
+    for x in column - 1..column + 2 {
+        for y in row - 1..row + 2 {
+            let .Some(i) = h.cells.index_of_opt((x, y)) else { continue }
+            for place in h.cells.values_view()[i] {
+                let s = h.all[place.to_u64()]
+                let far = carto.hypot(s.at.x - p.x, s.at.y - p.y)
+                if far <= reach && (if best is .Some(b) { far < b.0 } else { true }) { best = .Some((far, s.height)) }
+            }
+        }
+    }
+    if best is .Some(b) { .Some(b.1) } else { .None }
+}

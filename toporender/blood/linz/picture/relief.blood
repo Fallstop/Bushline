@@ -79,15 +79,31 @@ priv fn relief_span(places: Vec<Option<u32>>) -> Option<topo.Span> {
     span
 }
 
+/// Pixels in a row that lie in a row in a sheet too: `len` of them, from `at` in the sheet to `x`.
+@derive(Copy, Eq, Show)
+priv struct ReliefRun { x: u64, at: u64, len: u64 }
+
+priv fn relief_runs(places: Vec<Option<u32>>) -> Vec<ReliefRun> {
+    let runs: Vec<ReliefRun> = []
+    for x in 0..places.len() {
+        let .Some(place) = places[x] else { continue }
+        let (at, n) = (place.to_u64(), runs.len())
+        if n > 0 && runs[n - 1].x + runs[n - 1].len == x && runs[n - 1].at + runs[n - 1].len == at {
+            runs[n - 1].len += 1
+        } else { runs.push(ReliefRun { x, at, len: 1 }) }
+    }
+    runs
+}
+
 /// Lay `part`, a sheet's pixels `across` and `down`, over `out`.
 priv fn relief_lay(
     mut out: carto.Samples, part: Vec<u8>, xs: Vec<Option<u32>>, ys: Vec<Option<u32>>, across: topo.Span, down: topo.Span
 ) {
+    // Sheets of one pixel size are laid by whole rows.
+    let runs = relief_runs(xs)
     for y in 0..out.height {
         let .Some(from) = ys[y] else { continue }
         let (row, source) = (y.to_u64() * out.width.to_u64(), (from - down.start).to_u64() * across.len().to_u64())
-        for x in 0..out.width {
-            if xs[x] is .Some(at) { out.data[row + x.to_u64()] = part[source + (at - across.start).to_u64()] }
-        }
+        for r in runs { out.data.items.copy_from_slice(row + r.x, part, source + r.at - across.start.to_u64(), r.len) }
     }
 }

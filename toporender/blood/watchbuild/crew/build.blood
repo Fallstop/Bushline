@@ -1,0 +1,54 @@
+namespace watchbuild
+
+/// Whom the map is owed to.
+priv const SOURCES: [str; 2] = ["Topo50 data from LINZ, CC BY 4.0", "Huts and campsites from the Department of Conservation, CC BY 4.0"]
+
+/// Build the national map, or that of an area: every level's tiles, with their labels, in one grid pack.
+priv fn run_build(a: BuildArgs, common: Common)
+needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, linz.Libm }
+fails { Trouble, std.sys.IoError, carto.SourceError, carto.StyleError }
+{
+    let area = if a.area is .Some(text) { read_area(text)? } else { COUNTRY }
+    let start = std.sys.Clock.now()
+    let work = plan_work(a, common, area)?
+    answer("names and contours read in ${seconds_since(start)} s")?
+    let spool = Spool.start(a.out)?
+    defer spool.remove()
+    let finished = Mutex.new(Finished.new(work.plans, Spool { path: spool.path.clone(), len: 0 }))
+    let wide = open_wide(work.jobs.wide)
+    let failures = std.tasks.run_workers(std.tasks.Tasks.width()) { _ => work.share(wide, finished) }
+    close_wide(move wide)
+    let done = Mutex.into_inner(move finished)
+    for f in failures { if f is .Some(why) { fail Trouble { why: why.clone() } } }
+    let layers = done.end()?
+    let about = About { what: "map", built: a.date.clone(), sources: [s.clone() for s in SOURCES] }
+    answer("${write_grid(a.out, about, mut layers, done.spool)?} bytes in ${a.out}")?
+}
+
+/// Read the styles, the names and the contours, and lay out what there is to draw.
+priv fn plan_work(a: BuildArgs, common: Common, area: topo.Box) -> Work
+needs { std.sys.Env, std.sys.Fs, std.tasks.Tasks, linz.Libm }
+fails { Trouble, std.sys.IoError, carto.SourceError, carto.StyleError }
+{
+    let folders = common.folders()
+    let levels: Vec<Level> = []
+    for metres in LEVELS { levels.push(Level.open(common.style, metres)?) }
+    let places: Option<Vec<u8>> = if a.places is .Some(path) { .Some(std.sys.Fs.read(path)?) } else { .None }
+    let labels = read_labels(folders, levels[0].databases, places)?
+    let contours = Contours.read(folders, levels[0].databases, area)?
+    let plans: Vec<LevelPlan> = []
+    for l in move levels {
+        let names = TileNames.of(labels, plans.len(), l.metres)
+        plans.push(LevelPlan.of(move l, move names, area))
+    }
+    let relief = linz.Relief.open(folders.relief)?
+    Work { jobs: jobs_of(plans), folders, plans, contours, relief, next: Atomic.new(0), stopped: Atomic.new(false) }
+}
+
+priv fn read_labels(
+    folders: linz.Folders, databases: [carto.Named<str>], places: Option<Vec<u8>>
+) -> Vec<Label> needs { std.sys.Fs, linz.Libm } fails { Trouble, carto.SourceError } {
+    let library = linz.Library.open(folders.data, databases)?
+    defer linz.Library.close(move library)
+    candidates(library, if places is .Some(p) { .Some(p.view_of()) } else { .None })?
+}

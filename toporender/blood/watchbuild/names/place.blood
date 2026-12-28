@@ -1,0 +1,137 @@
+namespace watchbuild
+
+/// Pixels between two of the same name: with more, no screen has both.
+priv const APART: f64 = 260.0
+
+/// Pixels along the side of a cell by which taken room is found.
+priv const ROOM_CELL: f64 = 128.0
+
+/// Pixels round the names of the ground, which want room.
+priv const ROOM: f64 = 14.0
+
+/// A label in the running for a level, with what settles which come first.
+@derive(Copy)
+priv struct Runner {
+    label: u32
+    /// The label's rank, then the middle of all with its name, how far it is from there, and where it lies.
+    key: [f64; 6]
+}
+
+/// The labels of level `level`, first come first, as places in `all`: spaced so that no two names meet on a map held
+/// north up.
+priv fn place(all: [Label], level: u64, metres: f64) -> Vec<u32> {
+    let order = runners(all, level)
+    let (names, stays) = (Taken.new(), Taken.new())
+    let said: Map<str, Vec<carto.Spot>> = Map.new()
+    let out: Vec<u32> = []
+    for r in order {
+        let l: view Label = all[r.label.to_u64()]
+        let at = carto.Spot { x: l.at.x / metres, y: -l.at.y / metres }
+        // Of a town's copies any may be the one in the middle of it, and a village may have the name of its lake.
+        let once = l.kind != .Town && !l.name.is_empty()
+        let is_stay = l.kind.is_stay()
+        if once && !is_stay && said.index_of_opt(l.name) is .Some(i) && is_near(said.values_view()[i], at) { continue }
+        // A stay is on the map whenever its symbol fits: the watch leaves out its name if it must.
+        let (w, h) = l.text_size()
+        let room = if is_stay { 0.0 } else { ROOM }
+        let name = topo.Box { min_x: at.x - w / 2.0 - room, min_y: at.y - 8.0 - room, max_x: at.x + w / 2.0 + room, max_y: at.y + 8.0 + h + room }
+        let symbol = topo.Box { min_x: at.x - 5.0, min_y: at.y - 5.0, max_x: at.x + 5.0, max_y: at.y + 5.0 }
+        if is_stay {
+            if stays.meets(symbol, name) { continue }
+            stays.add(symbol, name)
+        } else if names.meets(name, name) { continue }
+        names.add(name, name)
+        if once {
+            if said.index_of_opt(l.name) is .Some(i) {
+                said.with_value_mut(i) { mut held => held.push(at) }
+            } else {
+                let _ = said.put(l.name.clone(), [at])
+            }
+        }
+        out.push(r.label)
+    }
+    out
+}
+
+priv fn is_near(said: [carto.Spot], at: carto.Spot) -> bool {
+    for p in said { if carto.hypot(p.x - at.x, p.y - at.y) < APART { return true } }
+    false
+}
+
+/// The labels large enough for a level, the first to be placed first.
+priv fn runners(all: [Label], level: u64) -> Vec<Runner> {
+    let out: Vec<Runner> = []
+    // LINZ sets a large name once on each sheet that it is on. Of those the middle one says best what it names.
+    let middles: Map<str, (f64, f64, f64)> = Map.new()
+    for i in 0..all.len() {
+        let l: view Label = all[i]
+        let size = l.size + if level >= 6 { l.landmark } else { 0.0 }
+        let wanted = if l.kind.least_size(level) is .Some(least) { size >= least } else { false }
+        if !wanted { continue }
+        out.push(Runner { label: i.to_u32(), key: [-(l.kind.importance() + size), l.at.x, l.at.y, 0.0, l.at.x, l.at.y] })
+        if l.name.is_empty() { continue }
+        if middles.index_of_opt(l.name) is .Some(at) {
+            middles.with_value_mut(at) { mut m =>
+                m.0 += l.at.x
+                m.1 += l.at.y
+                m.2 += 1.0
+            }
+        } else {
+            let _ = middles.put(l.name.clone(), (l.at.x, l.at.y, 1.0))
+        }
+    }
+    for r in mut out {
+        let l: view Label = all[r.label.to_u64()]
+        let .Some(at) = middles.index_of_opt(l.name) else { continue }
+        let (x, y, count) = middles.values_view()[at]
+        r.key[1] = x / count
+        r.key[2] = y / count
+        r.key[3] = carto.hypot(l.at.x - r.key[1], l.at.y - r.key[2])
+    }
+    // The position settles ties, so that the same names are placed when the map is built again.
+    out.sort_by { a, b =>
+        let i: u64 = 0
+        while i < 5 && a.key[i] == b.key[i] { i += 1 }
+        a.key[i].cmp(b.key[i])
+    }
+    out
+}
+
+/// Boxes that are taken, by cell.
+pub struct Taken { priv cells: Map<(i64, i64), Vec<topo.Box>> }
+
+pub fn Taken.new() -> Taken { Taken { cells: Map.new() } }
+
+/// The cells that a box touches: columns and rows, each from the first up to the last and one more.
+priv fn room_cells(b: topo.Box) -> ((i64, i64), (i64, i64)) {
+    (
+        ((b.min_x / ROOM_CELL).floor().to_i64(), (b.max_x / ROOM_CELL).floor().to_i64() + 1),
+        ((b.min_y / ROOM_CELL).floor().to_i64(), (b.max_y / ROOM_CELL).floor().to_i64() + 1)
+    )
+}
+
+/// Whether `box` overlaps one that was added to a cell that `about` touches.
+pub fn Taken.meets(t: Taken, box: topo.Box, about: topo.Box) -> bool {
+    let ((west, east), (north, south)) = room_cells(about)
+    for x in west..east {
+        for y in north..south {
+            let .Some(i) = t.cells.index_of_opt((x, y)) else { continue }
+            for b in t.cells.values_view()[i] { if box.meets(b) { return true } }
+        }
+    }
+    false
+}
+
+/// Take `box`, to be found in the cells that `about` touches.
+pub fn Taken.add(mut t: Taken, box: topo.Box, about: topo.Box) {
+    let ((west, east), (north, south)) = room_cells(about)
+    for x in west..east {
+        for y in north..south {
+            if t.cells.index_of_opt((x, y)) is .Some(i) {
+                t.cells.with_value_mut(i) { mut held => held.push(box) }
+            } else {
+                let _ = t.cells.put((x, y), [box])
+            }
+        }
+    }
+}

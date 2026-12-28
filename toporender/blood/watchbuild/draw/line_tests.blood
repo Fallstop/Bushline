@@ -1,0 +1,98 @@
+namespace watchbuild
+
+/// Which points of a line stay, each stretch looked at from its start.
+priv fn plain_keep(line: [carto.Spot], from: u64, to: u64, tolerance: f64, mut keep: Vec<bool>) {
+    let (a, b) = (line[from], line[to])
+    let (dx, dy) = (b.x - a.x, b.y - a.y)
+    let length = carto.hypot(dx, dy)
+    let (worst, at) = (0.0f64, from)
+    for i in from + 1..to {
+        let (ex, ey) = (line[i].x - a.x, line[i].y - a.y)
+        let far = if length > 1e-9 { (ex * dy - ey * dx).abs() / length } else { carto.hypot(ex, ey) }
+        if far > worst {
+            worst = far
+            at = i
+        }
+    }
+    if worst <= tolerance { return }
+    keep[at] = true
+    plain_keep(line, from, at, tolerance, mut keep)
+    plain_keep(line, at, to, tolerance, mut keep)
+}
+
+/// Reference for `Thinner.thin`.
+priv fn plain_thin(line: [carto.Spot], tolerance: f64) -> Vec<carto.Spot> {
+    if line.len() < 3 { return line.to_vec() }
+    let keep: Vec<bool> = Vec.filled(line.len(), false)
+    keep[0] = true
+    keep[line.len() - 1] = true
+    plain_keep(line, 0, line.len() - 1, tolerance, mut keep)
+    [line[i] for i in 0..line.len() if keep[i]]
+}
+
+/// A line that wanders, on a coarse grid at times so that points lie equally far off, and that may end where it began.
+priv fn any_line(mut rng: std.rand.Rng, most: u64) -> Vec<carto.Spot> {
+    let (step, out) = (if rng.below(2) == 0 { 1.0f64 } else { 0.37f64 }, Vec<carto.Spot>.new())
+    let at = carto.Spot { x: rng.below(40).to_f64(), y: rng.below(40).to_f64() }
+    for _ in 0..rng.below(most) + 1 {
+        out.push(at)
+        at = carto.Spot { x: at.x + (rng.below(5).to_f64() - 2.0) * step, y: at.y + (rng.below(5).to_f64() - 2.0) * step }
+    }
+    if rng.below(3) == 0 { out.push(out[0]) }
+    out
+}
+
+test "a line keeps the points that a plain look at each one keeps" (seed: u64) {
+    let (rng, thinner, out) = (std.rand.seeded(seed), Thinner.new(), Vec<carto.Spot>.new())
+    for _ in 0..300 {
+        let line = any_line(mut rng, 60)
+        for tolerance in [0.35f64, 1.0, 2.0] {
+            out.clear()
+            thinner.thin(line, tolerance, mut out)
+            assert out == plain_thin(line, tolerance)
+        }
+    }
+}
+
+test "corners are kept" {
+    let line = [carto.Spot { x: 0.0, y: 0.0 }, carto.Spot { x: 5.0, y: 0.1 }, carto.Spot { x: 10.0, y: 0.0 }, carto.Spot { x: 10.0, y: 10.0 }]
+    let (thinner, out) = (Thinner.new(), Vec<carto.Spot>.new())
+    thinner.thin(line, 0.4, mut out)
+    assert out == [carto.Spot { x: 0.0, y: 0.0 }, carto.Spot { x: 10.0, y: 0.0 }, carto.Spot { x: 10.0, y: 10.0 }]
+}
+
+/// Whether going from `a` by `b` to `c` turns a corner that a diagonal would cut.
+priv fn is_elbow(a: Step, b: Step, c: Step) -> bool {
+    ((a.x == b.x && b.y == c.y) || (a.y == b.y && b.x == c.x)) && a.x != c.x && a.y != c.y
+}
+
+test "a line is one pixel thick and has no gaps" (seed: u64) {
+    let (rng, tracer) = (std.rand.seeded(seed), Tracer.new())
+    let lines = [[carto.Spot { x: 0.2, y: 0.3 }, carto.Spot { x: 20.7, y: 13.1 }, carto.Spot { x: 3.0, y: 25.5 }].to_vec()].to_vec()
+    for _ in 0..50 {
+        lines.push([carto.Spot { x: rng.unit() * 60.0, y: rng.unit() * 60.0 }, carto.Spot { x: rng.unit() * 60.0, y: rng.unit() * 60.0 }].to_vec())
+    }
+    for line in lines {
+        tracer.trace(line, 0.0)
+        let s = tracer.steps.view_of()
+        for i in 1..s.len() { assert (s[i].x - s[i - 1].x).abs() <= 1 && (s[i].y - s[i - 1].y).abs() <= 1 }
+        for i in 2..s.len() { assert !is_elbow(s[i - 2], s[i - 1], s[i]) }
+        for i in 1..s.len() { assert s[i].at > s[i - 1].at }
+    }
+}
+
+test "a line too short to cross the middle of a pixel is one pixel, and a line of nothing none" {
+    let tracer = Tracer.new()
+    tracer.trace([carto.Spot { x: 3.6, y: -2.2 }, carto.Spot { x: 3.9, y: -2.1 }], 7.0)
+    assert tracer.steps == [Step { x: 3, y: -3, at: 7.0 }]
+    tracer.trace([], 0.0)
+    assert tracer.steps.is_empty()
+}
+
+test "a line drawn the other way takes pixels beside the same places" {
+    let tracer = Tracer.new()
+    tracer.trace([carto.Spot { x: 0.5, y: 0.5 }, carto.Spot { x: 4.5, y: 0.5 }], 2.0)
+    assert tracer.steps == [Step { x, y: 0, at: 2.0 + x.to_f64() } for x in 0..5i32]
+    tracer.trace([carto.Spot { x: 4.5, y: 0.5 }, carto.Spot { x: 0.5, y: 0.5 }], 0.0)
+    assert tracer.steps == [Step { x: 4 - x, y: 0, at: x.to_f64() } for x in 0..5i32]
+}

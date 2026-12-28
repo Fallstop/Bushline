@@ -80,3 +80,30 @@ test "only the relief is to be had" {
         assert (try carto.Tints.samples("slope", strip_of(0.0, 1.0))).err() is .Some(e) && e.why.contains("`slope`")
     }
 }
+
+test "a sheet is laid by the pixel that each middle lies in, whatever the size of its own" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0..200 {
+        let (wide, high) = (1 + rng.below(40).to_u32(), 1 + rng.below(5).to_u32())
+        let (sheet_wide, sheet_high) = (1 + rng.below(40).to_u32(), 1 + rng.below(5).to_u32())
+        let size = [10.0f64, 10.0, 4.0, 25.0][rng.below(4)]
+        let (left, top) = (rng.range_f64(-200.0, 200.0), rng.range_f64(-30.0, 30.0))
+        let xs = relief_line(0.0, left, wide, 10.0, size, sheet_wide, 1.0)
+        let ys = relief_line(0.0, top, high, 10.0, size, sheet_high, -1.0)
+        let out = carto.Samples { corner: topo.Ground { x: 0.0, y: 0.0 }, pixel: 10.0, width: wide, height: high, data: Vec.filled((wide * high).to_u64(), 255u8) }
+        let sheet: Vec<u8> = [rng.below(255).to_u8() for _ in 0..sheet_wide * sheet_high]
+        if relief_span(xs) is .Some(across) && relief_span(ys) is .Some(down) {
+            let part: Vec<u8> = []
+            for y in down.start..down.end { for x in across.start..across.end { part.push(sheet[(y * sheet_wide + x).to_u64()]) } }
+            relief_lay(mut out, part, xs, ys, across, down)
+        }
+        for y in 0..high {
+            for x in 0..wide {
+                let column = ((x.to_f64() * 10.0 + 5.0 - left) / size).floor()
+                let row = ((top + y.to_f64() * 10.0 + 5.0) / size).floor()
+                let on = column >= 0.0 && row >= 0.0 && column < sheet_wide.to_f64() && row < sheet_high.to_f64()
+                assert out.data[(y * wide + x).to_u64()] == if on { sheet[row.to_u64() * sheet_wide.to_u64() + column.to_u64()] } else { 255 }
+            }
+        }
+    }
+}

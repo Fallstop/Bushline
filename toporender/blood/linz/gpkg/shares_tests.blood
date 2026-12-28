@@ -1,0 +1,39 @@
+namespace linz
+
+test "a table read by runs of its keys is the table read at once" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, Libm } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for (name, sql, ground, rows) in [
+            ("metres", rivers(2193), topo.Box { min_x: 3.0, min_y: 0.0, max_x: 30.0, max_y: 41.0 }, 29u64)
+            ("degrees", river_in_degrees(), ground_of(topo.Box { min_x: 173.0, min_y: -41.5, max_x: 174.1, max_y: -40.9 }), 1)
+        ] {
+            let file = dir.join("$name.gpkg")?
+            made_at(file, sql)?
+            let g = Gpkg.open(file)?
+            defer Gpkg.close(move g)
+            let whole = read_from(file, "rivers", .Some(ground))?
+            let reader = Reader.new()
+            let keys = g.near_ids("rivers", [ground])?
+            assert keys.len() == rows && whole.rows.len() == rows
+            for size in [1u64, 7, 100] {
+                let out = carto.Table.new()
+                let row: u64 = 0
+                let start: u64 = 0
+                while start < keys.len() {
+                    let end = std.num.min(start + size, keys.len())
+                    g.read_keys("rivers", ground, keys.view_of()[start..end], mut reader, mut out)?
+                    assert out.columns == whole.columns && out.rows.len() == end - start
+                    for i in 0..out.rows.len() {
+                        assert out.row_values(i) == whole.row_values(row)
+                        assert out.rows[i].kind == whole.rows[row].kind
+                        assert out.shapes.run(out.rows[i].span.start) == whole.shapes.run(whole.rows[row].span.start)
+                        row += 1
+                    }
+                    start = end
+                }
+                assert row == whole.rows.len()
+            }
+        }
+    }
+}

@@ -1,0 +1,51 @@
+namespace watchbuild
+
+// The watch's national pixel grid, as pebble/docs/formats.md has it.
+
+/// Metres to a pixel, by level.
+priv const LEVELS: [u32; 8] = [4, 8, 16, 32, 64, 128, 256, 512]
+
+/// Rows count south from here, so that every level's tiles start on the same line.
+priv const NORTH: i64 = 8_192_000
+
+/// Pixels along the side of a tile, tiles along that of a block and blocks along that of a page.
+priv const TILE: i64 = 128
+priv const BLOCK: i64 = 4
+priv const PAGE: i64 = 32
+priv const BLOCK_PIXELS: i64 = BLOCK * TILE
+
+/// The three main islands, Stewart Island and their neighbours.
+priv const COUNTRY: topo.Box = topo.Box { min_x: 1_080_000.0, min_y: 4_740_000.0, max_x: 2_100_000.0, max_y: 6_200_000.0 }
+
+/// Where something lies on a level's grid of blocks, or of tiles or pixels.
+@derive(Copy, Eq, Hash, Show)
+priv struct At { row: i64, column: i64 }
+
+/// Blocks from the first of a row and column up to `to`.
+@derive(Copy, Eq, Show)
+pub struct Blocks { priv from: At, priv to: At }
+
+/// The blocks that `area` touches.
+pub fn Blocks.of(area: topo.Box, metres: u32) -> Blocks {
+    let side = (metres.to_i64() * BLOCK_PIXELS).to_f64()
+    let north = NORTH.to_f64()
+    Blocks {
+        from: At { row: ((north - area.max_y) / side).floor().to_i64(), column: (area.min_x / side).floor().to_i64() }
+        to: At { row: ((north - area.min_y) / side).ceil().to_i64(), column: (area.max_x / side).ceil().to_i64() }
+    }
+}
+
+/// The scene's rows count south from NZTM's own zero.
+priv fn scene_row(row: i64, metres: u32) -> i64 { row - NORTH / metres.to_i64() }
+
+/// `a` divided by `b`, which is more than 0, rounded down.
+@inline priv fn floor_div(a: i64, b: i64) -> i64 { if a % b < 0 { a / b - 1 } else { a / b } }
+
+/// What `floor_div` leaves.
+@inline priv fn floor_mod(a: i64, b: i64) -> i64 {
+    let left = a % b
+    if left < 0 { left + b } else { left }
+}
+
+/// `a` divided by `b`, which is more than 0, rounded up.
+@inline priv fn ceil_div(a: i64, b: i64) -> i64 { if a % b > 0 { a / b + 1 } else { a / b } }

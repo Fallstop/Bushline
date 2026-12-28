@@ -1,0 +1,84 @@
+namespace watchbuild
+
+/// A window of classes on a level's national pixel grid, which counts east and south from NZTM's zero.
+pub struct Canvas {
+    priv wide: i64
+    priv high: i64
+    /// Where the first pixel lies.
+    priv left: i64
+    priv top: i64
+    /// Row by row.
+    priv px: Vec<u8>
+}
+
+pub fn Canvas.new() -> Canvas { Canvas { wide: 0, high: 0, left: 0, top: 0, px: [] } }
+
+/// Start on another window, all of it paper.
+pub fn Canvas.start(mut c: Canvas, f: Frame) {
+    c.left = f.left
+    c.top = f.top
+    c.wide = f.wide
+    c.high = f.high
+    c.px.clear()
+    c.px.resize_u8((f.wide * f.high).to_u64(), PAPER)
+}
+
+/// Copy the pixels of `f`, which both canvases have, from another.
+pub fn Canvas.lay(mut c: Canvas, from: Canvas, f: Frame) {
+    for y in f.top..f.top + f.high {
+        let source = ((y - from.top) * from.wide + f.left - from.left).to_u64()
+        c.px.items.copy_from_slice(((y - c.top) * c.wide + f.left - c.left).to_u64(), from.px, source, f.wide.to_u64())
+    }
+}
+
+/// The ground under a canvas, whose pixels are `metres` wide.
+pub fn Canvas.ground(c: Canvas, metres: f64) -> topo.Box {
+    topo.Box {
+        min_x: c.left.to_f64() * metres
+        min_y: -(c.top.to_f64() + c.high.to_f64()) * metres
+        max_x: (c.left.to_f64() + c.wide.to_f64()) * metres
+        max_y: -c.top.to_f64() * metres
+    }
+}
+
+@inline pub fn Canvas.put(mut c: Canvas, x: i64, y: i64, ink: Ink) {
+    if x < 0 || y < 0 || x >= c.wide || y >= c.high { return }
+    if ink.pattern == 0 || ink.marks(c.left + x, c.top + y) { c.px[(y * c.wide + x).to_u64()] = ink.class }
+}
+
+pub fn Canvas.block(mut c: Canvas, x: i64, y: i64, wide: i64, high: i64, ink: Ink) {
+    for row in y..y + high { for column in x..x + wide { c.put(column, row, ink) } }
+}
+
+/// A pen `width` pixels across, centred on a pixel.
+@inline pub fn Canvas.dab(mut c: Canvas, x: i64, y: i64, width: i64, ink: Ink) {
+    match width {
+        2 => c.block(x, y, 2, 2, ink)
+        3 => {
+            c.block(x - 1, y, 3, 1, ink)
+            c.block(x, y - 1, 1, 3, ink)
+        }
+        _ if width <= 1 => c.put(x, y, ink)
+        _ => c.round_dab(x, y, width, ink)
+    }
+}
+
+pub fn Canvas.round_dab(mut c: Canvas, x: i64, y: i64, width: i64, ink: Ink) {
+    for j in 0..width {
+        for i in 0..width {
+            // Twice each distance from the middle, so that it is whole.
+            let (dx, dy) = (2 * i - (width - 1), 2 * j - (width - 1))
+            if dx * dx + dy * dy < width * width { c.put(x + i - (width - 1) / 2, y + j - (width - 1) / 2, ink) }
+        }
+    }
+}
+
+/// Pixels `from` up to `to` of a row, all of them on the canvas.
+@inline pub fn Canvas.run(mut c: Canvas, y: i64, from: i64, to: i64, ink: Ink) {
+    if from >= to { return }
+    if ink.pattern != 0 {
+        for x in from..to { c.put(x, y, ink) }
+        return
+    }
+    std.slice.fill(mut c.px.items.slice_mut((y * c.wide + from).to_u64(), (y * c.wide + to).to_u64()), ink.class)
+}
