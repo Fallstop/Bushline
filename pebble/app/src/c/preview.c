@@ -248,14 +248,14 @@ static void came(void *context, const uint8_t *body, int length, const char *tro
     }
     s->length = reader_left(&r);
     free(s->blob);
-    s->blob = malloc(s->length);
+    // The larger of the two is first, for what is free is in pieces.
+    s->route = route_load(r.at, s->length);
+    s->blob = s->route ? malloc(s->length) : NULL;
     if (s->blob) {
       memcpy(s->blob, r.at, s->length);
-      s->route = route_load(s->blob, s->length);
-    }
-    if (!s->route) {
-      free(s->blob);
-      s->blob = NULL;
+    } else {
+      free(s->route);
+      s->route = NULL;
       s->trouble = "This route did not open";
     }
   }
