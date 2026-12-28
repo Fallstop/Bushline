@@ -1,0 +1,114 @@
+// Kernel: box_of and first_near look at four points at a time.
+// Reference: carto/geometry/boxes_tests.blood#ref_box_of
+// Test: carto/geometry/boxes_tests.blood#boxes and stretches are those found point by point
+namespace carto
+
+/// The box round nothing: any point widens it, and it touches no box.
+priv const BOX_NONE: topo.Box = topo.Box {
+    min_x: std.f64.INFINITY, min_y: std.f64.INFINITY, max_x: std.f64.NEG_INFINITY, max_y: std.f64.NEG_INFINITY
+}
+
+/// The box round two boxes.
+@inline priv fn box_union(a: topo.Box, b: topo.Box) -> topo.Box {
+    topo.Box {
+        min_x: a.min_x.min(b.min_x), min_y: a.min_y.min(b.min_y), max_x: a.max_x.max(b.max_x), max_y: a.max_y.max(b.max_y)
+    }
+}
+
+/// Whether two boxes share a point, be it only of their edges.
+@inline(always) priv fn box_touches(a: topo.Box, b: topo.Box) -> bool {
+    a.min_x <= b.max_x && a.max_x >= b.min_x && a.min_y <= b.max_y && a.max_y >= b.min_y
+}
+
+/// Whether `inner` lies in `outer` or on its edge.
+@inline priv fn box_holds(outer: topo.Box, inner: topo.Box) -> bool {
+    inner.min_x >= outer.min_x && inner.max_x <= outer.max_x && inner.min_y >= outer.min_y && inner.max_y <= outer.max_y
+}
+
+@inline priv fn box_grown(b: topo.Box, by: f64) -> topo.Box { b.grown(by, by) }
+
+/// Two points as x, y, x, y.
+@inline(always) priv fn pair_of(points: [topo.Ground], i: u64) -> simd<f64, 4> {
+    std.simd.f64x4.from_array([points[i].x, points[i].y, points[i + 1].x, points[i + 1].y])
+}
+
+/// The box round some points.
+priv fn box_of(points: [topo.Ground]) -> topo.Box {
+    let n = points.len()
+    let box = BOX_NONE
+    let i: u64 = 0
+    if n >= 8 {
+        let (low, high) = (pair_of(points, 0), pair_of(points, 0))
+        let (low2, high2) = (low, high)
+        while i + 4 <= n {
+            let (p, q) = (pair_of(points, i), pair_of(points, i + 2))
+            low = std.simd.f64x4.select(p < low, p, low)
+            high = std.simd.f64x4.select(p > high, p, high)
+            low2 = std.simd.f64x4.select(q < low2, q, low2)
+            high2 = std.simd.f64x4.select(q > high2, q, high2)
+            i += 4
+        }
+        low = std.simd.f64x4.select(low2 < low, low2, low)
+        high = std.simd.f64x4.select(high2 > high, high2, high)
+        box = topo.Box {
+            min_x: low.lane(0).min(low.lane(2)), min_y: low.lane(1).min(low.lane(3))
+            max_x: high.lane(0).max(high.lane(2)), max_y: high.lane(1).max(high.lane(3))
+        }
+    }
+    while i < n {
+        box = box.including(points[i])
+        i += 1
+    }
+    box
+}
+
+/// The first segment at or after `from` that lies on no one side of `box`, or how many segments there are.
+/// Segment `i` runs from point `i` to the next.
+priv fn first_near(points: [topo.Ground], from: u64, box: topo.Box) -> u64 {
+    let segments = points.len() - 1
+    let low = std.simd.f64x4.from_array([box.min_x, box.min_y, box.min_x, box.min_y])
+    let high = std.simd.f64x4.from_array([box.max_x, box.max_y, box.max_x, box.max_y])
+    let i = from
+    while i + 4 <= segments {
+        let (a, b) = (pair_of(points, i), pair_of(points, i + 1))
+        let (c, d) = (pair_of(points, i + 2), pair_of(points, i + 3))
+        let first = std.simd.boolx4.bitmask(((a > high) & (b > high)) | ((a < low) & (b < low)))
+        let second = std.simd.boolx4.bitmask(((c > high) & (d > high)) | ((c < low) & (d < low)))
+        // Two bits for each segment, one for each axis: either is enough to be far.
+        let far = first | (second << 4)
+        let near = ~(far | (far >> 1)) & 0x55
+        if near != 0 { return i + near.trailing_zeros().to_u64() / 2 }
+        i += 4
+    }
+    while i < segments {
+        if segment_near(points[i], points[i + 1], box) { return i }
+        i += 1
+    }
+    segments
+}
+
+/// Whether the box round a segment touches `box`.
+@inline(always) priv fn segment_near(a: topo.Ground, b: topo.Ground, box: topo.Box) -> bool {
+    !(a.x > box.max_x && b.x > box.max_x || a.x < box.min_x && b.x < box.min_x
+        || a.y > box.max_y && b.y > box.max_y || a.y < box.min_y && b.y < box.min_y)
+}
+
+@inline(always) priv fn strictly_within(p: topo.Ground, box: topo.Box) -> bool {
+    p.x > box.min_x && p.x < box.max_x && p.y > box.min_y && p.y < box.max_y
+}
+
+/// The first point at or after `from` that is not strictly within `box`, or how many points there are.
+priv fn first_not_within(points: [topo.Ground], from: u64, box: topo.Box) -> u64 {
+    let n = points.len()
+    let low = std.simd.f64x4.from_array([box.min_x, box.min_y, box.min_x, box.min_y])
+    let high = std.simd.f64x4.from_array([box.max_x, box.max_y, box.max_x, box.max_y])
+    let i = from
+    while i + 4 <= n {
+        let (a, b) = (pair_of(points, i), pair_of(points, i + 2))
+        let inside = std.simd.boolx4.bitmask((a > low) & (a < high)) | (std.simd.boolx4.bitmask((b > low) & (b < high)) << 4)
+        if inside != 0xff { return i + (~inside).trailing_zeros().to_u64() / 2 }
+        i += 4
+    }
+    while i < n && strictly_within(points[i], box) { i += 1 }
+    i
+}
