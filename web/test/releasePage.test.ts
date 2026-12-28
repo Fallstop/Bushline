@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 // @ts-expect-error a plain script
-import { fill } from '../scripts/release-page.mjs';
+import { fill, newest } from '../scripts/release-page.mjs';
 
 const page = readFileSync(new URL('../download.html', import.meta.url), 'utf8');
 const apk = { name: 'bushline-0.1.0-build12.apk', size: 37_430_449, digest: 'sha256:' + 'ab'.repeat(32),
@@ -19,4 +19,12 @@ test('the download page names the newest release, and leaves nothing unfilled', 
 test('a release that is not one APK of Bushline stops the deploy', () => {
   for (const bad of [{ tag_name: 'data-2026' }, { assets: [] }, { assets: [apk, apk] }, { assets: [{ ...apk, digest: null }] },
     { assets: [{ ...apk, browser_download_url: 'https://elsewhere.test/a.apk' }] }]) assert.throws(() => fill(page, { ...release, ...bad }), /not a release/);
+});
+
+test('the newest release of the app counts, a pre-release too, but no draft', () => {
+  const at = (tag_name: string, more = {}) => ({ tag_name, draft: false, prerelease: false, ...more });
+  const all = [at('v0.1.0-build.9'), at('v0.1.0-build.12', { prerelease: true }), at('v0.1.0-build.13', { draft: true }), at('data-anchorage-2026.11.01.1', { prerelease: true }), at('v0.0.9-build.99')];
+  assert.equal(newest(all).tag_name, 'v0.1.0-build.12');
+  assert.equal(newest([at('v0.1.0-build.99'), at('v0.2.0-build.1')]).tag_name, 'v0.2.0-build.1');
+  assert.throws(() => newest([at('data-2026')]), /no release/);
 });
