@@ -46,7 +46,7 @@ fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, T
     std.sys.Fs.make_dir_all(args.out)?
     let page = "${args.out}/index.html"
     write_file(page, std.bytes.of_str(report.html()))?
-    answer("\n${report.windows.len()} windows: ${report.means().line()} -> $page")?
+    answer("\n${report.windows.len()} windows: ${report.means().line()}  -> $page")?
 }
 
 /// Where the sample windows of a sheet lie.
