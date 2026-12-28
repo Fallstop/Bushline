@@ -15,15 +15,15 @@ The three do not update each other. Android accepts an update only if it has the
 
 ## The updater
 
-`Updater.kt` asks GitHub's API for the latest release when the app comes to the front, once a day at most. It fetches the APK on an unmetered network, or on any network when the user taps Download, and goes on where a download was cut off. It compares the file with the SHA-256 that GitHub publishes, and its package, version and signing certificate with those of the installed app. Android checks the signature again. The user starts the installation, and it cannot start during a walk because it ends the app. The switch in **Library → About Bushline** turns the daily check off. Debug and benchmark builds have no updater, as releases have another key.
+`Updater.kt` asks GitHub's API for the newest release, pre-releases included, when the app comes to the front, once a day at most. It fetches the APK on an unmetered network, or on any network when the user taps Download, and goes on where a download was cut off. It compares the file with the SHA-256 that GitHub publishes, and its package, version and signing certificate with those of the installed app. Android checks the signature again. The user starts the installation, and it cannot start during a walk because it ends the app. The switch in **Library → About Bushline** turns the daily check off. Debug and benchmark builds have no updater, as releases have another key.
 
 ### Releasing on GitHub
 
 1. Raise `bushline.build` (or `bushline.version`) in `gradle.properties`, add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (500 characters at most) and commit.
-2. Build with `-Pbushline.channel=github` and archive the APK with its `mapping.txt` ([release.md](release.md)).
+2. Run `tooling/topo/build.sh`, build with `-Pbushline.channel=github` and archive the APK with its `mapping.txt` ([release.md](release.md)).
 3. Publish a release tagged `v<version>-build.<build>`, such as `v0.1.0-build.12`, with exactly one `.apk`. The updater and the download page read version, address, size and checksum from it, and ignore anything of another shape.
 
-A **pre-release** is offered to nobody. Making it a full release offers it to every installed app within a day and deploys the download page. To withdraw one, turn it back into a pre-release: phones that have not installed it drop it at their next check. Installed copies cannot go back, so fix forward with a higher build.
+Publishing offers it to every installed app within a day and deploys the download page. **A pre-release goes to everyone too.** Only a draft is offered to nobody. To withdraw a release, delete it or turn it back into a draft: phones that have not installed it drop it at their next check. Installed copies cannot go back, so fix forward with a higher build.
 
 ## Listing
 

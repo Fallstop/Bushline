@@ -2,7 +2,7 @@
 
 Bushline is an offline hiking map for Aotearoa New Zealand, built for [Android](#build-and-run) and the [web](web/README.md). Explore LINZ Topo50 and Topo250, plan a walk along mapped paths and roads, then keep the map, search and route on your device.
 
-**Install:** download the Android APK for 64-bit phones running Android 13 or newer from the website's download page or the [latest release](https://github.com/Fallstop/Bushline/releases/latest). From build 12 it checks daily for new releases, downloads updates over unmetered networks and asks before installing. This is a development version that has not yet been field-tested outdoors.
+**Install:** download the Android APK for 64-bit phones running Android 13 or newer from the website's download page or the [releases](https://github.com/Fallstop/Bushline/releases). From build 12 it checks daily for new releases, pre-releases included, downloads updates over unmetered networks and asks before installing. This is a development version that has not yet been field-tested outdoors.
 
 | Explore | Plan | Check the hut | Follow |
 | :-: | :-: | :-: | :-: |

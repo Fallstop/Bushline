@@ -280,6 +280,8 @@ gradle.taskGraph.whenReady {
                 "-Pbushline.allowUnsignedRelease=true builds an unsigned, uninstallable APK for checks only.")
         if (releaseSigning != null && !releaseStore!!.isFile) throw GradleException("Release keystore not found: $releaseStore")
         if ((releaseSigning != null || injectedSigning) && apiOrigin.isEmpty()) throw GradleException("A signed release needs -Pbushline.apiOrigin=https://…")
+        // Phones would get the older, slower renderer from a folder that was built before Blood drew the map.
+        if (!allowUnsignedRelease && !rootProject.file("build/native-topo/jniLibs/arm64-v8a/libbushline_topo_blood.so").isFile) throw GradleException("Build the Topo renderer first: tooling/topo/build.sh")
         // A build that went to the wrong place would never update, or be refused for updating itself.
         if (!channelProperty.isPresent && !allowUnsignedRelease) throw GradleException("A release needs -Pbushline.channel=github, play or fdroid (see docs/stores.md)")
         if (updates && releaseTasks.any { it.name == "signReleaseBundle" } && !allowUnsignedRelease) throw GradleException("A bundle is for Google Play: use -Pbushline.channel=play")
