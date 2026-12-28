@@ -14,7 +14,7 @@ A tile that is not on the phone is never sent as empty, for that would mean open
 
 ## How it runs
 
-The Pebble app binds `WatchLinkService` when the watch app opens, starting Bushline's process if it must, and lets go of it 5 seconds after the watch app closes. Nothing for the watch runs in between, but for the download of the base file. It is the one service that other apps can reach. PebbleKit takes calls only from the installed app that sends messages to the watch.
+The Pebble app binds `WatchLinkService` when the watch app opens, starting Bushline's process if it must, and lets go of it 5 seconds after the watch app closes. After that nothing runs for the watch but the download of the base file. It is the one service that other apps can reach. PebbleKit takes calls only from the installed app that sends messages to the watch.
 
 | In `androidApp/src/main/kotlin/nz/bushline/app/watch` | |
 | --- | --- |
@@ -45,4 +45,4 @@ adb shell setprop log.tag.BushlinePerf DEBUG
 adb logcat -s Watch WatchBase
 ```
 
-`Watch` then says when the service was bound, when READY was sent and taken, in milliseconds since the process started, and for each question how many tiles were asked for, sent and not here, the bytes, and the time. `WatchBase` logs only what went wrong. The setting lasts until the phone restarts.
+`Watch` then says when the service was bound, when READY was sent and taken, in milliseconds since the process started, and for each question how many tiles were asked for, sent and not here, the bytes, and the time. A message that the Pebble app or the watch did not take has a line with the reason. `WatchBase` logs only what went wrong. The setting lasts until the phone restarts.

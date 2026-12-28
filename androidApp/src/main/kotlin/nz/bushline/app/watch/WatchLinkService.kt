@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import nz.bushline.app.BushlineApplication
 import nz.bushline.app.Perf
@@ -69,7 +70,8 @@ class WatchLinkService : BasePebbleListenerService() {
     private suspend fun send(watch: WatchIdentifier, type: Int, body: ByteArray): Sent {
         val message = mapOf(KEY_TYPE to PebbleDictionaryItem.UInt8(type), KEY_BODY to PebbleDictionaryItem.Bytes(body))
         val result = try {
-            sender.value.sendDataToPebble(WATCH_APP, message, listOf(watch))?.get(watch)
+            // It does not end with the link: cancelled while it looks for the Pebble app, PebbleKit never binds to it again.
+            coroutineScope.async { sender.value.sendDataToPebble(WATCH_APP, message, listOf(watch)) }.await()?.get(watch)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
@@ -77,11 +79,9 @@ class WatchLinkService : BasePebbleListenerService() {
             Log.w(TAG, "Cannot reach the Pebble app", e)
             null
         }
-        return when (result) {
-            TransmissionResult.Success -> Sent.TAKEN
-            TransmissionResult.FailedNoPermissions -> Sent.REFUSED
-            else -> Sent.FAILED.also { say("a message of ${body.size} bytes was not taken: $result") }
-        }
+        if (result == TransmissionResult.Success) return Sent.TAKEN
+        say("a message of ${body.size} bytes was not taken: $result")
+        return if (result == TransmissionResult.FailedNoPermissions) Sent.REFUSED else Sent.FAILED
     }
 
     private fun sinceStart() = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()

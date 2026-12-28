@@ -1,6 +1,7 @@
 package nz.bushline.app.watch
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.Flow
@@ -18,6 +19,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.io.File
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class WatchLinkTest {
     private val ready = Holding(0x12345678, 0x108)
     /** The four messages both sides are held to. */

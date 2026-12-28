@@ -36,14 +36,14 @@ class BaseTiles(private val held: StateFlow<WatchBase.Held?>) : WatchTiles {
 
     override fun tile(key: TileKey): WatchTile {
         // Closer in, the base has only names.
-        if (key.level < WIDE) return WatchTile.NotHere
+        if (key.level !in WIDE) return WatchTile.NotHere
         val bytes = read(key) ?: return WatchTile.NotHere
         return if (bytes.isEmpty()) WatchTile.Sea else WatchTile.Drawn(bytes)
     }
 
     /** The names on a tile closer than those of [tile], as they stand at its end: empty if it has none, null if this phone cannot tell. */
     fun names(key: TileKey): ByteArray? {
-        if (key.level !in 0 until WIDE) return null
+        if (key.level !in 0 until WIDE.first) return null
         val bytes = read(key) ?: return null
         // The length of the pixels comes first, and there are none.
         return if (bytes.isEmpty()) bytes else bytes.copyOfRange(2, bytes.size)
@@ -57,7 +57,7 @@ class BaseTiles(private val held: StateFlow<WatchBase.Held?>) : WatchTiles {
     }
 
     companion object {
-        private const val WIDE = 3
+        private val WIDE = 3..7
         private const val ANSWERS = (1 shl WatchLink.ASK_TILES) or (1 shl WatchLink.ASK_KEEP)
         private val NOTHING = Holding(0, 0)
         /** Another whenever this app draws the same ground in another way, so that the watch asks for its tiles again. */

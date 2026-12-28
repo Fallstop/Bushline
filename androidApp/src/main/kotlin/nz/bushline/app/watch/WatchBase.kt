@@ -49,6 +49,8 @@ class WatchBase(
             val kept = runCatching { if (marker.isFile) spoken = true; files.stored() }
                 .onFailure { Log.w(TAG, "Cannot open the watch's map", it) }.getOrNull()
             state.value = Held(kept)
+            // A process that ended while it changed them has left the last one, or a part of the next.
+            kept?.let { files.prune(it.name) }
             for (request in requests) {
                 if (origin == null || !spoken || !connected()) continue
                 try {
@@ -67,8 +69,9 @@ class WatchBase(
 
     private fun update() {
         if (due) {
-            newest = files.latest()
+            // Before it is asked, or a [refresh] in the meantime would be forgotten.
             due = false
+            newest = files.latest()
         }
         val next = newest?.takeIf { it.name != name } ?: return
         if (!allowed()) return

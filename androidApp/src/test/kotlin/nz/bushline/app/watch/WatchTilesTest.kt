@@ -31,7 +31,9 @@ class WatchTilesTest {
             assertEquals(WatchTile.Sea, tiles.tile(TileKey(level, 131, 130)))
         }
         // One has names, the next has none, and one is not even of the map.
-        for (key in listOf(TileKey(0, 130, 130), TileKey(0, 131, 130), TileKey(1, 130, 130), TileKey(2, 130, 130), TileKey(8, 130, 130), TileKey(255, 0, 0))) {
+        for (key in listOf(TileKey(0, 130, 130), TileKey(0, 131, 130), TileKey(1, 130, 130), TileKey(2, 130, 130), TileKey(8, 130, 130), TileKey(255, 0, 0),
+            // A shift by 34 or 35 is one by 2 or 3.
+            TileKey(34, 131, 130), TileKey(35, 130, 130), TileKey(35, 131, 130))) {
             assertEquals("$key", WatchTile.NotHere, tiles.tile(key))
         }
         pack.close()

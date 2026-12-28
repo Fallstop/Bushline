@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -35,11 +36,13 @@ class WatchBaseTest {
     private val next = TestPack.of(mapOf(place to byteArrayOf(2)), built = "2026-12-28")
     /** What the server has now. */
     @Volatile private var pointer = """{"schemaVersion":1}"""
+    /** Called when it has said so. */
+    @Volatile private var asked = {}
     private val served = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
     private val server = MockWebServer().apply {
         dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) = when (val path = request.path!!) {
-                "/topo/watch.json" -> MockResponse().setBody(pointer)
+                "/topo/watch.json" -> MockResponse().setBody(pointer).also { asked() }
                 else -> served[path]?.let { MockResponse().setBody(Buffer().write(it)) } ?: MockResponse().setResponseCode(404)
             }
         }
@@ -144,6 +147,24 @@ class WatchBaseTest {
         base.tryAgain()
         assertArrayEquals(byteArrayOf(2), base.wait(next)!!.tile(32, place.x, place.y))
         assertEquals(setOf("met", "watch.json", name(next)), files())
+    }
+
+    @Test fun aFileThatIsNewWhileTheServerIsAskedIsFetchedToo() {
+        serve(old)
+        val base = base()
+        asked = { asked = {}; serve(next); base.refresh() }
+        base.met()
+        base.wait(next)
+        assertEquals(setOf("met", "watch.json", name(next)), files())
+    }
+
+    @Test fun whatAProcessThatEndedHalfwayLeftIsDeleted() {
+        serve(old)
+        base().also { it.met(); it.wait(old) }
+        val left = listOf(name(next), name(next) + ".part").map { File(root, it).apply { writeBytes(next) } }
+        base(online = { false }).wait(old)
+        runBlocking { withTimeout(5000) { while (left.any(File::exists)) delay(5) } }
+        assertEquals(setOf("met", "watch.json", name(old)), files())
     }
 
     @Test fun aFileCutShortIsFetchedAgain() {

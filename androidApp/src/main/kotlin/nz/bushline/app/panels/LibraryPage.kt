@@ -73,7 +73,7 @@ fun ColumnScope.LibraryPage(actions: ShellActions, live: LiveUi, nav: PageNav) {
 private fun PebbleRow() {
     val context = LocalContext.current
     val app by produceState<Intent?>(null) { value = pebbleApp(context) }
-    app?.let { CountRow("Pebble", null, Icons.Watch, Modifier.testTag("shelf-pebble"), alert = "Allow Bushline in the Pebble app") { context.startActivity(it) } }
+    app?.let { CountRow("Pebble", null, Icons.Watch, Modifier.testTag("shelf-pebble"), alert = "Allow Bushline in the Pebble app") { runCatching { context.startActivity(it) } } }
 }
 
 /** Between groups: a gap and a firmer rule than between rows. */
