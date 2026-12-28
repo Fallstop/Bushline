@@ -1,0 +1,43 @@
+namespace carto
+
+priv fn put_points_plain(mut out: std.bytes.Bytes, points: [topo.Ground], mut s: Steps) {
+    for p in points { put_point(mut out, p, mut s) }
+}
+
+test "points are written as the plain loop writes them" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let origin = sample_at(1_600_000.0, 5_400_000.0)
+    let (a, b) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    let (s, t) = (Steps { origin, x: 0, y: 0 }, Steps { origin, x: 0, y: 0 })
+    for _ in 0..20 {
+        let points: Vec<topo.Ground> = []
+        // Differences of every length, and now and then half way between two steps.
+        for _ in 0..r.below(800) {
+            let far = (1u64 << r.below(50)).to_f64() / 4.0
+            let p = sample_at(origin.x + r.range_f64(-far, far), origin.y + r.range_f64(-far, far))
+            points.push(if r.below(4) == 0 { sample_at((p.x * 4.0).round() / 4.0, p.y) } else { p })
+        }
+        put_points(mut a, points, mut s)
+        put_points_plain(mut b, points, mut t)
+        assert a.view_of() == b.view_of()
+        assert s.x == t.x && s.y == t.y
+    }
+}
+
+test "whole numbers take seven bits to a byte" {
+    let out = std.bytes.Bytes.new()
+    for v in [0u64, 127, 128, 300, std.u64.MAX] { put_uint(mut out, v) }
+    assert out.view_of() == b"\x00\x7f\x80\x01\xac\x02\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01"
+    out.clear()
+    for v in [0i64, -1, 1, -64, 64, std.i64.MIN] { put_int(mut out, v) }
+    assert out.view_of() == b"\x00\x01\x02\x7f\x80\x01\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01"
+}
+
+test "the longest varints are whole" {
+    for v in [0u64, 1, 127, 128, 1 << 55, (1 << 56) - 1, 1 << 56, std.u64.MAX] {
+        let (to, plain) = ([0u8; 16], std.bytes.Bytes.new())
+        put_uint(mut plain, v)
+        let n = put_long(mut to, 0, v)
+        assert to[..n] == plain.view_of()
+    }
+}

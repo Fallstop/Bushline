@@ -1,0 +1,112 @@
+// Kernel: put_points writes most points as two bytes at once and the rest without a loop over their bytes.
+// Reference: carto/pack/put_tests.blood#put_points_plain
+// Test: carto/pack/put_tests.blood#points are written as the plain loop writes them
+namespace carto
+
+// How numbers are written in a pack: whole ones as LEB128 varints, signed ones as zigzag, points as the difference from
+// the point before in steps of `topo.STEP`.
+
+/// Where step (0, 0) of a tile lies, and the last point written, in steps.
+@derive(Copy)
+priv struct Steps { priv origin: topo.Ground, priv x: i64, priv y: i64 }
+
+/// Bytes gathered on the stack before they join the rest.
+priv const PUT_CHUNK: u64 = 1024
+
+@inline priv fn put_uint(mut out: std.bytes.Bytes, v: u64) {
+    let left = v
+    while left >= 128 {
+        out.push_byte((left & 127).to_u8() | 128)
+        left >>= 7
+    }
+    out.push_byte(left.to_u8())
+}
+
+@inline priv fn put_int(mut out: std.bytes.Bytes, v: i64) { put_uint(mut out, put_zigzag(v)) }
+
+/// 0, -1, 1, -2 are written as 0, 1, 2, 3.
+@inline(always) priv fn put_zigzag(v: i64) -> u64 { std.i64.cast_unsigned(v << 1 ^ v >> 63) }
+
+@inline priv fn put_f32(mut out: std.bytes.Bytes, v: f32) { out.push_u32_le(v.to_bits()) }
+@inline priv fn put_f64(mut out: std.bytes.Bytes, v: f64) { out.push_u64_le(v.to_bits()) }
+
+/// A byte string after its length.
+priv fn put_bytes(mut out: std.bytes.Bytes, bytes: [u8]) {
+    put_uint(mut out, bytes.len())
+    out.push_bytes(bytes)
+}
+
+priv fn put_text(mut out: std.bytes.Bytes, text: str) { put_bytes(mut out, std.bytes.of_str(text)) }
+
+priv fn put_colour(mut out: std.bytes.Bytes, c: topo.Colour) { out.push_u32_le(merge_colour(c).to_u32()) }
+
+/// A pen and its dashes.
+priv fn put_pen(mut out: std.bytes.Bytes, pen: Pen, dashes: [f64]) {
+    put_colour(mut out, pen.colour)
+    put_f32(mut out, pen.width.to_f32())
+    let cap: u8 = match pen.cap { .Butt => 0, .Round => 1, .Square => 2 }
+    let join: u8 = match pen.join { .Miter => 0, .Round => 1, .Bevel => 2 }
+    out.push_byte(cap | join << 2)
+    put_uint(mut out, dashes.len())
+    for d in dashes { put_f32(mut out, d.to_f32()) }
+    put_f32(mut out, pen.dash_offset.to_f32())
+}
+
+/// Steps from the origin, by which a point is written.
+@inline(always) priv fn put_step(v: f64, origin: f64) -> i64 { ((v - origin) / topo.STEP).round().to_i64() }
+
+priv fn put_point(mut out: std.bytes.Bytes, p: topo.Ground, mut s: Steps) {
+    let (x, y) = (put_step(p.x, s.origin.x), put_step(p.y, s.origin.y))
+    put_int(mut out, x - s.x)
+    put_int(mut out, y - s.y)
+    s.x = x
+    s.y = y
+}
+
+priv fn put_points(mut out: std.bytes.Bytes, points: [topo.Ground], mut s: Steps) {
+    let chunk: [u8; 1056] = [0; 1056]
+    let (n, last_x, last_y) = (0u64, s.x, s.y)
+    for p in points {
+        let (x, y) = (put_step(p.x, s.origin.x), put_step(p.y, s.origin.y))
+        let (dx, dy) = (put_zigzag(x - last_x), put_zigzag(y - last_y))
+        last_x = x
+        last_y = y
+        if dx | dy < 128 {
+            std.bytes.store_u16_le_slice(mut chunk, n, (dx | dy << 8).to_u16())
+            n += 2
+        } else {
+            n += put_long(mut chunk, n, dx)
+            n += put_long(mut chunk, n, dy)
+        }
+        if n >= PUT_CHUNK {
+            out.push_bytes(chunk[..n])
+            n = 0
+        }
+    }
+    out.push_bytes(chunk[..n])
+    s.x = last_x
+    s.y = last_y
+}
+
+/// Write a varint at `at`, and answer its length.
+@inline(always) priv fn put_long(mut to: [u8], at: u64, v: u64) -> u64 {
+    if v >> 56 != 0 { return put_longest(mut to, at, v) }
+    // Deal the bits out seven to a byte, then set the top bit of all but the last byte.
+    let fours = (v & 0x0fffffff) | (v & 0x00fffffff0000000) << 4
+    let twos = (fours & 0x00003fff00003fff) | (fours & 0x0fffc0000fffc000) << 2
+    let own = (twos & 0x007f007f007f007f) | (twos & 0x3f803f803f803f80) << 1
+    let more = (63 - std.u64.leading_zeros(v | 1)) / 7
+    std.bytes.store_u64_le_slice(mut to, at, own | (0x8080808080808080 & ((1u64 << (8 * more)) - 1)))
+    more + 1
+}
+
+@inline(never) priv fn put_longest(mut to: [u8], at: u64, v: u64) -> u64 {
+    let (left, n) = (v, 0u64)
+    while left >= 128 {
+        to[at + n] = (left & 127).to_u8() | 128
+        left >>= 7
+        n += 1
+    }
+    to[at + n] = left.to_u8()
+    n + 1
+}

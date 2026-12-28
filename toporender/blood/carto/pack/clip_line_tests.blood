@@ -1,0 +1,95 @@
+namespace carto
+
+/// What `clip_line` answers, every run with points of its own.
+priv struct PlainRun { priv points: Vec<topo.Ground>, priv start: f64, priv whole_ring: bool }
+
+/// Segment by segment, measuring all the way.
+priv fn clip_line_plain(line: [topo.Ground], cut: LineCut) -> Vec<PlainRun> {
+    let n = line.len()
+    if n < 2 { return [] }
+    if n <= LINE_SHORT && box_touches(box_of(line), cut.reach) { return [PlainRun { points: std.slice.to_vec(line), start: 0.0, whole_ring: cut.closed }] }
+    let (runs, all, along, open) = (Vec<PlainRun>.new(), true, 0.0f64, false)
+    for i in 0..if cut.closed { n } else { n - 1 } {
+        let (a, b) = (line[i], line[(i + 1) % n])
+        if box_touches(box_of([a, b]), cut.reach) {
+            if !open { runs.push(PlainRun { points: [a], start: along, whole_ring: false }) }
+            let last = runs.len() - 1
+            runs[last].points.push(b)
+            open = true
+        } else {
+            open = false
+            all = false
+        }
+        along += hypot(a.x - b.x, a.y - b.y)
+    }
+    if all { return [PlainRun { points: std.slice.to_vec(line), start: 0.0, whole_ring: cut.closed }] }
+    if runs.is_empty() { return runs }
+    let last = runs.len() - 1
+    if cut.closed && cut.join && last > 0 && runs[0].start == 0.0 && runs[last].points[runs[last].points.len() - 1] == line[0] {
+        // The first run goes on where the last one ends.
+        let joined: Vec<PlainRun> = []
+        for i in 1..runs.len() { joined.push(PlainRun { points: runs[i].points.clone(), start: runs[i].start, whole_ring: false }) }
+        for i in 1..runs[0].points.len() { joined[last - 1].points.push(runs[0].points[i]) }
+        return joined
+    }
+    runs
+}
+
+test "lines are cut as segment by segment cuts them" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    for _ in 0..400 {
+        let line = sample_walk(mut r, r.below(80), 12.0)
+        for (closed, join) in [(false, false), (false, true), (true, false), (true, true)] {
+            let cut = LineCut { reach: sample_box(-5.0, -4.0, 5.0, 6.0), closed, join }
+            let (points, runs) = (Vec<topo.Ground>.new(), Vec<LineRun>.new())
+            clip_line(line, cut, mut points, mut runs)
+            let want = clip_line_plain(line, cut)
+            assert runs.len() == want.len()
+            for i in 0..runs.len() {
+                assert points.view_of()[runs[i].points.start..runs[i].points.end] == want[i].points.view_of()
+                assert runs[i].whole_ring == want[i].whole_ring
+                assert join || runs[i].start.to_bits() == want[i].start.to_bits()
+            }
+        }
+    }
+}
+
+/// Twenty points on a circle of 100, from the east round by the north.
+priv fn clip_line_ring() -> Vec<topo.Ground> {
+    let ring: Vec<topo.Ground> = []
+    for i in 0..20u64 {
+        let angle = i.to_f64() / 20.0 * std.f64.TAU
+        ring.push(sample_at(100.0 * angle.cos(), 100.0 * angle.sin()))
+    }
+    ring
+}
+
+test "a ring whose first point is in view comes back as one run through it" {
+    let ring = clip_line_ring()
+    let cut = LineCut { reach: sample_box(50.0, -60.0, 120.0, 60.0), closed: true, join: true }
+    let (points, runs) = (Vec<topo.Ground>.new(), Vec<LineRun>.new())
+    clip_line(ring, cut, mut points, mut runs)
+    assert runs.len() == 1 && !runs[0].whole_ring
+    let run = points.view_of()[runs[0].points.start..runs[0].points.end]
+    assert run[0] != ring[0]
+    assert std.slice.any(run, |p| p == ring[0])
+}
+
+test "dashes start again at a ring's first point, so it stays two runs" {
+    let ring = clip_line_ring()
+    let cut = LineCut { reach: sample_box(50.0, -60.0, 120.0, 60.0), closed: true, join: false }
+    let (points, runs) = (Vec<topo.Ground>.new(), Vec<LineRun>.new())
+    clip_line(ring, cut, mut points, mut runs)
+    assert runs.len() == 2
+    assert runs[0].start == 0.0 && points[runs[0].points.start] == ring[0]
+}
+
+test "a ring with a single segment out of reach is not the whole ring" {
+    let ring = clip_line_ring()
+    ring[10] = sample_at(-5000.0, 0.0)
+    ring[11] = sample_at(-5000.0, -10.0)
+    let (points, runs) = (Vec<topo.Ground>.new(), Vec<LineRun>.new())
+    clip_line(ring, LineCut { reach: sample_box(-200.0, -200.0, 200.0, 200.0), closed: true, join: true }, mut points, mut runs)
+    assert !runs.is_empty()
+    for run in runs { assert !run.whole_ring }
+}

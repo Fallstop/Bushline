@@ -1,0 +1,45 @@
+namespace carto
+
+/// A ring cut by one side of the box after another.
+priv fn clip_ring_plain(ring: [topo.Ground], b: topo.Box) -> Vec<topo.Ground> {
+    let now: Vec<topo.Ground> = std.slice.to_vec(ring)
+    for side in 0..4u64 {
+        let next: Vec<topo.Ground> = []
+        for i in 0..now.len() {
+            let (a, c) = (now[i], now[(i + 1) % now.len()])
+            if ring_keeps(b, side, a) { next.push(a) }
+            if ring_keeps(b, side, a) != ring_keeps(b, side, c) { next.push(ring_crossing(b, side, a, c)) }
+        }
+        now = move next
+    }
+    now
+}
+
+test "rings are cut as side after side cuts them" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let b = sample_box(-5.0, -4.0, 5.0, 6.0)
+    for _ in 0..300 {
+        let ring = sample_walk(mut r, r.below(120), 12.0)
+        // Some points right on the edges.
+        for p in mut ring { if r.below(9) == 0 { p = sample_at(-5.0, p.y) } else if r.below(9) == 0 { p = sample_at(p.x, 6.0) } }
+        let out: Vec<topo.Ground> = []
+        clip_ring(ring, b, mut out)
+        assert out == clip_ring_plain(ring, b)
+    }
+}
+
+test "a square across a corner of the box keeps that quarter" {
+    let out: Vec<topo.Ground> = [sample_at(9.0, 9.0)]
+    clip_ring(sample_points([5.0, 5.0, 15.0, 5.0, 15.0, 15.0, 5.0, 15.0]), sample_box(0.0, 0.0, 10.0, 10.0), mut out)
+    assert out == sample_points([9.0, 9.0, 5.0, 5.0, 10.0, 5.0, 10.0, 10.0, 5.0, 10.0])
+}
+
+test "a ring all round the box fills it, and one beside it leaves nothing" {
+    let b = sample_box(0.0, 0.0, 10.0, 10.0)
+    let out: Vec<topo.Ground> = []
+    clip_ring(sample_points([-5.0, -5.0, 15.0, -5.0, 15.0, 15.0, -5.0, 15.0]), b, mut out)
+    assert box_of(out) == b
+    out.clear()
+    clip_ring(sample_points([11.0, 0.0, 15.0, 0.0, 15.0, 5.0]), b, mut out)
+    assert out.is_empty()
+}
