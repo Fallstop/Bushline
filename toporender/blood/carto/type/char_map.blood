@@ -27,7 +27,6 @@ priv fn char_maps(file: [u8], cmap: topo.Span) -> Vec<CharMap> fails { FontError
 }
 
 priv fn char_map_glyph(m: CharMap, file: [u8], character: u32) -> Option<u32> {
-    if character > 0xffff { return .None }
     char_map_look_up(m, file, character) ?? .None
 }
 

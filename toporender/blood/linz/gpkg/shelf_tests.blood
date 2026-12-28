@@ -42,14 +42,14 @@ test "a full shelf drops the lines not asked for for longest, and never holds mo
     assert s.points == 750
     let left = [s.lines.contains(LineName { id, ..HERE }) for id in 0i64..5]
     assert left == [true, false, false, true, true]
+    // Two workers may bring the same line.
+    shelf_keep(mut s, LineName { id: 4, ..HERE }, northward(170.0, 250))
+    assert s.points == 750 && s.lines.len() == 3
     // One too long for the shelf stays off it, and one as long as the shelf has it to itself.
     shelf_keep(mut s, LineName { id: 5, ..HERE }, northward(170.0, 1001))
     assert s.points == 750
     shelf_keep(mut s, LineName { id: 6, ..HERE }, northward(170.0, 1000))
     assert s.points == 1000 && s.lines.len() == 1
-    // Two workers may bring the same line.
-    shelf_keep(mut s, LineName { id: 6, ..HERE }, northward(170.0, 1000))
-    assert s.points == 1000
 }
 
 test "a table read with shelves is the table read without" {
@@ -78,13 +78,14 @@ test "a table read with shelves is the table read without" {
         let g = Gpkg.open(file)?
         defer Gpkg.close(move g)
         let near = ground_of(topo.Box { min_x: 170.0, min_y: -44.3, max_x: 170.3, max_y: -43.9 })
-        let (plain, kept) = (carto.Table.new(), carto.Table.new())
+        let (plain, kept, reader) = (carto.Table.new(), carto.Table.new(), Reader.new())
         for area in [Option.Some(near), .None, .Some(near)] {
             g.read("rivers", area, mut Reader.new(), mut plain)?
-            g.read_with(shelves, 0, "rivers", area, mut Reader.new(), mut kept)?
+            g.read_with(shelves, 0, "rivers", area, mut reader, mut kept)?
             assert plain.shapes.runs.len() == (if area is .None { 4 } else { 3 })
             assert kept.shapes.points == plain.shapes.points && kept.shapes.runs == plain.shapes.runs
             assert kept.values == plain.values
+            assert reader.places.len() == plain.shapes.runs.len() && reader.ids.len() == plain.shapes.runs.len()
         }
     }
 }

@@ -30,7 +30,7 @@ priv fn svg_length(tag: xml.Token, buf: [u8], name: str) -> f64 fails { StyleErr
 /// What `param(name) default` asks for: the name and the default.
 priv fn svg_param(text: str) -> Option<(str, str)> {
     if !text.starts_with("param(") { return .None }
-    let .Some(end) = (try text.find(")")).ok() else { return .None }
+    let end = text.find(")") ?? return .None
     .Some((text[6..end].clone(), text[end + 1..].trim()))
 }
 
@@ -72,7 +72,7 @@ priv fn svg_faded(c: topo.Colour, tag: xml.Token, buf: [u8], name: str) -> topo.
     let text = svg_word(tag, buf, name)
     if svg_param(text) is .Some((_, fallback)) { text = fallback }
     if text.is_empty() { return c }
-    topo.Colour { a: (svg_number(text)?.max(0.0).min(1.0).to_f32() * 255.0).round().to_u8(), ..c }
+    topo.Colour { a: (svg_number(text)?.to_f32() * 255.0).round().to_u8(), ..c }
 }
 
 /// The width of the outline in user units; 1 where it is left out.

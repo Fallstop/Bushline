@@ -46,6 +46,26 @@ test "sheets join into one picture, white where there is none" {
     assert last.corner == topo.Ground { x: 10.0, y: 10.0 } && last.pixel == 10.0 && last.width == 2 && last.height == 1
 }
 
+test "a pixel shows what lies in its middle, from the last sheet there" {
+    // Three by three, 4.5 m east and 5.5 m south of a multiple of ten metres, and one pixel over it.
+    let (all, dot) = provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let form = TiffForm { packing: 1, sums: false, block: (3, 3), tiled: false }
+        let nine = tiff_made([1, 2, 3, 4, 5, 6, 7, 8, 9], 3, 3, 1, 1004.5, 2024.5, form)
+        std.sys.Fs.write("${dir.path()}/a_reliefshade.tiff", nine)?
+        let area = topo.Box { min_x: 1001.0, min_y: 1995.0, max_x: 1033.0, max_y: 2021.0 }
+        let alone = shades(dir.path(), [area])?
+        std.sys.Fs.write("${dir.path()}/b_reliefshade.tiff", tiff_made([50], 1, 1, 1, 1010.0, 2010.0, form))?
+        (alone, shades(dir.path(), [area])?)
+    }
+    let .Some(a) = all[0] else { fail std.Malformed { at: 0 } }
+    let .Some(b) = dot[0] else { fail std.Malformed { at: 1 } }
+    assert a.corner == topo.Ground { x: 1000.0, y: 2030.0 } && a.width == 4 && a.height == 4
+    assert a.data == [255, 255, 255, 255, 1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255]
+    assert b.data == [255, 255, 255, 255, 1, 2, 3, 255, 4, 50, 6, 255, 7, 8, 9, 255]
+}
+
 test "a folder that is not there has no relief, and a request may be too large" {
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
         assert shades("/nowhere/at/all", [strip_of(0.0, 10.0)])?[0].is_none()

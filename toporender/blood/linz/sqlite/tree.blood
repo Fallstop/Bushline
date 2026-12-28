@@ -1,7 +1,7 @@
 namespace linz
 
 /// A place in a table's tree. Asked for rows by ascending rowid it only walks forward, and climbs no
-/// higher than it must; `restart` before going back.
+/// higher than it must; `walk_restart` before going back.
 priv struct Walk { path: Vec<WalkStep> }
 
 @derive(Copy)

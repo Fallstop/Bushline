@@ -34,6 +34,61 @@ test "characters find their glyphs, and glyphs their advances" {
     assert [face.advance(g) for g in 0u32..5] == [500, 600, 600, 600, 0]
 }
 
+test "only the maps of Unicode are asked, and only a later table knows the capitals" {
+    let whole = foundry.cast_face([[14], [14]], [], [])
+    // One map, for (platform 3, encoding 1).
+    let map = 0u64
+    while whole[map..map + 12].to_vec() != [0, 0, 0, 1, 0, 3, 0, 1, 0, 0, 0, 12] { map += 1 }
+    for (platform, encoding, is_read) in [(3u8, 1u8, true), (3, 10, true), (0, 3, true), (3, 0, false), (1, 0, false)] {
+        let file = whole.clone()
+        file[map + 5] = platform
+        file[map + 7] = encoding
+        assert Typeface.of(move file)?.glyph(65) == (if is_read { .Some(1) } else { .None })
+    }
+    let table = foundry_table(whole, "OS/2")
+    let old = whole.clone()
+    old[table + 1] = 1
+    assert Typeface.of(move old)?.cap_height == .None
+}
+
+/// Where a table of a font starts.
+priv fn foundry_table(file: [u8], tag: str) -> u64 {
+    let at: u64 = 12
+    while std.bytes.load_u32_be(file, at) != std.bytes.load_u32_be(tag, 0) { at += 16 }
+    std.bytes.load_u32_be(file, at + 8).to_u64()
+}
+
+test "the operands of a DICT are read in every form" {
+    // The number, and then its operator, 17.
+    let cases: Vec<(Vec<u8>, u32)> = [
+        ([139, 17], 0), ([246, 17], 107), ([247, 0, 17], 108), ([250, 255, 17], 1131), ([28, 1, 2, 17], 258)
+        ([29, 1, 2, 3, 4, 17], 0x0102_0304), ([30, 0x12, 0xa3, 0xff, 17], 0), ([30, 0x12, 0x3f, 17], 0), ([251, 0, 17], 0)
+    ]
+    for (dict, want) in cases {
+        // After another operator, whose operands are none of its own, and before one of two bytes.
+        let whole: Vec<u8> = [145, 16]
+        whole.push_bytes(dict)
+        whole.push_bytes([140, 141, 142, 12, 30])
+        let span = topo.Span { start: 0, end: whole.len().to_u32() }
+        assert cff_find(whole, span, 17)? == .Some((0, want))
+        assert cff_find(whole, span, CFF_ROS)? == .Some((2, 3))
+        assert cff_find(whole, span, 18)? == .None
+    }
+}
+
+test "a subroutine's number counts from a place that hangs on how many there are" {
+    for (count, bias) in [(1239u64, 107u64), (1240, 1131), (33_899, 1131), (33_900, 32_768)] {
+        // All return at once, but for the last, which draws.
+        let shared = Vec.filled<Vec<u8>>(count, [11])
+        shared[count - 1] = [140, 141, 5, 11]
+        let number = (count - 1).to_i64() - bias.to_i64()
+        let code: Vec<u8> = [139, 22, 28]
+        code.push_u16_be((number & 0xffff).to_u16())
+        code.push_bytes([29, 14])
+        assert path_written(Typeface.of(foundry.cast_face([code], shared, []))?.outline(0)?) == "M0,0 L1,2 Z"
+    }
+}
+
 test "every operator draws what the format says" {
     // Moves, with and without the width that may stand before the first.
     assert glyph_drawn([149, 159, 21, 14])? == "M10,20 Z"
@@ -48,6 +103,7 @@ test "every operator draws what the format says" {
     assert glyph_drawn([139, 22, 140, 140, 140, 141, 142, 143, 144, 145, 25, 14])? == "M0,0 L1,1 C2,3 5,7 10,13 Z"
     // hhcurveto and vvcurveto, the first with a shift before.
     assert glyph_drawn([139, 22, 144, 140, 141, 142, 143, 27, 14])? == "M0,0 C1,5 3,8 7,8 Z"
+    assert glyph_drawn([139, 22, 144, 140, 141, 142, 143, 140, 141, 142, 143, 27, 14])? == "M0,0 C1,5 3,8 7,8 C8,8 10,11 14,11 Z"
     assert glyph_drawn([139, 22, 140, 141, 142, 143, 26, 14])? == "M0,0 C0,1 2,4 2,8 Z"
     // hvcurveto with a bent end, vhcurveto twice.
     assert glyph_drawn([139, 22, 140, 141, 142, 143, 144, 31, 14])? == "M0,0 C1,0 3,3 8,7 Z"
@@ -74,11 +130,18 @@ test "flex operators end level with their start" {
 test "hints are passed over with the bytes of their masks" {
     // A width and a stem, a stem left for the mask to count, and one byte of mask that looks like an operator.
     assert glyph_drawn([200, 140, 141, 1, 140, 141, 19, 14, 139, 22, 140, 6, 14])? == "M0,0 L1,0 Z"
-    // Nine stems take two bytes.
-    let nine: Vec<u8> = []
-    for _ in 0..18 { nine.push(140) }
-    nine.push_bytes([18, 20, 14, 14, 139, 22, 140, 6, 14])
-    assert glyph_drawn(nine)? == "M0,0 L1,0 Z"
+    // Eight stems take one byte and nine take two, whether the ninth has its operator or not.
+    let eight = Vec.filled<u8>(16, 140)
+    eight.push(18)
+    let cases: Vec<(Vec<u8>, Vec<u8>)> = [([], [14]), ([140, 140, 1], [14, 14]), ([140, 140], [14, 14])]
+    for (more, mask) in cases {
+        let code = eight.clone()
+        code.push_bytes(more)
+        code.push(20)
+        code.push_bytes(mask)
+        code.push_bytes([139, 22, 140, 6, 14])
+        assert glyph_drawn(code)? == "M0,0 L1,0 Z"
+    }
 }
 
 test "subroutines run in place and may end the glyph" {
@@ -87,6 +150,9 @@ test "subroutines run in place and may end the glyph" {
 
 test "numbers of every length" {
     assert glyph_drawn([28, 252, 24, 22, 247, 0, 6, 251, 0, 7, 255, 0, 3, 128, 0, 6, 14])? == "M-1000,0 L-892,0 L-892,-108 L-888,-108 Z"
+    // The last form has sixteen bits of fraction.
+    let half = Typeface.of(foundry.cast_face([[255, 0, 3, 128, 0, 22, 14]], [], []))?
+    assert half.outline(0)?.nodes[0] == Spot { x: 3.5, y: 0.0 }
 }
 
 priv fn glyph_refused(code: Vec<u8>) -> Option<FontError> { (try glyph_drawn(code)).err() }
@@ -135,6 +201,12 @@ test "what is no font, or not one that is read" {
     let truetype = whole.clone()
     for i in 0..4 { truetype[i] = [0u8, 1, 0, 0][i] }
     assert (try Typeface.of(move truetype)).err() == .Some(.Unsupported)
+    // One made of several fonts, as an operator says that stands before the size of the private DICT.
+    let several = whole.clone()
+    let at = 0u64
+    while several[at..at + 5].to_vec() != [29, 0, 0, 0, 6] { at += 1 }
+    for i in 0..5 { several[at + i] = [12u8, 30, 139, 139, 145][i] }
+    assert (try Typeface.of(move several)).err() == .Some(.Unsupported)
     // The first table's tag, spoiled.
     let nameless = whole.clone()
     nameless[12] = 'x'

@@ -35,7 +35,8 @@ priv fn svg_circle(x: f64, y: f64, r: f64) -> Path fails { StyleError } {
 }
 
 /// A clockwise quarter of a circle of radius `r` from where the path is: one curve, or two where rounding has made it a
-/// little more than a quarter.
+/// little more than a quarter. The order of the sums is part of the maps. It is that of kurbo's arcs, Copyright 2019 the
+/// Kurbo Authors, Apache-2.0 or MIT: https://github.com/linebender/kurbo.
 priv fn svg_quarter(mut p: Path, to: Spot, r: f64) {
     let from = p.nodes[p.nodes.len() - 1]
     let half = Spot { x: (from.x - to.x) * 0.5, y: (from.y - to.y) * 0.5 }

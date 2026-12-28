@@ -54,7 +54,7 @@ priv fn tiff_made(pixels: [u8], width: u32, height: u32, each: u32, x: f64, y: f
     // One value of a list lies in its entry.
     let (first, last) = if count == 1 { (starts[0], lens[0]) } else { (lists, ends) }
     let tags: Vec<(u16, u16, u32, u32)> = [
-        (256, 3, 1, width), (257, 3, 1, height), (258, 3, each, if each <= 2 { 0x0008_0008 } else { bits }), (259, 3, 1, form.packing), (262, 3, 1, if each == 1 { 1 } else { 2 }), (277, 3, 1, each),
+        (256, 3, 1, width), (257, 3, 1, height), (258, 3, each, if each <= 2 { 0x0008_0008 } else { bits }), (259, 3, 1, form.packing), (262, 3, 1, if each == 1 { 1 } else { 2 }), (277, 3, 1, each), (284, 3, 1, 1),
         (278, 3, 1, form.block.1), (317, 3, 1, if form.sums { 2 } else { 1 }), (322, 3, 1, form.block.0), (323, 3, 1, form.block.1),
         (273, 4, count, first), (279, 4, count, last), (324, 4, count, first), (325, 4, count, last),
         (33550, 12, 3, doubles), (33922, 12, 6, doubles + 24), (34737, 2, 35, note),
@@ -108,8 +108,29 @@ test "any window of every layout holds the pixels that were written" {
             }
             let over = TiffWindow { x: 36, y: 0, width: 2, height: 1 }
             assert (try tiff_pixels(t, file[..], over, mut scratch, mut out)) is .Err(.Window)
+            let under = TiffWindow { x: 0, y: 20, width: 1, height: 4 }
+            assert (try tiff_pixels(t, file[..], under, mut scratch, mut out)) is .Err(.Window)
         }
     }
+}
+
+/// Where the value of `tag` is written, for one that `tiff_made` has.
+priv fn value_at(file: [u8], tag: u16) -> u64 {
+    let at = std.bytes.load_u32_le(file, 4).to_u64() + 2
+    while std.bytes.load_u16_le(file, at) != tag { at += 12 }
+    at + 8
+}
+
+test "a picture is placed by any point that is tied to the ground" {
+    let form = TiffForm { packing: 8, sums: false, block: (4, 4), tiled: false }
+    let file = tiff_made(noise(16)[..], 4, 4, 1, 1000.0, 2000.0, form)
+    // An older number for deflate.
+    file.put_u16_le(value_at(file, 259), 32946)
+    let tie = std.bytes.load_u32_le(file, value_at(file, 33922)).to_u64()
+    file.put_u64_le(tie, 2.0f64.to_bits())
+    file.put_u64_le(tie + 8, 3.0f64.to_bits())
+    let t = tiff_read(file)?
+    assert t.origin == topo.Ground { x: 980.0, y: 2030.0 } && t.packing == .Deflate
 }
 
 test "what LINZ does not write is refused" {
@@ -123,18 +144,23 @@ test "what LINZ does not write is refused" {
     assert (try tiff_read(big[..])) is .Err(.NotTiff)
     let lzw = TiffForm { packing: 5, sums: false, block: (4, 4), tiled: false }
     assert (try tiff_read(tiff_made(noise(16)[..], 4, 4, 1, 0.0, 0.0, lzw)[..])) is .Err(.Compression(5))
-    // Grey from white to black.
-    let negative = good.clone()
-    let entry = std.bytes.load_u32_le(good, 4).to_u64() + 2 + 12 * 4
-    assert std.bytes.load_u16_le(good, entry) == 262
-    negative[entry + 8] = 0
-    assert (try tiff_read(negative[..])) is .Err(.Layout)
+    // Samples of sixteen bits, grey from white to black, two samples, one plane for each, another way to predict.
+    for (tag, value) in [(258u16, 16u16), (262, 0), (277, 2), (284, 2), (317, 3)] {
+        let other = good.clone()
+        other.put_u16_le(value_at(good, tag), value)
+        assert (try tiff_read(other)) is .Err(.Layout)
+    }
+    let oblong = good.clone()
+    oblong.put_u64_le(std.bytes.load_u32_le(good, value_at(good, 33550)).to_u64() + 8, 20.0f64.to_bits())
+    assert (try tiff_read(oblong)) is .Err(.Ground)
     // The picture says more rows than its strip has.
-    let short = tiff_made(noise(12)[..], 4, 3, 1, 0.0, 0.0, form)
-    let t = tiff_read(short[..])?
-    t.height = 4
-    t.block = (4, 4)
-    let whole = TiffWindow { x: 0, y: 0, width: 4, height: 4 }
-    let out: Vec<u8> = []
-    assert (try tiff_pixels(t, short[..], whole, mut TiffScratch.new(), mut out)) is .Err(.Damaged)
+    for packing in [1u32, 8, 50000] {
+        let short = tiff_made(noise(12)[..], 4, 3, 1, 0.0, 0.0, TiffForm { packing, ..form })
+        let t = tiff_read(short[..])?
+        t.height = 4
+        t.block = (4, 4)
+        let whole = TiffWindow { x: 0, y: 0, width: 4, height: 4 }
+        let out: Vec<u8> = []
+        assert (try tiff_pixels(t, short[..], whole, mut TiffScratch.new(), mut out)) is .Err(.Damaged)
+    }
 }
