@@ -121,7 +121,7 @@ void watch_free(void *p) {
 
 // --- Resources
 
-const char *g_resources[4];
+const char *g_resources[8];
 
 size_t resource_size(ResHandle handle) {
   FILE *f = fopen(g_resources[handle], "rb");
@@ -131,8 +131,11 @@ size_t resource_size(ResHandle handle) {
   return size;
 }
 
-size_t resource_load(ResHandle handle, uint8_t *to, size_t size) {
+size_t resource_load(ResHandle handle, uint8_t *to, size_t size) { return resource_load_byte_range(handle, 0, to, size); }
+
+size_t resource_load_byte_range(ResHandle handle, uint32_t from, uint8_t *to, size_t size) {
   FILE *f = fopen(g_resources[handle], "rb");
+  fseek(f, from, SEEK_SET);
   size_t got = fread(to, 1, size, f);
   fclose(f);
   return got;

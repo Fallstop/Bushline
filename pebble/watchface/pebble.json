@@ -27,7 +27,9 @@
         { "type": "raw", "name": "BIG", "file": "big.bin" },
         { "type": "raw", "name": "TEXT", "file": "text.bin" },
         { "type": "raw", "name": "PLAIN", "file": "plain.bin" },
-        { "type": "raw", "name": "STRONG", "file": "strong.bin" }
+        { "type": "raw", "name": "STRONG", "file": "strong.bin" },
+        { "type": "raw", "name": "STACKED", "file": "stacked.bin" },
+        { "type": "raw", "name": "TALL", "file": "tall.bin" }
       ]
     }
   }

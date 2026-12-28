@@ -15,7 +15,7 @@
   label { position: relative; display: block; cursor: pointer; }
   input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
 
-  .looks { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.25rem, 1fr)); gap: 0.75rem; }
+  .looks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem 0.75rem; }
   .looks label { text-align: center; font: 600 1.0625rem/1.2 var(--condensed); }
   .looks i { display: block; aspect-ratio: 1; max-width: 9rem; margin: 0 auto 0.5rem; border: 1px solid var(--quiet); border-radius: 50%; background-size: 500% 100%; }
   .looks :checked + i { box-shadow: 0 0 0 2px #fff, 0 0 0 5px var(--accent); border-color: #fff; }
@@ -47,6 +47,10 @@
   <fieldset>
     <legend>Layout</legend>
     <div class="looks">
+      <label><input type="radio" name="layout" value="3"><i style="background-image: url(pictures/topo-stacked.webp)"></i><span>Topo, stacked</span></label>
+      <label><input type="radio" name="layout" value="4"><i style="background-image: url(pictures/topo-tall.webp)"></i><span>Topo, tall</span></label>
+      <label><input type="radio" name="layout" value="5"><i style="background-image: url(pictures/white-stacked.webp)"></i><span>White, stacked</span></label>
+      <label><input type="radio" name="layout" value="6"><i style="background-image: url(pictures/white-tall.webp)"></i><span>White, tall</span></label>
       <label><input type="radio" name="layout" value="0"><i style="background-image: url(pictures/faded.webp)"></i><span>Faded map</span></label>
       <label><input type="radio" name="layout" value="1"><i style="background-image: url(pictures/ruled.webp)"></i><span>Half map</span></label>
       <label><input type="radio" name="layout" value="2"><i style="background-image: url(pictures/hands.webp)"></i><span>Hands</span></label>
@@ -64,7 +68,7 @@
     </div>
   </fieldset>
 
-  <fieldset>
+  <fieldset id="also">
     <legend>Also show</legend>
     <div class="rows">
       <label><input type="radio" name="line" value="0"><span>Nearest place <small>Harris Shelter</small></span></label>
@@ -92,6 +96,7 @@
   <details>
     <summary>Maps from LINZ, CC&nbsp;BY&nbsp;4.0</summary>
     <p>Maps, heights and names: Toitū Te Whenua Land Information New Zealand and the councils that surveyed the heights, CC BY 4.0. Not all names are official.</p>
+    <p>Figures and letters: Alfa Slab One © 2016 The Alfa Slab One Project Authors, League Gothic © 2020 The League Gothic Project Authors, Roboto Condensed © 2011 Google Inc., under the <a href="https://openfontlicense.org/open-font-license-official-text/">SIL Open Font License 1.1</a>.</p>
   </details>
 </footer>
 
@@ -99,8 +104,9 @@
 <script>
 const form = document.querySelector('form');
 
-/** The pictures show the map as wide as it is on the watch. */
+/** The pictures show the map as wide as it is on the watch. The large figures leave no room for more. */
 function draw() {
+  document.querySelector('#also').hidden = form.elements.layout.value > 2;
   for (const picture of document.querySelectorAll('i')) picture.style.backgroundPosition = `${form.elements.level.value * 25}% 0`;
 }
 

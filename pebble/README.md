@@ -1,10 +1,10 @@
 # Bushline for Pebble
 
-<img src="docs/pictures/face.png" width="190" alt="The watchface: the time over a map of Lake Harris"> <img src="docs/pictures/map.png" width="190" alt="The app: the map around you"> <img src="docs/pictures/follow.png" width="190" alt="Following a way to a hut"> <img src="docs/pictures/hut.png" width="190" alt="A hut's card">
+<img src="docs/pictures/face.png" width="150" alt="The watchface: large black figures on a topo map of Lake Harris"> <img src="docs/pictures/face-white.png" width="150" alt="The same in white: contours run on through the figures"> <img src="docs/pictures/map.png" width="150" alt="The app: the map around you"> <img src="docs/pictures/follow.png" width="150" alt="Following a way to a hut"> <img src="docs/pictures/hut.png" width="150" alt="A hut's card">
 
 Two apps for the Pebble Round 2 (`gabbro`, 260 by 260, 64 colours), drawn from the same LINZ Topo50 data as Bushline on Android and the web:
 
-- **[Bushline Topo](watchface/)**, a watchface: the time first, on the topo map of where you are.
+- **[Bushline Topo](watchface/)**, a watchface: the time as large as the screen allows, on the topo map of where you are or on its contours alone. Three smaller looks add the date and a line of your choice.
 - **[Bushline](app/)**, an app to walk with. Follow a DOC walk, a GPX file or the tracks to a hut, record a walk, find the next hut, read out a grid reference, and keep the map for when there is no signal.
 
 The position comes from the phone, and so do new map tiles and DOC's alerts. What has been seen or kept stays on the watch. The app follows and records only while it is open.
@@ -36,7 +36,7 @@ Without a watch, [`tools/emulator/emu.py`](tools/emulator/emu.py) drives the SDK
 python3 tools/emulator/emu.py mine install app at -44.7265,168.1980,700 wait 3 shot map.png
 ```
 
-After a change to how the watchface looks, `uv run tools/facepictures.py` takes the pictures for its settings page again.
+After a change to how the watchface looks, `uv run tools/facepictures.py` takes the pictures for its settings page again. A new look needs a picture there before the build will pass.
 
 ## Test
 
@@ -58,4 +58,4 @@ node --test test/*.test.ts                # the phone script
 | [`toporender/crates/topo-watch`](../toporender/crates/topo-watch) | Draws the country in the watch's colours at eight scales and packs it |
 | `tooling/maps/watch_*.py` | Heights, huts, campsites and walks |
 
-Maps and huts: LINZ and the Department of Conservation, CC BY 4.0. Roboto Condensed and Roboto Mono: [SIL Open Font License](fonts/OFL.txt).
+Maps and huts: LINZ and the Department of Conservation, CC BY 4.0. Roboto Condensed, Roboto Mono, Alfa Slab One and League Gothic: [SIL Open Font License](fonts/OFL.txt).

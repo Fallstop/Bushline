@@ -2,7 +2,8 @@
 import { distance, type EN } from './geo.ts';
 import { GridPack, type PackFile, type Read } from './pack.ts';
 
-const NORTH = 8192000, SIDE = 8000, SPACING = 62.5, STEP = 2;
+export const SPACING = 62.5;
+const NORTH = 8192000, SIDE = 8000, STEP = 2;
 const ROW = SIDE / SPACING + 1;
 const ESCAPE = 24, RAW_BITS = 16;
 const KEEP = 8, AT_ONCE = 4;
@@ -17,6 +18,29 @@ export class Heights {
   /** Metres, or undefined where there is no data, as in the open sea. */
   heightAt(E: number, N: number): Promise<number | undefined> {
     return heightIn((x, y) => this.pack.block(SPACING, x, y), E, N);
+  }
+
+  /**
+   * The posts themselves, row by row, in metres, 0 where there are none. `x`, `y` is the north west one,
+   * counted from the grid's corner: E = 62.5 x, N = 8192000 - 62.5 y.
+   */
+  async posts(x: number, y: number, cols: number, rows: number): Promise<Float32Array> {
+    const all = new Float32Array(cols * rows), reads: Promise<void>[] = [], side = ROW - 1;
+    for (let by = Math.floor(y / side); by * side < y + rows; by++) {
+      for (let bx = Math.floor(x / side); bx * side < x + cols; bx++) {
+        reads.push(Promise.resolve(reads[reads.length - AT_ONCE]).then(async () => {
+          const posts = await this.pack.block(SPACING, bx, by);
+          if (!posts) return;
+          const left = Math.max(x, bx * side), right = Math.min(x + cols, (bx + 1) * side);
+          const top = Math.max(y, by * side), bottom = Math.min(y + rows, (by + 1) * side);
+          for (let j = top; j < bottom; j++) {
+            for (let i = left; i < right; i++) all[(j - y) * cols + i - x] = Math.max(posts[(j - by * side) * ROW + i - bx * side] - 1, 0) * STEP;
+          }
+        }));
+      }
+    }
+    await Promise.all(reads);
+    return all;
   }
 
   /** `count` heights evenly spaced along a line, the first and last at its ends. A line of no points has none. */

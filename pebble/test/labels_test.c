@@ -129,7 +129,7 @@ static void cut_short(void) {
 int main(void) {
   printf("labels\n");
   flash_erase();
-  ground_open();
+  ground_load("golden/block.bin");
   reads();
   flash_erase();
   cut_short();

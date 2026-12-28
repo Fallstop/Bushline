@@ -37,6 +37,16 @@ test('the ground is continuous across block and page edges', async () => {
   }
 });
 
+test('the posts themselves are what lies between them is made of, across blocks too', async () => {
+  const { heights } = open(), x = 1487000 / 62.5, y = (8192000 - 5377000) / 62.5;
+  const posts = await heights.posts(x, y, 40, 30);
+  for (const [i, j] of [[0, 0], [15, 15], [16, 16], [39, 29], [16, 3]]) {
+    const metres = await heights.heightAt((x + i) * 62.5, 8192000 - (y + j) * 62.5);
+    assert.ok(Math.abs(posts[j * 40 + i] - metres!) < 0.001, `${i}, ${j}: ${posts[j * 40 + i]}, not ${metres}`);
+  }
+  assert.ok((await heights.posts(1800000 / 62.5, y, 3, 3)).every((metres) => metres === 0));
+});
+
 test('the sea is 0 m near land, and nothing is known beyond', async () => {
   const { heights } = open();
   assert.equal(await heights.heightAt(1472100, 5383900), 0);

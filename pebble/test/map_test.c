@@ -275,7 +275,7 @@ static void little_memory(void) {
 int main(void) {
   printf("map\n");
   flash_erase();
-  ground_open();
+  ground_load("golden/block.bin");
   store_open(320, 6000);
   moves(false);
   moves(true);

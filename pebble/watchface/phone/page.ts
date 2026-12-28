@@ -3,7 +3,7 @@ import type { Store } from '../../common/phone/store.ts';
 
 /** In the order of struct Settings in src/c/face.h. */
 const FIELDS = ['layout', 'level', 'line', 'often'];
-const USUAL = [1, 2, 0, 10];  // as in main.c
+const USUAL = [3, 2, 0, 10];  // as in main.c
 
 /** The settings as the watch takes them, or nothing before the wearer has chosen any. */
 export const chosen = (store: Store) => Uint8Array.from(store.get<number[]>('settings') ?? []);

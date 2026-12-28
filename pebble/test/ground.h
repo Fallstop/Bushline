@@ -4,7 +4,8 @@
 #include "check.h"
 #include "pebble.h"
 
-// A country made of one real block of the map, over and over, at every level.
+// A country made of one real block of the map, over and over, at every level: golden/block.bin is of
+// hills, and golden/city.bin of a city at the sea.
 
 #define PRIORS "../../toporender/crates/topo-watch/src/priors.bin"
 
@@ -25,9 +26,9 @@ static bool ground_row(void *context, int y, const uint8_t *row) {
   return true;
 }
 
-static void ground_open(void) {
+static void ground_load(const char *file) {
   static uint8_t priors[TILE_CONTEXTS];
-  FILE *f = fopen("golden/block.bin", "rb");
+  FILE *f = fopen(file, "rb");
   if (!f || fread(s_block, 1, sizeof s_block, f) < 1000) abort();
   fclose(f);
   g_resources[0] = PRIORS;
@@ -36,7 +37,8 @@ static void ground_open(void) {
     int length;
     const uint8_t *data = ground_tile(tile_key(1, i % 4, i / 4), &length);
     Corner c = { i % 4 * TILE_SIZE, i / 4 * TILE_SIZE };
-    tile_decode(priors, data + 2, data[0] | data[1] << 8, ground_row, &c);
+    if (length < 2) for (int y = 0; y < TILE_SIZE; y++) memset(&s_ground[c.y + y][c.x], CLASS_WATER, TILE_SIZE);
+    else tile_decode(priors, data + 2, data[0] | data[1] << 8, ground_row, &c);
   }
 }
 

@@ -216,8 +216,10 @@ test('the face shows what is chosen, and each choice goes to the watch', async (
   const page = await open('watchface');
   await fits(page);
   await shot(page, 'face-360');
-  assert.ok(await page.getByLabel('Half map').isChecked());
+  assert.ok(await page.getByLabel('Topo, stacked').isChecked());
   assert.ok(await page.getByLabel('Every 10 minutes').isChecked());
+  // Only the smaller figures have room for a line of words.
+  assert.ok(await page.getByText('Also show').isHidden());
   await page.getByText('Hands').click();
   await page.locator('label', { hasText: '8 km' }).click();
   await page.getByText('Grid reference').click();

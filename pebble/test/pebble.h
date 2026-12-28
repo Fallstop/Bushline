@@ -45,10 +45,11 @@ void watch_free(void *p);
 // --- Resources: the handle is the resource's number, and g_resources names its file
 
 typedef uint32_t ResHandle;
-extern const char *g_resources[4];
+extern const char *g_resources[8];
 #define resource_get_handle(resource) (resource)
 size_t resource_size(ResHandle handle);
 size_t resource_load(ResHandle handle, uint8_t *to, size_t size);
+size_t resource_load_byte_range(ResHandle handle, uint32_t from, uint8_t *to, size_t size);
 
 // --- Drawing
 
@@ -57,6 +58,10 @@ typedef union { uint8_t argb; } GColor;
 #define GColorWhite ((GColor) { 0xff })
 #define GColorDukeBlue ((GColor) { 0xc2 })
 #define GColorIndigo ((GColor) { 0xd2 })
+#define GColorBulgarianRose ((GColor) { 0xd0 })
+#define GColorDarkGray ((GColor) { 0xd5 })
+#define GColorPictonBlue ((GColor) { 0xdb })
+#define ARRAY_LENGTH(a) (sizeof(a) / sizeof(a)[0])
 typedef struct { int16_t x, y; } GPoint;
 typedef struct { int16_t w, h; } GSize;
 typedef struct { GPoint origin; GSize size; } GRect;

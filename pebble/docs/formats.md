@@ -144,9 +144,11 @@ From the watch:
           u32 started      when it began, which is its id
           u32 metres, u32 seconds moving, u16 climb, u16 descent      as the watch counts them
 8 KEEP    as TILES, to be kept for use with no signal
+9 RELIEF  u8 level, i32 x, i32 y      a pixel of the map at that level
+          u8 pixels between contours  that would be about right
 ```
 
-A TILES or KEEP takes the place of the last one of its type, whose tiles still to come are not sent.
+A TILES or KEEP takes the place of the last one of its type, whose tiles still to come are not sent. Of several RELIEFs only the last is answered.
 
 From the phone:
 
@@ -167,9 +169,12 @@ From the phone:
 0x86 ROUTE  u8 from;  u32 id;  a Route blob
 0x87 WALK   u8 state;  u32 started                                as heard: the watch asks again until an ended walk is
 0x88 KEEP   as TILES
+0x89 RELIEF as asked;  75 * 75 varints
 0x8f SORRY  u8 type of the request;  u8 why: 1 location not allowed, 2 no fix, 3 no network, 4 no track goes there, 5 not known,
                                          6 too far to look for a way, 7 you are there already
 ```
+
+RELIEF is the shape of the ground for the contours of the watchface's white looks. They are 2 m to 1000 m apart, as suits the ground and the width of the map: the time is read through them. It has a height every 4 pixels, row by row, the 38th of the 38th row on the pixel asked for. The phone chooses the contour interval, and a height is in 64ths of it from half an interval over the sea, less a multiple of five intervals: a contour is wherever a multiple of 64 is passed, and a heavy one a multiple of 320. Heights are over 0 and under 16384. Each is sent as what it is more than a guess, zigzag coded: with `a` before it in the row, `b` over it and `c` over `a`, that is `a + b - c`, but no less than the lesser of `a` and `b` and no more than the greater. In the first row and the first of each row what is missing is 0, and the guess is `a + b`.
 
 A place is `u32 id, u8 kind, u8 flags, i32 E, i32 N, i16 height or -32768, str8 name, str8 note`. Kinds are those of map labels, and 11 a walk of the guide, 12 a route of yours, 13 a recorded walk. Flags: 1 closed, 2 bookable, 4 has an alert, 8 has a line to follow, 16 not a DOC hut, 32 the place is the far end of a walk, which is nearer than its start.
 

@@ -3,6 +3,8 @@
 #include "common/sky.h"
 #include "common/tile.h"
 #include "common/words.h"
+#include "large.h"
+#include "relief.h"
 
 #define EDGE 136       // where the ground takes over from the time
 #define DATE_LINE 35
@@ -40,9 +42,11 @@ void face_open(void) {
   s_plain = glyphs_load(RESOURCE_ID_PLAIN);
   s_strong = glyphs_load(RESOURCE_ID_STRONG);
   map_open(RESOURCE_ID_PRIORS, MAP_BLOCKS);
+  relief_open();
 }
 
 void face_close(void) {
+  relief_close();
   map_close();
   free(s_time);
   s_time = NULL;
@@ -51,10 +55,16 @@ void face_close(void) {
   free(s_strong);
 }
 
-// Quick View would hide where the hands point, so then the time is in figures.
+// Quick View would hide the large figures, and where the hands point. Then the time is in smaller figures.
 static int layout_of(const Face *face) {
   int layout = face->settings.layout;
-  return layout == LAYOUT_HANDS && face->visible < SCREEN ? LAYOUT_FADED : layout;
+  return layout != LAYOUT_RULED && face->visible < SCREEN ? LAYOUT_FADED : layout;
+}
+
+static bool is_large(int layout) { return layout >= LAYOUT_TOPO_STACKED; }
+
+static Large large_of(int layout) {
+  return (Large) { .stacked = layout == LAYOUT_TOPO_STACKED || layout == LAYOUT_WHITE_STACKED, .white = layout >= LAYOUT_WHITE_STACKED };
 }
 
 // The faded ground stays pale until under the line, where there is room for that.
@@ -65,7 +75,7 @@ static int edge_of(const Face *face) {
 bool face_view(const Face *face, const Place *place, MapView *view) {
   if (!place->fix.time || !place->fix.e) return false;
   int level = face->settings.level, layout = layout_of(face);
-  int me = layout == LAYOUT_HANDS ? MIDDLE : (EDGE + face->visible) / 2 - 3;
+  int me = layout == LAYOUT_HANDS || is_large(layout) ? MIDDLE : (EDGE + face->visible) / 2 - 3;
   *view = (MapView) {
     .level = level,
     .x = map_x(level, place->fix.e),
@@ -74,6 +84,12 @@ bool face_view(const Face *face, const Place *place, MapView *view) {
     .bottom = face->visible,
   };
   return true;
+}
+
+int face_contours(const Face *face, const MapView *view) {
+  Large large = large_of(layout_of(face));
+  int apart = large_apart(&large);
+  return large.white && !relief_has(view, apart) ? apart : 0;
 }
 
 // Whether the store has no tile to draw any of a view from, however coarse.
@@ -289,6 +305,12 @@ static const Glyphs *figures(uint32_t resource) {
   return s_time;
 }
 
+// A day has 24 hours or twice 12, as the wearer set it. Twelve stand with no 0 before them.
+static void clock_text(char *to, int room, const struct tm *t) {
+  if (clock_is_24h_style()) words_clock(to, room, t->tm_hour * 60 + t->tm_min, true);
+  else snprintf(to, room, "%d:%02d", (t->tm_hour + 11) % 12 + 1, t->tm_min);
+}
+
 static void draw_figures(Ink *ink, const Face *face, const MapView *view, const struct tm *t, const char *line, const char *under, bool all) {
   char clock[8];
   bool ruled = face->settings.layout == LAYOUT_RULED;
@@ -299,8 +321,7 @@ static void draw_figures(Ink *ink, const Face *face, const MapView *view, const 
   else memset(ink->pixels, GColorWhite.argb, edge * SCREEN);
   rows(ink, 0, edge);
   if (view && ruled) ruler(ink, view->level);
-  words_clock(clock, sizeof clock, t->tm_hour * 60 + t->tm_min, true);
-  if (!clock_is_24h_style()) snprintf(clock, sizeof clock, "%d:%02d", (t->tm_hour + 11) % 12 + 1, t->tm_min);
+  clock_text(clock, sizeof clock, t);
   centred(ink, figures(alone ? RESOURCE_ID_BIG : RESOURCE_ID_TIME), clock, MIDDLE, alone ? TIME_ALONE : TIME_LINE, GColorBlack, reach);
   draw_date(ink, t, alone ? DATE_ALONE : DATE_LINE, reach ? 2 : 0);
   int y = alone ? LINE_ALONE : LINE_LINE;
@@ -317,7 +338,8 @@ void face_draw(GContext *ctx, const Face *face, bool all) {
 
   Ink ink = ink_begin(ctx, 0, SCREEN);
   MapView held, *view = face_view(face, &face->place, &held) ? &held : NULL;
-  bool hands = layout_of(face) == LAYOUT_HANDS;
+  int layout = layout_of(face);
+  bool hands = layout == LAYOUT_HANDS;
   if (view && all) {
     while (map_fill(view, MAP_TILES, true) == MAP_MORE) {}
     s_blank = blank(view);
@@ -325,6 +347,14 @@ void face_draw(GContext *ctx, const Face *face, bool all) {
   }
   bool no_map = view && s_blank;
   if (no_map) view = NULL;
+  if (view && is_large(layout)) {
+    char clock[8];
+    Large large = large_of(layout);
+    clock_text(clock, sizeof clock, t);
+    large_draw(&ink, view, &large, clock);
+    ink_end(ctx, &ink);
+    return;
+  }
   line_text(face, view, t, hands ? WIDEST_ROUND : WIDEST, line, sizeof line);
   // With hands there is room for one, and what the wearer chose stands.
   if (no_map && (!line[0] || (hands && face->settings.line == LINE_PLACE))) strcpy(line, NO_MAP);

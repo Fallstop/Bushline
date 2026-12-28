@@ -30,7 +30,7 @@ Flash holds values of up to 256 bytes under a number, and [store.c](../common/c/
 1001 + 12 n ... the rest of it
 ```
 
-The app's own keys are in [app.h](../app/src/c/app.h), but for two: 120 to 138 are the last list of huts ([kept.c](../app/src/c/kept.c)), and 5000 up are the marks ([marks.c](../app/src/c/marks.c)).
+The app's own keys are in [app.h](../app/src/c/app.h), but for two: 120 to 138 are the last list of huts ([kept.c](../app/src/c/kept.c)), and 5000 up are the marks ([marks.c](../app/src/c/marks.c)). The watchface's are in its [main.c](../watchface/src/c/main.c), and 10 up are the shape of the ground ([relief.c](../watchface/src/c/relief.c)), about 6 KB.
 
 **The system's file is a log.** A value that changes is added at the end, and what it was before stays as waste until the file is full, when all of it is written anew. On a Round 2 a write takes 2 ms while the file has room and 10 ms when it is nearly full, and the longest stop seen, with 360 KB written, was 0.4 s. A look-up walks the log from the last record used. So:
 

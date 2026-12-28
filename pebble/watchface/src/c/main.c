@@ -2,6 +2,7 @@
 #include "common/messages.h"
 #include "common/tile.h"
 #include "face.h"
+#include "relief.h"
 #include "when.h"
 
 #define KEY_PLACE 1
@@ -19,12 +20,13 @@
 
 static const char AWAY[] = "Phone not connected";
 static Window *s_window;
-static Face s_face = { .settings = { .layout = LAYOUT_RULED, .level = 2, .often = 10 }, .visible = SCREEN };
+static Face s_face = { .settings = { .layout = LAYOUT_TOPO_STACKED, .level = 2, .often = 10 }, .visible = SCREEN };
 static When s_when;
 static bool s_all = true;  // more than the minute has changed
 static Place s_next;       // a new place, until its map is here
 static bool s_coming;
-static uint32_t s_wanted;  // when we last asked for tiles
+static bool s_held;        // it is a rough one, which first waits for a better one
+static uint32_t s_wanted;  // when we last asked for tiles or contours
 static uint8_t s_tries;    // how many times since we last had them all; 0: we do
 static bool s_some;        // tiles are here that have not been drawn
 static AppTimer *s_settle, *s_give_up;
@@ -59,7 +61,7 @@ static bool stop_waiting(void) {
   if (s_give_up) app_timer_cancel(s_give_up);
   s_give_up = NULL;
   bool was = s_coming;
-  s_coming = false;
+  s_coming = s_held = false;
   return was;
 }
 
@@ -72,14 +74,33 @@ static void arrive(void) {
   redraw();
 }
 
-static void want_tiles(void) {
+static void wanted(void) {
+  s_wanted = time(NULL);
+  if (s_tries < TRIES_MOST) s_tries++;
+}
+
+// The one whose map is asked for.
+static const Place *wanting(void) { return s_held ? &s_face.place : newest(); }
+
+// Asks for what that still lacks: its tiles, and then the shape of the ground if the layout draws that.
+static void want_map(void) {
   MapView view;
   TileKey keys[MAP_TILES + 1];
-  const Place *place = newest();
-  int missing = face_view(&s_face, place, &view) ? map_missing(&view, keys) : 0;
-  if (!missing) {
+  const Place *place = wanting();
+  bool on_map = face_view(&s_face, place, &view);
+  int missing = on_map ? map_missing(&view, keys) : 0, apart = on_map ? face_contours(&s_face, &view) : 0;
+  if (!missing && !apart) {
     s_tries = 0;
-    arrive();
+    if (!s_held) arrive();
+    return;
+  }
+  if (!missing) {
+    uint8_t body[10] = { view.level };
+    memcpy(body + 1, &view.x, 4);
+    memcpy(body + 5, &view.y, 4);
+    body[9] = apart;
+    wanted();
+    link_send(ASK_RELIEF, body, sizeof body);
     return;
   }
   int far = view.level + COARSER < LEVELS ? view.level + COARSER : LEVELS - 1;
@@ -94,15 +115,14 @@ static void want_tiles(void) {
     at[3] = y & 255;
     at[4] = y >> 8;
   }
-  s_wanted = time(NULL);
-  if (s_tries < TRIES_MOST) s_tries++;
+  wanted();
   link_send(ASK_TILES, body, at - body);
 }
 
 static void give_up(void *context) {
   s_give_up = NULL;
   arrive();
-  if (face_rough(&s_face.place.fix)) want_tiles();
+  if (face_rough(&s_face.place.fix)) want_map();
 }
 
 static void ask(void) {
@@ -143,18 +163,24 @@ static void on_fix(const uint8_t *body, int length) {
     // Off the map every place is at 0, 0, and only the sun tells them apart.
     if (place.fix.e) fix->time = place.fix.time;
     else s_face.place = place;
-    want_tiles();
+    want_map();
   } else {
     if (!s_coming) s_give_up = app_timer_register(PATIENCE_MS, give_up, NULL);
     s_next = place;
     s_coming = true;
-    // A rough one waits for a better one first.
-    if (first || !rough) want_tiles();
+    s_held = rough && !first;
+    if (!s_held) want_map();
   }
   // The map of a new place is mostly here in a moment.
   if (s_coming) app_timer_register(ANSWER_MS, check_old, NULL);
   else check_old(NULL);
   if (guess) ask();
+}
+
+static bool lacks_tiles(void) {
+  MapView view;
+  TileKey keys[MAP_TILES];
+  return face_view(&s_face, wanting(), &view) && map_missing(&view, keys);
 }
 
 static void on_tiles(const uint8_t *at, int length) {
@@ -169,24 +195,32 @@ static void on_tiles(const uint8_t *at, int length) {
   }
   if (!s_settle) s_settle = app_timer_register(1000, settle, NULL);
   s_some = true;
-  MapView view;
-  TileKey keys[MAP_TILES];
-  if (face_view(&s_face, newest(), &view) && map_missing(&view, keys)) return;
-  s_tries = 0;
+  if (lacks_tiles()) return;
   // The picture may be of an older map.
-  if (!s_coming) {
+  if (!s_coming || s_held) {
     map_forget();
     redraw();
   }
-  arrive();
+  want_map();
+}
+
+static void on_relief(const uint8_t *body, int length) {
+  relief_take(body, length);
+  if (!s_coming || s_held) redraw();
+  // With no memory for it, or if it is for a place or a layout that another has taken the place of, it is not
+  // asked for again at once: that would never end, or is under way.
+  MapView view;
+  if (!face_view(&s_face, wanting(), &view) || !face_contours(&s_face, &view)) want_map();
 }
 
 static void on_sorry(const uint8_t *body, int length) {
   if (length < 2) return;
   if (body[0] == ASK_TILES) {
     if (s_some) redraw();
-    arrive();
+    if (!s_held) arrive();
   }
+  // It may be for the place before, while the tiles of this one are on their way.
+  if (body[0] == ASK_RELIEF && !s_held && !lacks_tiles()) arrive();
   if (body[0] == ASK_WHERE) {
     const char *was = s_face.trouble;
     s_face.trouble = body[1] == SORRY_NO_PERMISSION ? "Location is off" : s_face.place.fix.time ? NULL : "No position yet";
@@ -205,7 +239,7 @@ static void consider(bool looking) {
   if (health_service_peek_current_activities() & HealthActivitySleep) looking = false;
   bool lost = looking && !s_face.place.fix.time && now - s_when.asked >= FIRST_SECONDS;
   if (lost || when_to_ask(&s_when, now, steps(), looking, s_face.settings.often)) ask();
-  else if (s_tries && link_state() == LINK_THERE && now - s_wanted >= (looking ? FIRST_SECONDS : 30u << s_tries)) want_tiles();
+  else if (s_tries && link_state() == LINK_THERE && now - s_wanted >= (looking ? FIRST_SECONDS : 30u << s_tries)) want_map();
 }
 
 static void on_ready(const uint8_t *body, int length) {
@@ -225,10 +259,11 @@ static void take(uint8_t type, const uint8_t *body, int length) {
   switch (type) {
     case TELL_READY:
       on_ready(body, length);
-      want_tiles();
+      want_map();
       break;
     case TELL_FIX: on_fix(body, length); break;
     case TELL_TILES: on_tiles(body, length); break;
+    case TELL_RELIEF: on_relief(body, length); break;
     case TELL_SORRY: on_sorry(body, length); break;
   }
 }
@@ -259,7 +294,7 @@ static int visible(void) { return layer_get_unobstructed_bounds(window_get_root_
 static void on_cover(void *context) {
   if (s_face.visible == visible()) return;
   s_face.visible = visible();
-  want_tiles();
+  want_map();
   redraw();
 }
 

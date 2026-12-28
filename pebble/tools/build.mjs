@@ -37,6 +37,8 @@ const fonts = {
     ['text.bin', 'RobotoCondensed-Bold', 18],
     ['plain.bin', 'RobotoCondensed-Regular', 14],
     ['strong.bin', 'RobotoCondensed-Bold', 13, ...symbols],
+    ['stacked.bin', 'AlfaSlabOne-Regular', 118, '--gap', '7'],
+    ['tall.bin', 'LeagueGothic-Regular', 147],
   ],
   app: [
     ['plain.bin', 'RobotoCondensed-Regular', 14],
@@ -53,10 +55,10 @@ const resources = join(project, 'resources');
 mkdirSync(resources, { recursive: true });
 for (const [out, font, size, ...more] of fonts[name]) {
   const to = join(resources, out), from = join(pebble, `fonts/${font}.ttf`);
+  const tool = join(pebble, 'tools', out.endsWith('.pbf') ? 'textfont.py' : ['stacked.bin', 'tall.bin'].includes(out) ? 'figures.py' : 'glyphs.py');
   // Remade only when what it is made of has changed.
   const made = existsSync(to) ? statSync(to).mtimeMs : 0;
-  if (made > Math.max(...[from, symbols[1], fileURLToPath(import.meta.url)].map((f) => statSync(f).mtimeMs))) continue;
-  const tool = join(pebble, 'tools', out.endsWith('.pbf') ? 'textfont.py' : 'glyphs.py');
+  if (made > Math.max(...[from, tool, symbols[1], fileURLToPath(import.meta.url)].map((f) => statSync(f).mtimeMs))) continue;
   execFileSync('uv', ['run', '-q', tool, from, String(size), to, ...more], { stdio: 'inherit' });
 }
 copyFileSync(join(repo, 'toporender/crates/topo-watch/src/priors.bin'), join(resources, 'priors.bin'));

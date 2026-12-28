@@ -11,6 +11,7 @@ enum {
   ASK_ROUTE,
   ASK_WALK,
   ASK_KEEP,
+  ASK_RELIEF,
 
   // From the phone.
   TELL_READY = 0x81,
@@ -21,6 +22,7 @@ enum {
   TELL_ROUTE,
   TELL_WALK,
   TELL_KEEP,
+  TELL_RELIEF,
   TELL_SORRY = 0x8f,
 };
 
