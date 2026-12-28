@@ -1,0 +1,134 @@
+namespace carto
+
+/// What is left of a line, with points of its own.
+@derive(Eq, Show)
+priv struct PlainPiece { points: Vec<topo.Ground>, start: f64 }
+
+/// The parts of a line inside a mask or outside it, segment by segment and side by side.
+priv fn plain_split(line: PlainPiece, mask: PlainMask, keep_inside: bool) -> Vec<PlainPiece> {
+    let (out, along, state): (Vec<PlainPiece>, f64, Option<bool>) = ([], line.start, .None)
+    for i in 1..line.points.len() {
+        let (a, b) = (line.points[i - 1], line.points[i])
+        let (cuts, last) = (plain_crossings(mask, a, b), 0.0f64)
+        cuts.push(1.0)
+        for t in cuts {
+            if t - last < 1e-9 { continue }
+            let (p, q) = (between(a, b, last), between(a, b, t))
+            let holds = plain_holds(mask, between(p, q, 0.5))
+            if state != .Some(holds) && holds == keep_inside { out.push(PlainPiece { points: [p], start: along + last * metres(a, b) }) }
+            state = .Some(holds)
+            if holds == keep_inside {
+                let k = out.len() - 1
+                out[k].points.push(q)
+            }
+            last = t
+        }
+        along += metres(a, b)
+    }
+    out
+}
+
+priv fn cut_pieces(c: Cutting, shapes: Shapes) -> Vec<PlainPiece> {
+    let out: Vec<PlainPiece> = []
+    for i in 0..c.now.list.len() {
+        let points = cutting_piece(c, shapes, i).to_vec()
+        assert c.now.list[i].box == ref_box_of(points)
+        out.push(PlainPiece { points, start: c.now.list[i].start })
+    }
+    out
+}
+
+priv fn plot_shift(mut points: Vec<topo.Ground>, x: f64, y: f64) { for p in mut points { p = plot_at(p.x + x, p.y + y) } }
+
+/// One line and some masks, ready to cut.
+priv struct CutBench { shapes: Shapes, table: Shapes, reaches: Reaches, masks: Masks, sorter: MaskSorter, cutting: Cutting }
+
+priv fn cut_bench() -> CutBench {
+    CutBench { shapes: Shapes.new(), table: Shapes.new(), reaches: reaches_new(), masks: masks_new(), sorter: mask_sorter_new(), cutting: cutting_new() }
+}
+
+priv fn cut_bench_line(mut b: CutBench, line: [topo.Ground]) {
+    b.shapes.clear()
+    b.table.clear()
+    masks_clear(mut b.masks)
+    let runs = plot_run(mut b.shapes, line)
+    reaches_start(mut b.reaches, 1)
+    reaches_measure(mut b.reaches, b.shapes, runs)
+    cutting_start(mut b.cutting, b.shapes, runs, b.reaches.boxes, true)
+}
+
+test "a line is cut and kept as segment by segment and side by side" (seed: u64) {
+    let (r, b) = (std.rand.seeded(seed), cut_bench())
+    for round in 0..40u64 {
+        // About nought a step from point to point is rounded; where New Zealand lies it is not.
+        let (x, y): (f64, f64) = if round % 2 == 0 { (0.0, 0.0) } else { (1.7e6, 5.4e6) }
+        let line = plot_walk(mut r, 2 + r.below(40), 25.0)
+        plot_shift(mut line, x, y)
+        cut_bench_line(mut b, line)
+        let left: Vec<PlainPiece> = [PlainPiece { points: line.clone(), start: 0.0 }]
+        for k in 0..1 + r.below(3) {
+            let rings = plot_rings(mut r, 40)
+            for ring in mut rings { plot_shift(mut ring, x, y) }
+            let (plain, polygon) = (plain_mask(rings), plot_polygon(mut b.table, rings))
+            masks_add(mut b.masks, b.table, polygon.start, plain.box)
+            masks_sort(mut b.masks, mut b.sorter, b.table, k, .None)
+            let next: Vec<PlainPiece> = []
+            // The first round of three keeps what is inside, the others what is not.
+            let within = round % 3 == 0 && k == 0
+            if within {
+                let source = b.cutting.untouched
+                cutting_next(mut b.cutting)
+                for i in 0..b.cutting.next.list.len() { cutting_within(mut b.cutting, b.shapes, source, i, b.masks, k) }
+                cutting_reach(mut b.cutting)
+            } else { cutting_cut(mut b.cutting, b.shapes, b.masks, k) }
+            for piece in left { for p in plain_split(piece, plain, within) { next.push(p.clone()) } }
+            left = next
+            assert cut_pieces(b.cutting, b.shapes) == left
+        }
+    }
+}
+
+test "a frame keeps what a mask of its corners does" (seed: u64) {
+    let (r, b) = (std.rand.seeded(seed), cut_bench())
+    let frame = masks_new()
+    for round in 0..40u64 {
+        let line = plot_walk(mut r, 2 + r.below(500), 25.0)
+        let box = plot_any_box(mut r, 30.0)
+        if round % 2 == 0 {
+            plot_shift(mut line, 1.7e6, 5.4e6)
+            box = plot_box(box.min_x + 1.7e6, box.min_y + 5.4e6, box.max_x + 1.7e6, box.max_y + 5.4e6)
+        }
+        cut_bench_line(mut b, line)
+        masks_frame(mut frame, mut b.sorter, box)
+        cutting_frame(mut b.cutting, b.shapes, span_of(0, 1), b.reaches, frame)
+        let corners = plot([box.min_x, box.min_y, box.max_x, box.min_y, box.max_x, box.max_y, box.min_x, box.max_y])
+        let whole = PlainPiece { points: line.clone(), start: 0.0 }
+        // A line that is all inside is not looked at, though it may run along the edge.
+        let want: Vec<PlainPiece> = if box_holds(box, box_of(line)) { [whole] } else { plain_split(whole, plain_mask([corners]), true) }
+        assert cut_pieces(b.cutting, b.shapes) == want
+    }
+}
+
+test "the far side of a gap knows how far along its line it is" {
+    let b = cut_bench()
+    let line = plot([0.0, 0.0, 5.0, 0.0, 10.0, 0.0])
+    let square = [plot([4.0, -1.0, 6.0, -1.0, 6.0, 1.0, 4.0, 1.0])]
+    cut_bench_line(mut b, line)
+    let polygon = plot_polygon(mut b.table, square)
+    masks_add(mut b.masks, b.table, polygon.start, plot_box(4.0, -1.0, 6.0, 1.0))
+    masks_sort(mut b.masks, mut b.sorter, b.table, 0, .None)
+    cutting_cut(mut b.cutting, b.shapes, b.masks, 0)
+    assert b.cutting.now.list.len() == 2
+    assert cut_pieces(b.cutting, b.shapes) == [PlainPiece { points: plot([0.0, 0.0, 4.0, 0.0]), start: 0.0 }, PlainPiece { points: plot([6.0, 0.0, 10.0, 0.0]), start: 6.0 }]
+    // What is inside, and then what a frame leaves for the square to cut.
+    cutting_start(mut b.cutting, b.shapes, span_of(0, 1), b.reaches.boxes, true)
+    cutting_next(mut b.cutting)
+    cutting_within(mut b.cutting, b.shapes, true, 0, b.masks, 0)
+    assert cut_pieces(b.cutting, b.shapes) == [PlainPiece { points: plot([4.0, 0.0, 5.0, 0.0, 6.0, 0.0]), start: 4.0 }]
+    let frame = masks_new()
+    masks_frame(mut frame, mut b.sorter, plot_box(2.0, -5.0, 8.0, 5.0))
+    cutting_start(mut b.cutting, b.shapes, span_of(0, 1), b.reaches.boxes, true)
+    cutting_frame(mut b.cutting, b.shapes, span_of(0, 1), b.reaches, frame)
+    cutting_cut(mut b.cutting, b.shapes, b.masks, 0)
+    assert cut_pieces(b.cutting, b.shapes) == [PlainPiece { points: plot([2.0, 0.0, 4.0, 0.0]), start: 2.0 }, PlainPiece { points: plot([6.0, 0.0, 8.0, 0.0]), start: 6.0 }]
+}

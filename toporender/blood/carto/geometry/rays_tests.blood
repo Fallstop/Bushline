@@ -1,0 +1,57 @@
+namespace carto
+
+/// The nearest crossing of any segment, tried one by one.
+priv fn plain_ray(lines: [Vec<topo.Ground>], p: topo.Ground, way: topo.Ground, skip: f64, reach: f64) -> f64 {
+    let best = reach
+    for line in lines {
+        for i in 1..line.len() {
+            let (a, b) = (line[i - 1], line[i])
+            let (ex, ey, wx, wy) = (b.x - a.x, b.y - a.y, a.x - p.x, a.y - p.y)
+            let den = way.x * ey - way.y * ex
+            if den.abs() < 1e-12 { continue }
+            let (u, v) = ((wx * ey - wy * ex) / den, (wx * way.y - wy * way.x) / den)
+            if u > skip && u < best && v >= 0.0 && v <= 1.0 { best = u }
+        }
+    }
+    best
+}
+
+test "a ray meets first what it does when all lines are tried" (seed: u64) {
+    let (r, rays) = (std.rand.seeded(seed), rays_new())
+    for round in 0..40u64 {
+        // Lines close together, and some so far apart that the cells must be coarse.
+        let far = if round % 4 == 0 { 40000.0 } else { 30.0 }
+        let lines: Vec<Vec<topo.Ground>> = []
+        rays_clear(mut rays, r.range_f64(0.5, 6.0))
+        for _ in 0..1 + r.below(4) {
+            let line = plot_walk(mut r, 2 + r.below(60), far)
+            rays_add(mut rays, line)
+            lines.push(line)
+        }
+        rays_sort(mut rays)
+        for _ in 0..60 {
+            let line = lines[r.below(lines.len())]
+            let from = line[r.below(line.len())]
+            let p = plot_at(from.x + r.range_f64(-3.0, 3.0), from.y + r.range_f64(-3.0, 3.0))
+            let ((s, c), reach) = (sin_cos(r.range_f64(0.0, std.f64.TAU)), r.range_f64(0.5, 8.0))
+            let hit = rays_hit(rays, p, plot_at(c, s), 0.01, reach)
+            assert hit.distance == plain_ray(lines, p, plot_at(c, s), 0.01, reach)
+            assert (hit.along is .None) == (hit.distance == reach)
+        }
+    }
+}
+
+test "of two sides as near, the one added first is met" {
+    let rays = rays_new()
+    rays_clear(mut rays, 1.0)
+    // Two lines that lie on each other and run opposite ways.
+    rays_add(mut rays, plot([0.0, 1.0, 10.0, 1.0]))
+    rays_add(mut rays, plot([10.0, 1.0, 0.0, 1.0]))
+    rays_sort(mut rays)
+    let hit = rays_hit(rays, plot_at(5.5, 0.5), plot_at(0.0, 1.0), 0.0, 2.0)
+    assert hit.distance == 0.5 && hit.along == .Some(plot_at(1.0, 0.0))
+    // The empty grid meets nothing.
+    rays_clear(mut rays, 1.0)
+    rays_sort(mut rays)
+    assert rays_hit(rays, plot_at(5.5, 0.5), plot_at(0.0, 1.0), 0.0, 2.0).distance == 2.0
+}

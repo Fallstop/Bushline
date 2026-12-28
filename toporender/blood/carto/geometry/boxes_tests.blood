@@ -1,0 +1,51 @@
+namespace carto
+
+/// The box round some points, one at a time.
+priv fn ref_box_of(points: [topo.Ground]) -> topo.Box {
+    let box = BOX_NONE
+    for p in points { box = box.including(p) }
+    box
+}
+
+priv fn ref_first_near(points: [topo.Ground], from: u64, box: topo.Box) -> u64 {
+    for i in from..points.len() - 1 { if segment_near(points[i], points[i + 1], box) { return i } }
+    points.len() - 1
+}
+
+priv fn ref_first_not_within(points: [topo.Ground], from: u64, box: topo.Box) -> u64 {
+    for i in from..points.len() { if !strictly_within(points[i], box) { return i } }
+    points.len()
+}
+
+test "boxes and stretches are those found point by point" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    for _ in 0..200 {
+        let line = plot_walk(mut r, 1 + r.below(60), 12.0)
+        assert box_of(line) == ref_box_of(line)
+        let box = plot_any_box(mut r, 14.0)
+        for from in 0..line.len() {
+            assert first_near(line, from, box) == ref_first_near(line, from, box)
+            assert first_not_within(line, from, box) == ref_first_not_within(line, from, box)
+        }
+    }
+    assert box_of([]) == BOX_NONE
+}
+
+test "a long run is searched by its strides as it is point by point" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let (shapes, reaches) = (Shapes.new(), reaches_new())
+    for _ in 0..12 { let _ = plot_run(mut shapes, plot_walk(mut r, 2 + r.below(700), 200.0)) }
+    reaches_start(mut reaches, shapes.runs.len())
+    // Asking again for some that are known changes nothing.
+    reaches_measure(mut reaches, shapes, span_of(3, 7))
+    reaches_measure(mut reaches, shapes, span_of(0, shapes.runs.len()))
+    for i in 0..shapes.runs.len().to_u32() {
+        let run = shapes.run(i)
+        assert reaches.boxes[i] == ref_box_of(run)
+        assert reaches_strides(reaches, i).is_empty() == (run.len() <= 2 * STRIDE)
+        for _ in 0..20 {
+            let (box, from) = (plot_any_box(mut r, 200.0), r.below(run.len()))
+            assert next_near(run, reaches_strides(reaches, i), from, box) == ref_first_near(run, from, box)
+        }
+    }
+}

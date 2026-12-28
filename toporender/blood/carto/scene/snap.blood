@@ -1,6 +1,7 @@
 namespace carto
 
 /// The lines that a layer's points are laid along.
+@derive(Copy)
 priv struct Snapping { table: view Table, plan: SnapPlan, metres_per_mm: f64 }
 
 /// Lay a point along the nearest line within reach: the stretch of it about the point's foot, as long as the layer asks,
