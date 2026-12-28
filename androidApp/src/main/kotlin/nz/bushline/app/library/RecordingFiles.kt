@@ -7,6 +7,7 @@ import nz.bushline.shared.geo.BoundingBox
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.plan.RecordingIndex
 import nz.bushline.shared.plan.RecordingSummary
+import nz.bushline.shared.tracking.ClockReading
 import nz.bushline.shared.tracking.RecordKind
 import nz.bushline.app.tracking.JournalFrames
 import nz.bushline.shared.tracking.WalkTrail
@@ -72,8 +73,9 @@ internal class RecordingFiles(private val dir: File, private val durable: Durabl
      * progress candidates and section definitions in memory alongside a second copy of the trail. */
     private fun readJournal(file: File, title: String, checkActive: () -> Unit): RecordingSummary? {
         val trail = WalkTrail()
-        var start: Long? = null
-        var end = 0L
+        var start: ClockReading? = null
+        var last: ClockReading? = null
+        var nanos = 0L
         var finished = false
         file.inputStream().use { input ->
             var session: String? = null
@@ -82,14 +84,16 @@ internal class RecordingFiles(private val dir: File, private val durable: Durabl
                 if (start == null) {
                     check(record.kind == RecordKind.START)
                     session = record.sessionId
-                    start = record.time.wallTimeMillis
+                    start = record.time
                 } else check(record.kind != RecordKind.START && session == record.sessionId)
-                end = record.time.wallTimeMillis
+                nanos += last?.until(record.time) ?: 0
+                last = record.time
                 if (record.kind == RecordKind.STOP) finished = true
                 trail.take(record)
             }
         }
-        return RecordingSummary(file.nameWithoutExtension, title, start ?: return null, end, trail.runs(), finished)
+        val began = (start ?: return null).wallTimeMillis
+        return RecordingSummary(file.nameWithoutExtension, title, began, began + nanos / 1_000_000, trail.runs(), finished)
     }
 
     /** Even a walk with many GPS gaps has a small index. Never join distant runs in a sketch. */
@@ -167,9 +171,14 @@ internal class RecordingFiles(private val dir: File, private val durable: Durabl
     }
 
     companion object {
-        private const val MAGIC = 0x42574931 // BWI1
+        private const val MAGIC = 0x42574932 // BWI2
         private const val INLINE = 128
         private const val OUTLINE = 96
+
+        /** Nanoseconds by the clock that nobody can set, or over a restart of the phone by the one on the wall. */
+        private fun ClockReading.until(next: ClockReading) =
+            if (next.bootId == bootId) next.elapsedNanos - elapsedNanos else maxOf(0, next.wallTimeMillis - wallTimeMillis) * 1_000_000
+
         fun validId(id: String) = id.isNotBlank() && '/' !in id && ".." !in id && '\u0000' !in id
     }
 }
