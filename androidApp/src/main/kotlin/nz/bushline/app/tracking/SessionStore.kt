@@ -1,5 +1,6 @@
 package nz.bushline.app.tracking
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -23,6 +24,7 @@ import nz.bushline.shared.tracking.TrackSection
 import nz.bushline.shared.tracking.TrackingClock
 import nz.bushline.shared.tracking.WalkTrail
 import nz.bushline.shared.geo.LatLon
+import nz.bushline.shared.plan.RecordedPoint
 import java.io.File
 
 /**
@@ -82,15 +84,20 @@ class SessionStore(
     private var nameAt: ((LatLon) -> String?)? = null
     private var lossCheck: Job? = null
     private val pointer get() = File(dir, "current")
+    private val looked = CompletableDeferred<Unit>()
+    /** Done once [recover] has looked for an unfinished recording. Until then, that [state] has none says nothing. */
+    val settled: Job get() = looked
 
     /** Reopens an unfinished recording once per process; reopen records the gap and leaves it paused. */
-    fun recover() = scope.launch(io) {
-        val lines = runCatching { pointer.readLines() }.getOrNull() ?: return@launch
+    fun recover() = scope.launch(io) { reopen() }.apply { invokeOnCompletion { looked.complete(Unit) } }
+
+    private fun reopen() {
+        val lines = runCatching { pointer.readLines() }.getOrNull() ?: return
         val file = File(dir, lines.firstOrNull().orEmpty())
         val title = lines.getOrNull(1) ?: "Walk"
-        if (!file.isFile || file.parentFile != dir) { pointer.delete(); return@launch }
+        if (!file.isFile || file.parentFile != dir) { pointer.delete(); return }
         // Without a boot identity, recovered elapsed times can't be compared: leave the session untouched.
-        val c = runCatching { clock() }.getOrNull() ?: return@launch
+        val c = runCatching { clock() }.getOrNull() ?: return
         try {
             var ui: RecordingUi? = null
             var lastBoot: String? = null
@@ -106,7 +113,7 @@ class SessionStore(
                     else -> ui
                 }
             }
-            if (r.state == SessionState.STOPPED) { r.close(); pointer.delete(); return@launch }
+            if (r.state == SessionState.STOPPED) { r.close(); pointer.delete(); return }
             attach(r, replayed)
             val gap = if (lastBoot == c.now().bootId) GapReason.PROCESS_RESTART else GapReason.REBOOT
             _state.value = ui?.copy(state = r.state, recovered = true, lastGap = gap)?.withTrail()
@@ -205,6 +212,9 @@ class SessionStore(
             nameAt?.let { name -> nameAt = null; name(fix.point)?.let { retitle(r, it) } }
         }
     }
+
+    /** The walk under way so far, with its times: runs that a gap or a pause ends. */
+    suspend fun runs(): List<List<RecordedPoint>> = withContext(io) { walked.runs() }
 
     private fun attach(r: RouteSessionRecorder, replayed: WalkTrail) {
         recorder = r

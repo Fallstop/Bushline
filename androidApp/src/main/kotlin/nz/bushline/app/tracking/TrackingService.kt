@@ -13,6 +13,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import nz.bushline.app.BushlineApplication
 import nz.bushline.shared.tracking.GapReason
@@ -58,9 +61,15 @@ class TrackingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val walk = intent?.getStringExtra(EXTRA_WALK)
+        if (walk != null && walk != graph.sessions.state.value?.sessionId) {
+            if (!foreground.value) stopSelf(startId)
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_START, ACTION_RESUME -> {
-                if (!enterForeground()) return START_NOT_STICKY
+                // A paused walk holds the foreground. Asked for it again from the background, Android may refuse.
+                if (!foreground.value && !enterForeground()) return START_NOT_STICKY
                 starting++
                 scope.launch {
                     val token = if (intent.action == ACTION_START) graph.sessions.startPrepared() else graph.sessions.resume()
@@ -87,6 +96,7 @@ class TrackingService : Service() {
 
     private fun enterForeground(): Boolean = try {
         ServiceCompat.startForeground(this, RecordingNotification.ID, notifications.starting(), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        foreground.value = true
         true
     } catch (e: Exception) {
         // Missing location permission or a background start the platform refused.
@@ -127,6 +137,7 @@ class TrackingService : Service() {
     private fun finish() {
         staleRefresh?.cancel()
         detach()
+        foreground.value = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -134,6 +145,7 @@ class TrackingService : Service() {
     private fun attachedOrPaused(ui: RecordingUi?) = ui != null && (attached || ui.state == SessionState.PAUSED) && ui.state != SessionState.STOPPED
 
     override fun onDestroy() {
+        foreground.value = false
         // Destroyed without the user stopping (system or test teardown): keep the journal honest.
         if (attached) graph.sessions.let { s -> graph.appScope.launch { s.pause() } }
         detach()
@@ -147,12 +159,19 @@ class TrackingService : Service() {
         const val ACTION_RESUME = "nz.bushline.app.tracking.RESUME"
         const val ACTION_PAUSE = "nz.bushline.app.tracking.PAUSE"
         const val ACTION_STOP = "nz.bushline.app.tracking.STOP"
+        /** The session an action is meant for. It does nothing to another. */
+        private const val EXTRA_WALK = "nz.bushline.app.tracking.WALK"
 
-        fun intent(context: Context, action: String) = Intent(context, TrackingService::class.java).setAction(action)
+        private val foreground = MutableStateFlow(false)
+        /** Whether the service runs in the foreground. While it does, a paused walk can be carried on from anywhere. */
+        val inForeground: StateFlow<Boolean> = foreground.asStateFlow()
+
+        fun intent(context: Context, action: String, walk: String? = null): Intent =
+            Intent(context, TrackingService::class.java).setAction(action).putExtra(EXTRA_WALK, walk)
 
         /** Only from a visible UI action: the platform refuses location services started from the background. */
         fun startForeground(context: Context, action: String) = ContextCompat.startForegroundService(context, intent(context, action))
 
-        fun send(context: Context, action: String) { context.startService(intent(context, action)) }
+        fun send(context: Context, action: String, walk: String? = null) { context.startService(intent(context, action, walk)) }
     }
 }

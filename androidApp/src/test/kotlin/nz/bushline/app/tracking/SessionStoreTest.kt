@@ -145,6 +145,47 @@ class SessionStoreTest {
         assertNull("a stopped session is not recovered", third.state.value)
     }
 
+    @Test fun recoveryIsSettledWhateverItFinds() {
+        val none = store()
+        assertFalse(none.settled.isCompleted)
+        none.recover()
+        wait { none.settled.join() }
+        assertNull(none.state.value)
+
+        File(temp.root, "bad.btrack").writeText("not a journal")
+        File(temp.root, "current").writeText("bad.btrack\nWalk")
+        val bad = store()
+        bad.recover()
+        wait { bad.settled.join() }
+        assertNull(bad.state.value)
+
+        val first = store()
+        started(first)
+        wait { first.closeForTest() }
+        val again = store()
+        again.recover()
+        wait { again.settled.join() }
+        assertTrue(again.state.value!!.recovered)
+        wait { again.stop() }
+    }
+
+    @Test fun runsHaveTheTimesOfTheWalkUnderWay() {
+        val s = store()
+        assertTrue(wait { s.runs() }.isEmpty())
+        var token = started(s)
+        fun record(lon: Double) { clock.seconds += 4; wait { s.accept(fix(lon), token).join() } }
+        record(173.001)
+        record(173.0011)
+        wait { s.pause() }
+        token = wait { s.resume() }!!
+        record(173.0012)
+        val runs = wait { s.runs() }
+        assertEquals(listOf(2, 1), runs.map { it.size })
+        assertEquals(4_000L, runs[0][1].wallMillis - runs[0][0].wallMillis)
+        wait { s.stop() }
+        assertTrue(wait { s.runs() }.isEmpty())
+    }
+
     @Test fun rebootIsRecordedAsRebootNotRestart() {
         val first = store()
         started(first)

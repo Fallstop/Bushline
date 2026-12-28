@@ -61,7 +61,6 @@ import nz.bushline.app.tracking.FollowTone
 import nz.bushline.app.tracking.RecordingUi
 import nz.bushline.app.tracking.SectionChoice
 import nz.bushline.shared.format.Units
-import nz.bushline.shared.elevationpolicy.SourceKind
 import nz.bushline.shared.tracking.GapReason
 import nz.bushline.shared.tracking.SectionDefinition
 import nz.bushline.shared.tracking.SessionState
@@ -218,13 +217,7 @@ private fun SectionBar(ui: RecordingUi, trusted: Boolean) {
 @Composable
 private fun Profile(ui: RecordingUi, section: SectionDefinition, trusted: Boolean, live: LiveUi, line: List<List<LatLon>>) {
     // The same coordinate claims as the route and track pages make for the same geometry.
-    val route = live.yours.routes.firstOrNull { "route:${it.id}" == section.routeId }
-    val source = when {
-        section.routeId.startsWith("walk:") -> SourceKind.GNSS
-        !section.routeId.startsWith("route:") -> SourceKind.DOC_OUT_SR_4326
-        route?.imported != null || route?.legs?.any { it.mode == nz.bushline.shared.plan.LegMode.IMPORTED } == true -> SourceKind.DOCUMENTED_GEOMETRY
-        else -> SourceKind.MAP_SELECTION
-    }
+    val source = SectionChoice.source(section, live.yours.routes)
     val you = ui.lastAccepted?.let { if (ui.lengthMetres > 0) it.sectionTravelledMetres / ui.lengthMetres else 0.0 }
     ElevationSection(line, source, youFraction = you, youTrusted = trusted, compact = true)
 }

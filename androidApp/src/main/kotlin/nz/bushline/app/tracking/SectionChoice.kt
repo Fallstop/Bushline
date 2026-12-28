@@ -1,10 +1,13 @@
 package nz.bushline.app.tracking
 
 import nz.bushline.shared.doc.DocTrack
+import nz.bushline.shared.elevationpolicy.SourceKind
 import nz.bushline.shared.geo.Geodesy
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.geo.Polyline
+import nz.bushline.shared.plan.LegMode
 import nz.bushline.shared.plan.RoutePlanner
+import nz.bushline.shared.plan.SavedRoute
 import nz.bushline.shared.tracking.SectionDefinition
 import nz.bushline.shared.tracking.SectionMark
 import nz.bushline.shared.tracking.TrackVertex
@@ -54,6 +57,17 @@ object SectionChoice {
     }
 
     fun partId(index: Int) = "part-${index + 1}"
+
+    /** What a section's coordinates claim to be. [routes] are those saved, one of which it may be from. */
+    fun source(def: SectionDefinition, routes: List<SavedRoute>): SourceKind {
+        val route = routes.firstOrNull { "route:${it.id}" == def.routeId }
+        return when {
+            def.routeId.startsWith("walk:") -> SourceKind.GNSS
+            !def.routeId.startsWith("route:") -> SourceKind.DOC_OUT_SR_4326
+            route?.imported != null || route?.legs?.any { it.mode == LegMode.IMPORTED } == true -> SourceKind.DOCUMENTED_GEOMETRY
+            else -> SourceKind.MAP_SELECTION
+        }
+    }
 
     /** The section's own stretch of the part, in travel order, for drawing on the map. */
     fun line(def: SectionDefinition): List<LatLon> {
