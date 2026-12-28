@@ -32,11 +32,11 @@ pub fn Sheet.open(path: str) -> Sheet needs { std.sys.Fs } fails { carto.SourceE
 
 /// The year the edition was published, 0 where it does not say.
 pub fn Sheet.year(s: Sheet) -> u32 {
-    let word = "Published "
-    let .Some(at) = (try s.edition.find(word)).ok() else { return 0 }
-    let from = at + word.len()
-    if from + 4 > s.edition.len() { return 0 }
-    std.num.parse_u32(s.edition[from..from + 4]) ?? 0
+    let words = s.edition.split("Published ")
+    if words.len() < 2 { return 0 }
+    let after = std.bytes.of_str(words[1])
+    if after.len() < 4 { return 0 }
+    std.num.parse_u32(std.text.from_utf8_lossy(after[..4])) ?? 0
 }
 
 /// Red, green and blue of each pixel of a window, row by row.
@@ -72,7 +72,7 @@ pub fn Sheet.codes(folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys
 /// The code at the start of a sheet's file name, as in `BP25_GeoTifv1-05.tif`.
 priv fn sheet_code(name: str) -> Option<str> {
     if !name.ends_with(".tif") { return .None }
-    let .Some(end) = (try name.find("_GeoTif")).ok() else { return .None }
+    let end = name.find("_GeoTif") ?? return .None
     .Some(name[..end].clone())
 }
 

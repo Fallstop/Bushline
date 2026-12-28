@@ -11,7 +11,7 @@ priv enum TiffError {
     Damaged
     /// A way of packing that LINZ does not use.
     Compression(u32)
-    /// Samples of another size, in separate planes, or predicted in another way.
+    /// Samples of another number, size or meaning, in separate planes, or predicted in another way.
     Layout
     /// No place on the ground, or pixels that are not square.
     Ground
@@ -121,7 +121,10 @@ priv fn tiff_read(file: [u8]) -> Tiff fails { TiffError } {
     let tags = TiffTags { file, from: at + 2, count }
     let (width, height) = (tiff_one(tags, 256, 0)?.to_u32(), tiff_one(tags, 257, 0)?.to_u32())
     let samples = tiff_one(tags, 277, 1)?.to_u32()
-    if width == 0 || height == 0 || samples == 0 || samples > 4 { fail .Layout }
+    if width == 0 || height == 0 { fail .Layout }
+    // What the samples mean: 1 is grey from black to white, 2 red, green and blue.
+    let meaning = tiff_one(tags, 262, 0)?
+    if !(samples == 1 && meaning == 1 || samples == 3 && meaning == 2) { fail .Layout }
     let .Some(bits) = tiff_tag(tags, 258)? else { fail .Layout }
     for i in 0..bits.count { if tiff_whole(file, bits, i)? != 8 { fail .Layout } }
     // Planes: 1 is pixels side by side. Prediction: 1 is none, 2 the pixel before.

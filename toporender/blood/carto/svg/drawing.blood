@@ -13,22 +13,23 @@ pub fn Symbol.of_svg(svg: str, def: SymbolDef, sheet: StyleSheet) -> Symbol fail
     let s = xml.Scanner.new()
     s.push(std.bytes.of_str(svg))
     s.finish()
+    let root = svg_tag(mut s)?
+    if !root.named(s.buffer(), "svg") { fail svg_refused("a root that is not `svg`") }
+    let frame = svg_frame(root, s.buffer(), set)?
     let parts: Vec<Part> = []
-    let frame: Option<SvgFrame> = .None
-    while svg_tag(mut s)? is .Some(tag) {
+    if root.kind is .EmptyTag { return Symbol { parts } }
+    loop {
+        let tag = svg_tag(mut s)?
+        if tag.kind is .EndTag { return Symbol { parts } }
         let buf = s.buffer()
-        if frame is .Some(f) {
-            if svg_shape(tag, buf)? is .Some(path) {
-                let part = svg_part(f, move path, tag, buf, set)?
-                if part.fill.is_some() || part.stroke.is_some() { parts.push(part) }
-            }
-        } else {
-            if !tag.named(buf, "svg") { fail svg_refused("a root that is not `svg`") }
-            frame = .Some(svg_frame(tag, buf, set)?)
+        let shape = svg_shape(tag, buf)?
+        svg_only(tag, buf, SVG_KNOWN)?
+        if move shape is .Some(path) {
+            let part = svg_part(frame, move path, tag, buf, set)?
+            if part.fill.is_some() || part.stroke.is_some() { parts.push(part) }
         }
+        if tag.kind is .StartTag && !(svg_tag(mut s)?.kind is .EndTag) { fail svg_refused("an element within a shape") }
     }
-    if frame.is_none() { fail StyleError { why: "the drawing is empty" } }
-    Symbol { parts }
 }
 
 /// What a style sets of a drawing. Its attributes ask for these as `param(fill)`, `param(outline)` and
@@ -44,17 +45,16 @@ priv struct SvgSettings {
 
 priv fn svg_refused(what: str) -> StyleError { StyleError { why: "the drawing has $what, which symbols do not use" } }
 
-/// The next element that starts, whether or not it ends in the same tag.
-priv fn svg_tag(mut s: xml.Scanner) -> Option<xml.Token> fails { StyleError } {
+/// The next tag, whether it opens an element, closes one or does both.
+priv fn svg_tag(mut s: xml.Scanner) -> xml.Token fails { StyleError } {
     loop {
         let step = s.next() catch {
             xml.Error.Truncated { .. } => fail StyleError { why: "the drawing ends early" }
             _ => fail StyleError { why: "the drawing is not XML near byte ${s.offset()}" }
         }
         match step {
-            .Token(t) => if t.kind is .StartTag | .EmptyTag { return .Some(t) }
-            .NeedMore => fail StyleError { why: "the drawing ends early" }
-            .Eof => return .None
+            .Token(t) => if t.kind is .StartTag | .EmptyTag | .EndTag { return t }
+            .NeedMore | .Eof => fail StyleError { why: "the drawing ends early" }
         }
     }
 }
@@ -64,45 +64,46 @@ priv fn svg_tag(mut s: xml.Scanner) -> Option<xml.Token> fails { StyleError } {
 priv struct SvgFrame { x: f64, y: f64, scale: f64 }
 
 priv fn svg_frame(root: xml.Token, buf: [u8], set: SvgSettings) -> SvgFrame fails { StyleError } {
+    svg_only(root, buf, ["viewBox", "version"])?
     let .Some(view) = root.attr(buf, "viewBox") else { fail StyleError { why: "the drawing has no view box" } }
     let box: Vec<f64> = []
     for word in view.value(buf).replace(",", " ").split(" ") {
         if !word.is_empty() { box.push(svg_number(word)?) }
     }
-    let resized = root.attr(buf, "width").is_some() || root.attr(buf, "height").is_some()
-    if box.len() != 4 || box[0] != 0.0 || box[1] != 0.0 || !(box[2] > 0.0) || !(box[3] > 0.0) || resized {
-        fail svg_refused("a view box that is moved, empty or resized")
+    if box.len() != 4 || box[0] != 0.0 || box[1] != 0.0 || !(box[2] > 0.0) || !(box[3] > 0.0) {
+        fail svg_refused("a view box that is moved or empty")
     }
     SvgFrame { x: box[2] / 2.0, y: box[3] / 2.0, scale: (set.size ?? box[2]) / box[2] }
 }
 
+/// What a shape may say. The mitre limit is left to the map, which has one for all its lines.
+priv const SVG_KNOWN: [str; 21] = [
+    "d", "x", "y", "width", "height", "x1", "y1", "x2", "y2", "cx", "cy", "r", "fill", "fill-opacity", "fill-rule"
+    "stroke", "stroke-opacity", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit"
+]
+
 /// The path a shape stands for; none for one of no size.
 priv fn svg_shape(tag: xml.Token, buf: [u8]) -> Option<Path> fails { StyleError } {
-    for name in ["transform", "class", "style"] {
-        if tag.attr(buf, name).is_some() { fail svg_refused("the attribute `$name`") }
+    match std.text.from_utf8_lossy(tag.qualified(buf)) {
+        "path" => svg_path(svg_word(tag, buf, "d"))?
+        "line" => {
+            let from = Spot { x: svg_length(tag, buf, "x1")?, y: svg_length(tag, buf, "y1")? }
+            let to = Spot { x: svg_length(tag, buf, "x2")?, y: svg_length(tag, buf, "y2")? }
+            .Some(Path { verbs: [.Move, .Line], nodes: [from, to] })
+        }
+        "rect" => {
+            let w = svg_length(tag, buf, "width")?
+            let h = svg_length(tag, buf, "height")?
+            if w <= 0.0 || h <= 0.0 { return .None }
+            .Some(svg_single_path(Path.rect(svg_length(tag, buf, "x")?, svg_length(tag, buf, "y")?, w, h)))
+        }
+        "circle" => {
+            let r = svg_length(tag, buf, "r")?
+            if r <= 0.0 { return .None }
+            .Some(svg_circle(svg_length(tag, buf, "cx")?, svg_length(tag, buf, "cy")?, r)?)
+        }
+        other => fail svg_refused("the element `$other`")
     }
-    if tag.named(buf, "path") {
-        let .Some(d) = tag.attr(buf, "d") else { return .None }
-        return .Some(svg_single_path(Path.read(d.value(buf))?))
-    }
-    if tag.named(buf, "line") {
-        let from = Spot { x: svg_length(tag, buf, "x1")?, y: svg_length(tag, buf, "y1")? }
-        let to = Spot { x: svg_length(tag, buf, "x2")?, y: svg_length(tag, buf, "y2")? }
-        return .Some(Path { verbs: [.Move, .Line], nodes: [from, to] })
-    }
-    if tag.named(buf, "rect") {
-        if tag.attr(buf, "rx").is_some() || tag.attr(buf, "ry").is_some() { fail svg_refused("round corners") }
-        let w = svg_length(tag, buf, "width")?
-        let h = svg_length(tag, buf, "height")?
-        if w <= 0.0 || h <= 0.0 { return .None }
-        return .Some(svg_single_path(Path.rect(svg_length(tag, buf, "x")?, svg_length(tag, buf, "y")?, w, h)))
-    }
-    if tag.named(buf, "circle") {
-        let r = svg_length(tag, buf, "r")?
-        if r <= 0.0 { return .None }
-        return .Some(svg_circle(svg_length(tag, buf, "cx")?, svg_length(tag, buf, "cy")?, r)?)
-    }
-    fail svg_refused("the element `${std.text.from_utf8_lossy(tag.local(buf))}`")
 }
 
 priv fn svg_part(f: SvgFrame, move path: Path, tag: xml.Token, buf: [u8], set: SvgSettings) -> Part fails { StyleError } {
@@ -114,7 +115,7 @@ priv fn svg_part(f: SvgFrame, move path: Path, tag: xml.Token, buf: [u8], set: S
         let width = svg_width(tag, buf, set)?
         if width > 0.0 {
             stroke = .Some(Pen {
-                colour: svg_faded(colour, tag, buf, "stroke-opacity")
+                colour: svg_faded(colour, tag, buf, "stroke-opacity")?
                 width: width * f.scale
                 cap: match svg_word(tag, buf, "stroke-linecap") {
                     "" | "butt" => .Butt
@@ -134,7 +135,7 @@ priv fn svg_part(f: SvgFrame, move path: Path, tag: xml.Token, buf: [u8], set: S
     }
     Part {
         path
-        fill: if fill is .Some(colour) { .Some(svg_faded(colour, tag, buf, "fill-opacity")) } else { .None }
+        fill: if fill is .Some(colour) { .Some(svg_faded(colour, tag, buf, "fill-opacity")?) } else { .None }
         even_odd: fill.is_some() && svg_word(tag, buf, "fill-rule") == "evenodd"
         stroke
     }

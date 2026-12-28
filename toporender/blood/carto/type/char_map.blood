@@ -18,7 +18,7 @@ priv fn char_maps(file: [u8], cmap: topo.Span) -> Vec<CharMap> fails { FontError
         let encoding = font_u16(file, record + 2)?
         let unicode = platform == 0 || (platform == 3 && (encoding == 1 || encoding == 10))
         if !unicode { continue }
-        let start = cmap.start + font_u32(file, record + 4)?
+        let start = cmap.start.saturating_add(font_u32(file, record + 4)?)
         if font_u16(file, start)? != 4 { fail .Unsupported }
         font_span(file, start, font_u16(file, start + 2)?)?
         maps.push(CharMap { start, count: font_u16(file, start + 6)? / 2 })
@@ -27,7 +27,6 @@ priv fn char_maps(file: [u8], cmap: topo.Span) -> Vec<CharMap> fails { FontError
 }
 
 priv fn char_map_glyph(m: CharMap, file: [u8], character: u32) -> Option<u32> {
-    if character > 0xffff { return .None }
     char_map_look_up(m, file, character) ?? .None
 }
 

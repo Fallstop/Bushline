@@ -1,0 +1,75 @@
+namespace carto
+
+/// A place as `f32` holds it.
+@inline priv fn svg_single(x: f64, y: f64) -> Spot { Spot { x: x.to_f32().to_f64(), y: y.to_f32().to_f64() } }
+
+priv fn svg_single_path(move p: Path) -> Path {
+    for n in mut p.nodes { n = svg_single(n.x, n.y) }
+    p
+}
+
+/// The path of a `d`; none for one that draws nothing.
+priv fn svg_path(d: str) -> Option<Path> fails { StyleError } {
+    let p = svg_single_path(Path.read(d)?)
+    let last = topo.Verb.Close
+    for v in p.verbs {
+        let misplaced = if v is .Move { last is .Move } else { last is .Close }
+        if misplaced { fail svg_refused("a path with a move out of place") }
+        last = v
+    }
+    if p.verbs.len() < 2 { .None } else { .Some(p) }
+}
+
+/// A circle of four quarters. Each starts from where `f32` left the end of the one before, so the control points differ
+/// from an ideal circle's in the last places.
+priv fn svg_circle(x: f64, y: f64, r: f64) -> Path fails { StyleError } {
+    // The quarters of a wider one take more curves.
+    if r > 360.0 { fail svg_refused("a circle more than 720 units across") }
+    let p = Path { verbs: [.Move], nodes: [svg_single(x + r, y)] }
+    svg_quarter(mut p, svg_single(x, y + r), r)
+    svg_quarter(mut p, svg_single(x - r, y), r)
+    svg_quarter(mut p, svg_single(x, y - r), r)
+    svg_quarter(mut p, svg_single(x + r, y), r)
+    p.verbs.push(.Close)
+    p
+}
+
+/// A clockwise quarter of a circle of radius `r` from where the path is: one curve, or two where rounding has made it a
+/// little more than a quarter. The order of the sums is part of the maps. It is that of kurbo's arcs, Copyright 2019 the
+/// Kurbo Authors, Apache-2.0 or MIT: https://github.com/linebender/kurbo.
+priv fn svg_quarter(mut p: Path, to: Spot, r: f64) {
+    let from = p.nodes[p.nodes.len() - 1]
+    let half = Spot { x: (from.x - to.x) * 0.5, y: (from.y - to.y) * 0.5 }
+    let across = r * half.y
+    let along = r * half.x
+    let sum = across * across + along * along
+    let square = r * r
+    let k = ((square * square - sum) / sum).abs().sqrt()
+    let cx = k * across / r
+    let cy = -k * along / r
+    let start = atan2((half.y - cy) / r, (half.x - cx) / r)
+    let sweep = (atan2((-half.y - cy) / r, (-half.x - cx) / r) - start) % std.f64.TAU
+    if sweep < 0.0 { sweep += std.f64.TAU }
+    let curves = (3.999_999 * sweep * (1.0 / std.f64.TAU)).ceil()
+    let step = sweep / curves
+    let (s, c) = sin_cos((0.25 * step).abs())
+    let arm = 4.0 / 3.0 * (s / c)
+    let centre = Spot { x: cx + (from.x + to.x) * 0.5, y: cy + (from.y + to.y) * 0.5 }
+    for _ in 0..curves.to_u64() {
+        let end = start + step
+        let a = svg_spoke(r, start)
+        let b = svg_spoke(r, end)
+        let lead = svg_spoke(r, start + std.f64.HALF_PI)
+        let trail = svg_spoke(r, end + std.f64.HALF_PI)
+        p.verbs.push(.Cubic)
+        p.nodes.push(svg_single(centre.x + (a.x + arm * lead.x), centre.y + (a.y + arm * lead.y)))
+        p.nodes.push(svg_single(centre.x + (b.x - arm * trail.x), centre.y + (b.y - arm * trail.y)))
+        p.nodes.push(svg_single(centre.x + b.x, centre.y + b.y))
+        start = end
+    }
+}
+
+priv fn svg_spoke(r: f64, angle: f64) -> Spot {
+    let (s, c) = sin_cos(angle)
+    Spot { x: r * c, y: r * s }
+}

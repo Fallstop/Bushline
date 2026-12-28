@@ -36,8 +36,11 @@ pub fn Typeface.of(move file: Vec<u8>) -> Typeface fails { FontError } {
     let head = font_table(file, "head")?
     let maxp = font_table(file, "maxp")?
     let hhea = font_table(file, "hhea")?
+    let units_per_em = font_u16(file, head.start + 18)?
+    // The bounds that the format sets.
+    if units_per_em < 16 || units_per_em > 16_384 { fail .Damaged }
     Typeface {
-        units_per_em: font_u16(file, head.start + 18)?
+        units_per_em
         cap_height: font_cap_height(file)?
         glyph_count: font_u16(file, maxp.start + 4)?
         maps: char_maps(file, font_table(file, "cmap")?)?
@@ -97,7 +100,8 @@ priv fn font_table(file: [u8], tag: str) -> topo.Span fails { FontError } {
     fail .Missing
 }
 
-/// The `len` bytes from `start`, which must lie in the file.
+/// The `len` bytes from `start`, which must lie in the file. Whoever adds an offset from the file to a place does so with
+/// saturation, so that one too far is outside and not back at the front.
 priv fn font_span(file: [u8], start: u32, len: u32) -> topo.Span fails { FontError } {
     if start.to_u64() + len.to_u64() > file.len() { fail .Damaged }
     topo.Span { start, end: start + len }

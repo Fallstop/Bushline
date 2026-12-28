@@ -146,11 +146,17 @@ priv fn wkb_run(mut w: Wkb, n: u64, step: u64) -> WkbRun fails { GeometryError }
     }
 }
 
+/// Whether the box of a line touches `near`. It only grows from point to point, so the first ones often settle it.
 priv fn wkb_wanted(run: WkbRun, near: Option<topo.Box>) -> bool {
     let .Some(area) = near else { return true }
-    let b = BOX_NONE
-    for i in 0..run.bytes.len() / run.step { b = box_with(b, wkb_point(run, i)) }
-    box_touches(b, area)
+    let (n, b, done) = (run.bytes.len() / run.step, BOX_NONE, 0u64)
+    loop {
+        let end = std.num.min(done + 64, n)
+        for i in done..end { b = box_with(b, wkb_point(run, i)) }
+        if box_touches(b, area) { return true }
+        if end == n { return false }
+        done = end
+    }
 }
 
 priv fn wkb_keep(run: WkbRun, mut points: Vec<topo.Ground>) {

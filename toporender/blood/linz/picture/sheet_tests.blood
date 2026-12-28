@@ -28,8 +28,10 @@ test "a sheet says its place and edition, and gives its pixels" {
         assert s.code == "BP25" && s.width == 4 && s.height == 3 && s.pixel == 10.0
         assert s.corner == topo.Ground { x: 1_800_000.0, y: 5_400_000.0 }
         assert s.edition == "Edition 1.02 Published 2019" && s.year() == 2019
-        s.edition = "Edition 1.02"
-        assert s.year() == 0
+        for edition in ["Edition 1.02", "Published ", "Published 201", "Published 20\u{2019}19"] {
+            s.edition = edition.clone()
+            assert s.year() == 0
+        }
         assert s.rgb(1, 1, 2, 2)? == [pixels[i] for i in [15u64, 16, 17, 18, 19, 20, 27, 28, 29, 30, 31, 32]]
         assert (try s.rgb(3, 0, 2, 1)).err() is .Some(e) && e.why == "$path: the window reaches outside the picture"
         // A sheet of relief is no map sheet.
@@ -43,6 +45,14 @@ test "LINZ's index says where each sheet lies" {
     sql.push("alter table rivers add column sheet_code text")
     sql.push("update rivers set sheet_code = 'AS21/AS22,A' where fid = 30")
     sql.push("update rivers set sheet_code = 'BP25' where fid > 390")
+    // Two parts, the first with a hole.
+    let islands: Vec<u8> = []
+    put_package(mut islands, 0, 0)
+    put_head(mut islands, WKB_PLAIN, 6)
+    put_u32(mut islands, WKB_PLAIN, 2)
+    put_polygon(mut islands, WKB_PLAIN, [square(10.0, 10.0, 9.0), square(12.0, 12.0, 1.0)])
+    put_polygon(mut islands, WKB_PLAIN, [square(30.0, 5.0, 2.0)])
+    sql.push("update rivers set sheet_code = 'CI01', geom = x'${hex(islands[..])}' where fid = 100")
     provide { std.sys.SystemFs, std.sys.SystemEnv, Libm } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
@@ -50,8 +60,9 @@ test "LINZ's index says where each sheet lies" {
         let l = Library.open(dir.path(), [carto.Named { name: "maps", value: "a.gpkg" }])?
         defer Library.close(move l)
         let sheets = l.sheets("maps", "rivers")?
-        assert [s.code.clone() for s in sheets] == ["AS21AS22A", "BP25"]
+        assert [s.code.clone() for s in sheets] == ["AS21AS22A", "CI01", "BP25"]
         assert sheets[0].area == topo.Box { min_x: 2.0, min_y: 2.0, max_x: 3.0, max_y: 4.0 }
-        assert sheets[1].area == topo.Box { min_x: 39.0, min_y: 39.0, max_x: 40.0, max_y: 41.0 }
+        assert sheets[1].area == topo.Box { min_x: 10.0, min_y: 5.0, max_x: 32.0, max_y: 19.0 }
+        assert sheets[2].area == topo.Box { min_x: 39.0, min_y: 39.0, max_x: 40.0, max_y: 41.0 }
     }
 }

@@ -34,6 +34,28 @@ test "files that are not to be read are refused" {
     other = bytes.clone()
     other[59] = 2
     assert (try read_all(other[..])) is .Err(.Encoding)
+    // The table's page says it has more cells than it has room for.
+    other = bytes.clone()
+    other[512 + 3] = 0xff
+    assert (try read_all(other[..])) is .Err(.Damaged)
+    // Its one row says it is longer than the file.
+    other = bytes.clone()
+    let row = 512 + std.bytes.load_u16_be(bytes, 512 + 8).to_u64()
+    for i in 0..8u64 { other[row + i] = 0xff }
+    assert (try read_all(other[..])) is .Err(.Damaged)
+}
+
+test "a page is as long as the file says, less what a writer kept for itself" {
+    let sql: Vec<str> = ["pragma page_size = 65536", "create table t(id integer primary key, s text)", "insert into t values(1, printf('%200000d', 5))"]
+    let bytes = provide { std.sys.SystemFs, std.sys.SystemEnv } { made_by(sql)? }
+    assert pages_of(bytes)?.size == 65536 && read_all(bytes)? == 1
+    let small = b"SQLite format 3\x00\x02\x00".to_vec()
+    small.resize_u8(512, 0)
+    small[59] = 1
+    small[20] = 32
+    assert pages_of(small)?.usable == 480
+    small[20] = 33
+    assert (try pages_of(small)) is .Err(.NotSqlite)
 }
 
 /// How many rows the first table has, read whole.

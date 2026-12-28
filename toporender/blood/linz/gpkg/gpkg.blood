@@ -9,6 +9,8 @@ pub enum GpkgError {
     NoTable(str)
     /// A table whose key is not the rowid.
     NoKey(str)
+    /// A table without the column that the file says holds its shapes.
+    NoShape(str)
     /// A table without a spatial index.
     NoIndex(str)
     /// A projection that this reader does not know.
@@ -35,9 +37,11 @@ pub fn Reader.new() -> Reader {
 }
 
 /// Open the GeoPackage at `path`. A journal beside it means that a writer did not finish, which only SQLite can put
-/// right.
+/// right. An empty one is what a reader left.
 pub fn Gpkg.open(path: str) -> Gpkg needs { std.sys.Fs } fails { std.sys.IoError, GpkgError } {
-    for journal in ["$path-journal", "$path-wal"] { if std.sys.Fs.exists(journal)? { fail .Sqlite(.Unfinished) } }
+    for journal in ["$path-journal", "$path-wal"] {
+        if std.sys.Fs.exists(journal)? && std.sys.Fs.stat(journal)?.len > 0 { fail .Sqlite(.Unfinished) }
+    }
     let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))?
     match try catalogue_read(map.view_of()) {
         .Ok(catalogue) => Gpkg { map: move map, catalogue }
