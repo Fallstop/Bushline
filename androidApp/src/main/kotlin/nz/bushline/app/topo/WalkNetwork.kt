@@ -191,7 +191,7 @@ class WalkNetwork(
     private fun handleFor(n: WalkPack): Long {
         if (opened !== n) {
             if (handle != 0L) NetNative.close(handle)
-            // A build whose library predates the router has no such function.
+            // A build without the library has no such function.
             handle = try { NetNative.open(n.head) } catch (e: UnsatisfiedLinkError) { 0L }
             opened = n
         }

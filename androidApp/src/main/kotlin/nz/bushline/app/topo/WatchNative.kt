@@ -35,9 +35,7 @@ interface WatchDrawing {
 
 /** The real one, in the same library as the Topo renderer (toporender/blood/app). */
 internal object WatchNative : WatchDrawing {
-    override fun open(head: ByteArray): Long =
-        // A build whose library predates this has no such function.
-        if (!TopoNative.available) 0 else try { openKit(head) } catch (_: UnsatisfiedLinkError) { 0 }
+    override fun open(head: ByteArray): Long = if (TopoNative.available) openKit(head) else 0
 
     private external fun openKit(head: ByteArray): Long
     external override fun begin(kit: Long, level: Int): Boolean

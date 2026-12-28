@@ -41,5 +41,14 @@ library.seek(library.read().index(head) + len(head))
 library.write(hashlib.sha1(code).digest())
 ID
 rm "$symbols/code.so"
+
+# Kotlin finds its functions by name, and each only when it is first called.
+kotlin="$root/androidApp/src/main/kotlin"
+odd=$({
+    (cd "$kotlin" && grep -r --include='*.kt' ' external .*fun ' .) | sed -E 's|^\./(.*)\.kt:.* fun ([A-Za-z]+)\(.*|Java/\1/\2|; s|/|_|g'
+    "$bin/llvm-nm" --dynamic --defined-only "$symbols/$name" | sed -n 's/.* T Java_/Java_/p'
+} | sort | uniq -u)
+[ -z "$odd" ] || { echo "Only one of Kotlin and the library has:" "$odd" >&2; exit 1; }
+
 "$bin/llvm-strip" -o "$libs/$name" "$symbols/$name"
 ls -l "$libs"
