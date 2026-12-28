@@ -106,15 +106,10 @@ export function startData(release: api.Release, layer: (kind: DocKind | null) =>
     });
   } else load();
   if (!doc) docSettled();
-  // Place names (a megabyte, only for search) and the DOC guide (two, for pages and search) wait for
+  // Place names (a megabyte, only for search) and the DOC guide (three, for pages and search) wait for
   // the basemap on any link; search and a DOC page ask for them at once.
-  if (opensOnVector()) {
-    afterBasemap(wantPlaces, 20000);
-    afterBasemap(wantGuide, 20000);
-  } else {
-    wantPlaces();
-    wantGuide();
-  }
+  afterBasemap(wantPlaces, 20000);
+  afterBasemap(wantGuide, 20000);
   return background;
 }
 
