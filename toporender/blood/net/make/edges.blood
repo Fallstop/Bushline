@@ -1,0 +1,212 @@
+namespace net.make
+
+/// An edge before it is on the lattice: `Pieces.points` from `first` up to `last`, its junctions' places included.
+@derive(Copy)
+priv struct Piece {
+    priv a: u32
+    priv b: u32
+    /// The line it was cut from, or `NO_LINE`, and the stretch of it in metres.
+    priv line: u32
+    priv from: f64
+    priv to: f64
+    priv first: u32
+    priv last: u32
+    priv attr: net.Attr
+}
+
+priv const NO_LINE: u32 = std.u32.MAX
+
+/// Edges, and where their junctions are.
+priv struct Pieces { priv at: Vec<net.Ground>, priv pieces: Vec<Piece>, priv points: Vec<net.Ground> }
+
+priv fn piece_line(p: Pieces, i: u64) -> [net.Ground] from { p } { p.points[p.pieces[i].first.to_u64()..p.pieces[i].last.to_u64()] }
+
+priv fn length_order(a: Cut, b: Cut) -> Ordering { a.line.cmp(b.line).then(a.along.cmp(b.along)).then(a.site.cmp(b.site)) }
+
+/// Cuts every line at its junctions.
+priv fn pieces_of(l: Lines, move sites: Sites, tol: f64) -> Pieces {
+    let sets = sets_new(sites.at.len())
+    let cuts = move sites.cuts
+    for i in 0..l.lines.len().to_u32() {
+        cuts.push(Cut { line: i, along: 0.0, site: 2 * i })
+        cuts.push(Cut { line: i, along: length_of(l.line(i)), site: 2 * i + 1 })
+    }
+    cuts.sort_by { a, b => length_order(a, b) }
+    for i in 1..cuts.len() {
+        if cuts[i - 1].line == cuts[i].line && cuts[i].along - cuts[i - 1].along <= tol { sets_join(mut sets, cuts[i - 1].site, cuts[i].site) }
+    }
+    for i in 0..l.lines.len().to_u32() {
+        // A closed line's two ends are one junction.
+        let line = l.line(i)
+        if distance(line[0], line[line.len() - 1]) <= tol { sets_join(mut sets, 2 * i, 2 * i + 1) }
+    }
+    let out = Pieces { at: [], pieces: [], points: [] }
+    let numbers = Vec.filled<u32>(sites.at.len(), UNNUMBERED)
+    let from: u32 = 0
+    let from_along: f64 = 0.0
+    for i in 0..cuts.len() {
+        let c = cuts[i]
+        let root = sets_find(mut sets, c.site).to_u64()
+        if numbers[root] == UNNUMBERED {
+            numbers[root] = out.at.len().to_u32()
+            out.at.push(sites.at[root])
+        }
+        let to = numbers[root]
+        let begins = i == 0 || cuts[i - 1].line != c.line
+        if !begins && to == from && c.along - from_along <= tol { continue }
+        if !begins {
+            let first = out.points.len()
+            let n = cut_line(l.line(c.line), from_along, c.along, mut out.points)
+            if n < 2 {
+                out.points.truncate(first)
+                out.points.push(out.at[from.to_u64()])
+                out.points.push(out.at[to.to_u64()])
+            }
+            // The junction's place is the truth; the edge's shape ends on it.
+            let last = out.points.len()
+            out.points[first] = out.at[from.to_u64()]
+            out.points[last - 1] = out.at[to.to_u64()]
+            out.pieces.push(Piece { a: from, b: to, line: c.line, from: from_along, to: c.along, first: first.to_u32(), last: last.to_u32(), attr: l.lines[c.line.to_u64()].attr })
+        }
+        from = to
+        from_along = c.along
+    }
+    move out
+}
+
+priv const UNNUMBERED: u32 = std.u32.MAX
+
+/// The pieces at each junction, by number; one that begins and ends there is listed twice.
+priv struct Meets { priv from: Vec<u32>, priv pieces: Vec<u32> }
+
+priv fn meets_of(p: Pieces) -> Meets {
+    let from = Vec.filled<u32>(p.at.len() + 1, 0)
+    for e in p.pieces {
+        from[e.a.to_u64() + 1] += 1
+        from[e.b.to_u64() + 1] += 1
+    }
+    for i in 1..from.len() { from[i] += from[i - 1] }
+    let free = from.clone()
+    let pieces = Vec.filled<u32>(2 * p.pieces.len(), 0)
+    for i in 0..p.pieces.len() {
+        for n in [p.pieces[i].a, p.pieces[i].b] {
+            pieces[free[n.to_u64()].to_u64()] = i.to_u32()
+            free[n.to_u64()] += 1
+        }
+    }
+    Meets { from: move from, pieces: move pieces }
+}
+
+@inline priv fn meets_at(m: Meets, junction: u32) -> [u32] from { m } { m.pieces[m.from[junction.to_u64()].to_u64()..m.from[junction.to_u64() + 1].to_u64()] }
+
+/// Whether exactly two edges of the same kind meet at a junction, which is then no junction at all.
+priv fn passes_through(p: Pieces, m: Meets, junction: u32) -> bool {
+    let e = meets_at(m, junction)
+    e.len() == 2 && e[0] != e[1] && p.pieces[e[0].to_u64()].attr == p.pieces[e[1].to_u64()].attr
+}
+
+/// Joins edges through the junctions they only pass through.
+priv fn pieces_joined(p: Pieces) -> Pieces {
+    let m = meets_of(p)
+    let used = Vec.filled<bool>(p.pieces.len(), false)
+    let out = Pieces { at: p.at.clone(), pieces: [], points: Vec.with_capacity<net.Ground>(p.points.len()) }
+    for i in 0..p.pieces.len() {
+        for end in [p.pieces[i].a, p.pieces[i].b] {
+            if !used[i] && !passes_through(p, m, end) { join_chain(p, m, end, i.to_u32(), mut used, mut out) }
+        }
+    }
+    // What is left are rings with no junction on them: any point will do.
+    for i in 0..p.pieces.len() { if !used[i] { join_chain(p, m, p.pieces[i].a, i.to_u32(), mut used, mut out) } }
+    move out
+}
+
+/// The edge that begins at a junction with a piece and goes on through every junction it only passes through.
+priv fn join_chain(p: Pieces, m: Meets, start: u32, first: u32, mut used: Vec<bool>, mut out: Pieces) {
+    let begin = out.points.len()
+    let junction = start
+    let at = first
+    loop {
+        used[at.to_u64()] = true
+        let e = p.pieces[at.to_u64()]
+        let line = piece_line(p, at.to_u64())
+        let skip: u64 = if out.points.len() == begin { 0 } else { 1 }
+        if e.a == junction {
+            add_points(mut out.points, line[skip..])
+            junction = e.b
+        } else {
+            for i in skip..line.len() { out.points.push(line[line.len() - 1 - i]) }
+            junction = e.a
+        }
+        if junction == start || !passes_through(p, m, junction) { break }
+        let both = meets_at(m, junction)
+        let next = if both[0] != at { both[0] } else { both[1] }
+        if used[next.to_u64()] { break }
+        at = next
+    }
+    let e = p.pieces[first.to_u64()]
+    out.pieces.push(Piece { a: start, b: junction, line: e.line, from: 0.0, to: 0.0, first: begin.to_u32(), last: out.points.len().to_u32(), attr: e.attr })
+}
+
+/// Simplifies, moves onto the lattice and numbers the junctions still in use.
+priv fn pieces_finished(p: Pieces, move names: Vec<str>, o: Options, mut stats: Stats) -> net.write.Network {
+    let out = net.write.Network { nodes: [], edges: Vec.with_capacity<net.write.EdgeIn>(p.pieces.len()), points: [], names: move names }
+    let numbers = Vec.filled<u32>(p.at.len(), UNNUMBERED)
+    let kept: Vec<net.Ground> = []
+    let shaper = Shaper { keep: [], stack: [] }
+    let mid: Vec<net.Place> = []
+    for i in 0..p.pieces.len() {
+        let e = p.pieces[i]
+        let line = piece_line(p, i)
+        stats.km[e.attr.class.code().to_u64()] += length_of(line) / 1000.0
+        for n in [e.a, e.b] {
+            if numbers[n.to_u64()] == UNNUMBERED {
+                numbers[n.to_u64()] = out.nodes.len().to_u32()
+                out.nodes.push(o.grid.place(p.at[n.to_u64()]))
+            }
+        }
+        let first = o.grid.place(line[0])
+        let last = o.grid.place(line[line.len() - 1])
+        simplify(mut shaper, line, o.simplify, mut kept)
+        mid.clear()
+        for q in kept {
+            let place = o.grid.place(q)
+            if place != (if mid.is_empty() { first } else { mid[mid.len() - 1] }) { mid.push(place) }
+        }
+        while !mid.is_empty() && mid[mid.len() - 1] == last { mid.truncate(mid.len() - 1) }
+        out.add(numbers[e.a.to_u64()], numbers[e.b.to_u64()], e.attr, mid)
+    }
+    stats.points = out.points.len()
+    stats.junctions = out.nodes.len()
+    stats.edges = out.edges.len()
+    move out
+}
+
+priv struct Shaper { priv keep: Vec<bool>, priv stack: Vec<(u64, u64)> }
+
+/// Writes over `out` the points between a line's ends that it needs to stay within `tol`, after Douglas and Peucker.
+priv fn simplify(mut s: Shaper, line: [net.Ground], tol: f64, mut out: Vec<net.Ground>) {
+    out.clear()
+    if line.len() < 3 { return }
+    s.keep.clear()
+    for _ in line { s.keep.push(false) }
+    s.stack.push((0, line.len() - 1))
+    while !s.stack.is_empty() {
+        let (a, b) = s.stack[s.stack.len() - 1]
+        s.stack.truncate(s.stack.len() - 1)
+        let worst: u64 = 0
+        let far = tol
+        for i in a + 1..b {
+            let d = near_on(line[i], line[a], line[b]).square.sqrt()
+            if d > far {
+                worst = i
+                far = d
+            }
+        }
+        if worst > 0 {
+            s.keep[worst] = true
+            s.stack.push((a, worst))
+            s.stack.push((worst, b))
+        }
+    }
+    for i in 1..line.len() - 1 { if s.keep[i] { out.push(line[i]) } }
+}

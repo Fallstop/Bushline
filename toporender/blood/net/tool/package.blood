@@ -1,0 +1,6 @@
+/// Looks into walking networks and asks them questions, to hold this reader against another.
+Package {
+    name: "net.tool"
+    version: "0.1.0"
+    deps: [Dep { name: "net" }, Dep { name: "net.write" }]
+}

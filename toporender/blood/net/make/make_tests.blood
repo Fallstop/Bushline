@@ -1,0 +1,162 @@
+namespace net.make
+
+priv fn at(x: f64, y: f64) -> net.Ground { net.Ground { x, y } }
+
+/// A line of LINZ's of one kind.
+priv struct Drawn { priv class: net.Class, priv points: Vec<net.Ground> }
+
+priv fn drawn(class: net.Class, points: Vec<net.Ground>) -> Drawn { Drawn { class, points: points.clone() } }
+
+/// A network and its file.
+priv struct Made { priv built: Built, priv file: Vec<u8> }
+
+priv fn made(lines: Vec<Drawn>, barriers: Vec<Vec<net.Ground>>, tracks: Vec<Track>) -> Made fails { net.write.WriteError } {
+    let input = Input { lines: Lines.new(), names: [], barriers: Lines.new() }
+    for l in lines { input.lines.add(l.points, net.Attr { class: l.class, flags: net.FLAG_LINZ, name: net.NO_NAME }, 0.5) }
+    for b in barriers { input.barriers.add(b, net.Attr { class: .Off, flags: 0, name: net.NO_NAME }, 0.0) }
+    let o = Options.national()
+    let built = build(move input, tracks, o)
+    let file = built.network.file(o.grid, "2026-11-24T00:00:00Z", []) { raw => std.compress.zstd.compress(raw) }?
+    Made { built, file }
+}
+
+priv fn route(m: Made, from: net.Ground, to: net.Ground) -> net.Route fails { net.NetError } {
+    let g = net.Graph.new(net.Header.read(m.file)?)
+    let search = net.Search.new(g.header.grid, from, to, net.Profile.foot())
+    loop {
+        match search.run(g) {
+            .Done(route) => return route
+            .Need(tiles) => for tile in tiles {
+                let entry = g.header.tiles[tile.to_u64()]
+                g.insert(tile, m.file.view_of()[entry.offset..entry.offset + entry.len])?
+            }
+        }
+    }
+}
+
+/// The runs of a route as text: class and whole metres of each.
+priv fn runs(r: net.Route) -> str {
+    let out = ""
+    for run in r.runs { out.push("${if out.is_empty() { "" } else { ", " }}${run.class.name()} ${run.metres.round().to_i64()}") }
+    out
+}
+
+test "a line ending on another joins it" {
+    // The side track stops 0.3 m short of the main one, as digitised ends do.
+    let m = made([drawn(.FootTrack, [at(0.0, 0.0), at(1000.0, 0.0)]), drawn(.FootTrack, [at(400.0, 600.0), at(400.0, 0.3)])], [], [])?
+    assert m.built.stats.junctions == 4 && m.built.stats.edges == 3
+    assert runs(route(m, at(400.0, 600.0), at(1000.0, 0.0))?) == "foot track 1200"
+}
+
+test "lines that cross join unless a bridge is there" {
+    let cross = [drawn(.RoadSealed, [at(0.0, 0.0), at(1000.0, 0.0)]), drawn(.FootTrack, [at(500.0, -500.0), at(500.0, 500.0)])]
+    let m = made(cross.to_vec(), [], [])?
+    assert m.built.stats.crossings == 1 && m.built.stats.junctions == 5 && m.built.stats.edges == 4
+    assert runs(route(m, at(0.0, 0.0), at(500.0, 500.0))?) == "sealed road 500, foot track 500"
+
+    let apart = made(cross.to_vec(), [[at(480.0, 0.0), at(520.0, 0.0)]], [])?
+    assert apart.built.stats.crossings == 0 && apart.built.stats.separated == 1 && apart.built.stats.edges == 2
+    // With no way between them the leg takes one line and a straight stretch; it never turns from one onto the other.
+    let r = route(apart, at(0.0, 0.0), at(500.0, 500.0))?
+    assert !(r.runs.any { run => run.class is .RoadSealed } && r.runs.any { run => run.class is .FootTrack })
+    assert r.runs.any { run => run.class is .Off && run.metres > 400.0 }
+}
+
+test "a shared point that neither line ends at is a junction" {
+    let m = made([
+        drawn(.RoadSealed, [at(0.0, 0.0), at(500.0, 0.0), at(1000.0, 0.0)])
+        drawn(.RoadMetalled, [at(500.0, -500.0), at(500.0, 0.0), at(500.0, 500.0)])
+    ], [], [])?
+    assert m.built.stats.junctions == 5 && m.built.stats.edges == 4
+}
+
+test "lines of one kind end to end become one edge" {
+    let m = made([
+        drawn(.FootTrack, [at(0.0, 0.0), at(300.0, 40.0)])
+        drawn(.FootTrack, [at(300.0, 40.0), at(600.0, 0.0)])
+        drawn(.RoadSealed, [at(600.0, 0.0), at(900.0, 0.0)])
+    ], [], [])?
+    assert m.built.stats.junctions == 3 && m.built.stats.edges == 2
+    assert m.built.network.points == [net.Place { x: 600, y: 80 }]
+}
+
+test "a ring with no junction on it is one edge" {
+    let m = made([
+        drawn(.FootTrack, [at(0.0, 0.0), at(300.0, 0.0)])
+        drawn(.FootTrack, [at(300.0, 0.0), at(300.0, 300.0)])
+        drawn(.FootTrack, [at(300.0, 300.0), at(0.0, 0.0)])
+    ], [], [])?
+    assert m.built.stats.junctions == 1 && m.built.stats.edges == 1 && m.built.stats.points == 2
+}
+
+test "ramps off a motorway are motorway but its end is not" {
+    let m = made([
+        drawn(.Motorway, [at(0.0, 0.0), at(1000.0, 0.0)])
+        drawn(.Motorway, [at(1000.0, 0.0), at(2000.0, 0.0)])
+        // A ramp leaving the fork between the two carriageway pieces.
+        drawn(.Highway, [at(1000.0, 0.0), at(1300.0, 150.0)])
+        drawn(.RoadSealed, [at(1300.0, 150.0), at(1300.0, 600.0)])
+        // Where the motorway stops, the highway carries on as a road.
+        drawn(.Highway, [at(2000.0, 0.0), at(5000.0, 0.0)])
+    ], [], [])?
+    assert m.built.stats.ramps == 1
+    assert m.built.stats.km[net.Class.Highway.code().to_u64()].round() == 3.0
+}
+
+test "where a dual carriageway motorway ends the highway beyond stays a highway" {
+    let m = made([
+        // Two carriageways arriving side by side at the motorway's end.
+        drawn(.Motorway, [at(0.0, 10.0), at(900.0, 10.0), at(1000.0, 0.0)])
+        drawn(.Motorway, [at(0.0, -10.0), at(900.0, -10.0), at(1000.0, 0.0)])
+        drawn(.Highway, [at(1000.0, 0.0), at(1500.0, 0.0)])
+    ], [], [])?
+    assert m.built.stats.ramps == 0
+}
+
+priv fn track(name: str, closed: bool, points: Vec<net.Ground>) -> Track { Track { name: name.clone(), category: 2, closed, parts: [points.clone()] } }
+
+test "DOC names the line it follows and adds what LINZ lacks" {
+    // DOC's line shadows the LINZ track 8 m to the side, then carries on 400 m past its end.
+    let m = made([drawn(.FootTrack, [at(0.0, 0.0), at(1000.0, 0.0)])], [], [track("Ridge Track", false, [at(0.0, 8.0), at(1000.0, 8.0), at(1400.0, 8.0)])])?
+    assert m.built.stats.doc_edges == 1
+    assert (m.built.stats.doc_added_km - 0.4).abs() < 0.03
+    let r = route(m, at(0.0, 0.0), at(1400.0, 8.0))?
+    assert r.followed
+    for run in r.runs { assert run.class is .FootTrack && run.name == .Some("Ridge Track") }
+    assert (r.metres - 1400.0).abs() < 15.0
+    // The stretch DOC shares is LINZ's line: the route lies on it, not 8 m off.
+    assert r.line()[0] == at(0.0, 0.0)
+    assert r.runs[0].flags & net.FLAG_DOC != 0 && r.runs[0].flags & net.FLAG_LINZ != 0
+}
+
+test "a closed DOC track says it is closed unless it is a road" {
+    let cases = [(net.Class.FootTrack, false, false), (.FootTrack, true, true), (.VehicleTrack, true, true), (.RoadMetalled, true, false)]
+    for (class, closed, wanted) in cases {
+        let m = made([drawn(class, [at(0.0, 0.0), at(1000.0, 0.0)])], [], [track("Slip Track", closed, [at(0.0, 3.0), at(1000.0, 3.0)])])?
+        let r = route(m, at(0.0, 0.0), at(1000.0, 0.0))?
+        assert (r.runs[0].flags & net.FLAG_CLOSED != 0) == wanted
+    }
+}
+
+test "DOC bridges a gap LINZ left between two tracks" {
+    // LINZ drew the track in two pieces 45 m apart; DOC's record runs through.
+    let lines = [drawn(.FootTrack, [at(0.0, 0.0), at(500.0, 0.0)]), drawn(.FootTrack, [at(545.0, 0.0), at(1000.0, 0.0)])]
+    let without = route(made(lines.to_vec(), [], [])?, at(0.0, 0.0), at(1000.0, 0.0))?
+    assert !without.runs.all { run => run.class is .FootTrack }
+    let r = route(made(lines.to_vec(), [], [track("Through Track", false, [at(0.0, 5.0), at(1000.0, 5.0)])])?, at(0.0, 0.0), at(1000.0, 0.0))?
+    assert r.followed && r.runs.all { run => run.class is .FootTrack }
+    assert (r.metres - 1000.0).abs() < 2.0
+}
+
+test "track ends that stop either side of a hut are linked by a straight stretch" {
+    // 36 m between the two ends, as either side of Blyth Hut.
+    let m = made([drawn(.FootTrack, [at(0.0, 0.0), at(800.0, 0.0)]), drawn(.FootTrack, [at(836.0, 0.0), at(1500.0, 0.0)])], [], [])?
+    assert m.built.stats.links == 1
+    assert runs(route(m, at(0.0, 0.0), at(1500.0, 0.0))?) == "foot track 800, off the network 36, foot track 664"
+    // Two road ends the same distance apart are two culs-de-sac.
+    let roads = made([drawn(.RoadSealed, [at(0.0, 0.0), at(800.0, 0.0)]), drawn(.RoadSealed, [at(836.0, 0.0), at(1500.0, 0.0)])], [], [])?
+    assert roads.built.stats.links == 0
+    // Nor is a track so short that its own ends are that near.
+    let short = made([drawn(.FootTrack, [at(0.0, 0.0), at(30.0, 0.0)])], [], [])?
+    assert short.built.stats.links == 0
+}

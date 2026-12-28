@@ -1,0 +1,48 @@
+namespace net
+
+/// Why a network file or a tile of it was refused.
+@derive(Copy, Eq, Show)
+pub enum NetError {
+    NotANetwork
+    /// A format this reader does not know.
+    Version(u64)
+    Truncated
+    /// A varint longer than 64 bits.
+    LongVarint
+    /// A list longer than the bytes that should hold it.
+    Implausible
+    /// A number outside the range of its field.
+    OutOfRange
+    BadGrid
+    /// Tiles that do not follow one another by rows.
+    BadIndex
+    UnknownClass(u64)
+    NotText
+    /// An edge that names a junction, an attribute or a tile there is none of.
+    Dangling
+    /// Bytes after the last shape.
+    TrailingData
+    /// No tile of this number.
+    NoSuchTile(u32)
+    Compression(std.compress.zstd.Error)
+}
+
+/// What to tell someone.
+pub fn NetError.text(e: NetError) -> str {
+    match e {
+        .NotANetwork => "not a network file"
+        .Version(found) => "network version $found is not supported (expected $VERSION)"
+        .Truncated => "network data is truncated"
+        .LongVarint => "network varint is too long"
+        .Implausible => "network count exceeds the data that follows"
+        .OutOfRange => "network number is out of range"
+        .BadGrid => "network grid is not usable"
+        .BadIndex => "network tiles are out of order"
+        .UnknownClass(class) => "unknown edge class $class"
+        .NotText => "network text is not UTF-8"
+        .Dangling => "network tile points at something that is not in the file"
+        .TrailingData => "network tile has trailing data"
+        .NoSuchTile(tile) => "network has no tile $tile"
+        .Compression(why) => "network tile: $why"
+    }
+}

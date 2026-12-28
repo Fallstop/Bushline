@@ -31,7 +31,7 @@ The [tile API](../docs/tile-api.md) and the pack files must be accessible under 
 
 ## Develop
 
-Use Node 24, pnpm, Clang 20 or newer, Rust 1.100 or newer with the `wasm32-unknown-unknown` target, and `wasm-bindgen-cli` matching the version of `wasm-bindgen` in `../toporender/Cargo.lock`. An older Rust will do where `wasm-ld` 23 or newer is on the path. `pnpm topo` fetches the pinned Blood compiler unless the same version is on the path. Run these commands here in `web/`.
+Use Node 24, pnpm, Clang 18 or newer, a `wasm-ld` no older than it (Rust brings one), Rust with the `wasm32-unknown-unknown` target, and `wasm-bindgen-cli` matching the version of `wasm-bindgen` in `../toporender/Cargo.lock`. `pnpm topo` fetches the pinned Blood compiler unless the same version is on the path. Run these commands here in `web/`.
 
 ```sh
 pnpm install --frozen-lockfile

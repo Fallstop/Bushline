@@ -1,0 +1,91 @@
+namespace net
+
+/// A stretch of the way over one kind of line.
+pub struct Run {
+    pub class: Class
+    pub flags: u8
+    pub name: Option<str>
+    pub points: Vec<Ground>
+    pub metres: f64
+}
+
+/// A way as runs of one kind of line each.
+pub struct Route {
+    pub runs: Vec<Run>
+    pub metres: f64
+    /// False when no way along the network beat the straight line.
+    pub followed: bool
+}
+
+/// The whole way as one line, shared points written once.
+pub fn Route.line(r: Route) -> Vec<Ground> {
+    let out: Vec<Ground> = []
+    for run in r.runs {
+        let first: u64 = if out.is_empty() { 0 } else { 1 }
+        for i in first..run.points.len() { out.push(run.points[i]) }
+    }
+    out
+}
+
+/// Builds a route piece by piece, joining pieces of the same kind.
+priv struct Builder { priv grid: Grid, priv runs: Vec<Run> }
+
+/// The straight stretch between two points.
+priv fn build_off(mut b: Builder, from: Spot, to: Spot) {
+    // Under half a metre is the point sitting on the line, not a stretch off it.
+    if hypot(from.x - to.x, from.y - to.y) * b.grid.quantum >= 0.5 { build_run(mut b, .Off, 0, .None, [from, to]) }
+}
+
+/// A piece of a line of the network.
+priv fn build_run(mut b: Builder, class: Class, flags: u8, name: Option<str>, line: [Spot]) {
+    let metres: f64 = 0.0
+    for i in 1..line.len() {
+        let p = line[i - 1].to_ground(b.grid)
+        let q = line[i].to_ground(b.grid)
+        metres += hypot(p.x - q.x, p.y - q.y)
+    }
+    if metres == 0.0 { return }
+    let joins = if b.runs.is_empty() { false } else {
+        let last = b.runs.len() - 1
+        b.runs[last].class == class && b.runs[last].flags == flags && b.runs[last].name == name
+    }
+    if !joins { b.runs.push(Run { class, flags, name: name.clone(), points: [], metres: 0.0 }) }
+    let last = b.runs.len() - 1
+    let shared: u64 = if joins { 1 } else { 0 }
+    for i in shared..line.len() { b.runs[last].points.push(line[i].to_ground(b.grid)) }
+    b.runs[last].metres += metres
+}
+
+priv fn build_route(move b: Builder, followed: bool) -> Route {
+    // A way of no runs is minus nought metres long, as it always was on the wire.
+    let metres: f64 = -0.0
+    for run in b.runs { metres += run.metres }
+    Route { runs: move b.runs, metres, followed }
+}
+
+/// Writes over `out` the part of a line between two distances along it, in steps, in the direction from `from` to `to`.
+priv fn cut(line: [Place], from: f64, to: f64, mut out: Vec<Spot>) {
+    out.clear()
+    let low = from.min(to)
+    let high = from.max(to)
+    let run: f64 = 0.0
+    for i in 1..line.len() {
+        let a = place_spot(line[i - 1])
+        let b = place_spot(line[i])
+        let len = step_len(line[i - 1], line[i])
+        let start = run
+        run = start + len
+        if run < low || start > high || len == 0.0 { continue }
+        if out.is_empty() { out.push(between(a, b, (low - start) / len)) }
+        let p = between(a, b, (high.min(run) - start) / len)
+        if out[out.len() - 1] != p { out.push(p) }
+    }
+    if out.len() == 1 { out.push(out[0]) }
+    if from > to { out.reverse() }
+}
+
+/// The point at part `t` of the way from `a` to `b`.
+@inline priv fn between(a: Spot, b: Spot, part: f64) -> Spot {
+    let t = clamp_unit(part)
+    Spot { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
+}

@@ -2,7 +2,7 @@ Parts of the vector Topo renderer
 
 Bushline's Topo map is drawn by its own renderer, which is written in Blood and has parts of Blood's standard library and runtime compiled into it. Walking distances along roads and tracks are read with ruzstd.
 
-- Blood 0.0.19: Copyright (c) 2026 Anomaly. https://github.com/anomalyco/blood
+- Blood 0.0.25: Copyright (c) 2026 Anomaly. https://github.com/anomalyco/blood
 - musl, from which the fused multiply-add and remainder of Blood's WebAssembly runtime are derived: Copyright © 2005-2020 Rich Felker, et al. https://musl.libc.org/
 - ruzstd 0.9.1: Copyright (c) 2019 Moritz Borcherding. https://github.com/KillingSpark/zstd-rs
 
@@ -26,7 +26,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Blood's logarithms and exponentials use constants from FDLIBM, https://www.netlib.org/fdlibm/:
+Blood's arc tangents, logarithms and exponentials use constants from FDLIBM, https://www.netlib.org/fdlibm/:
 
 Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
 

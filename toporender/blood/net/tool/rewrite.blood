@@ -1,0 +1,49 @@
+namespace net.tool
+
+/// A tile of a file as what it was written from.
+pub fn data_of(header: net.Header, index: u32, tile: net.Tile) -> net.write.TileData {
+    let data = net.write.TileData.new(header.tiles[index.to_u64()].key)
+    for p in tile.nodes { data.nodes.push(p) }
+    for a in tile.attrs { data.attrs.push(a) }
+    for name in tile.names { data.names.push(name.clone()) }
+    for f in tile.foreign { data.foreign.push(net.write.ForeignData { key: header.tiles[f.id.tile.to_u64()].key, node: f.id.node, at: f.at }) }
+    let line: Vec<net.Place> = []
+    for i in 0..tile.edges.len() {
+        let e = tile.edges[i]
+        tile.line(i.to_u32(), mut line)
+        let from = data.points.len().to_u32()
+        for j in 1..line.len() - 1 { data.points.push(line[j]) }
+        let b: net.write.Far = if e.b & net.FOREIGN != 0 { .Foreign(e.b & ~net.FOREIGN) } else { .Local(e.b) }
+        data.edges.push(net.write.EdgeData { a: e.a, b, attr: e.attr, from, to: data.points.len().to_u32() })
+    }
+    data
+}
+
+/// Writes every tile of a file again and says how many come out as they were, before compression, and what
+/// compressing them here would take.
+priv fn rewrite(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, net.NetError, net.write.WriteError } {
+    let file = std.sys.Fs.read(path)?
+    let header = net.Header.read(file)?
+    let unpacker = net.Unpacker.new()
+    let scratch = std.compress.zstd.CompressScratch.new()
+    let same: u64 = 0
+    let bytes: u64 = 0
+    let before: u64 = 0
+    let after: u64 = 0
+    let blocks: Vec<net.write.Block> = []
+    for i in 0..header.tiles.len() {
+        let index = i.to_u32()
+        let block = block_of(file, header, index)
+        let tile = net.Tile.decode(header, index, block, mut unpacker)?
+        let again = data_of(header, index, tile).bytes(header.grid)?
+        if again.view_of().eq(unpacker.raw(block)?) { same += 1 }
+        bytes += again.len()
+        before += block.len()
+        after += std.compress.zstd.compress_with_scratch(again, mut scratch).len()
+        blocks.push(net.write.Block { key: header.tiles[i].key, bytes: block.to_vec() })
+    }
+    let whole = net.write.write_file(header.grid, header.built, header.sources, move blocks)?
+    std.sys.Stdio.write_out("tiles written the same: $same of ${header.tiles.len()}\n")?
+    std.sys.Stdio.write_out("file made of its own blocks the same: ${whole.view_of().eq(file)}\n")?
+    std.sys.Stdio.write_out("$bytes bytes raw, $before compressed in the file, $after compressed here\n")?
+}

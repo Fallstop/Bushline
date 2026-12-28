@@ -1,0 +1,42 @@
+namespace net
+
+/// Two junctions a step apart and a foot track between them. In turn: junctions, those of other tiles, kinds of line,
+/// names, edges, and how many points each edge has.
+priv const TINY: [u8; 14] = b"\x02\x00\x01\x00\x01\x00\x01\x00\x00\x01\x00\x04\x00\x00"
+
+priv fn tiny(raw: [u8]) -> Tile fails { NetError } {
+    let entry = TileEntry { key: TileKey { x: 3, y: 5 }, offset: 0, len: 0 }
+    let header = Header { grid: Grid { quantum: 0.5, tile: 2000 }, built: "", sources: [], tiles: [entry] }
+    Tile.decode(header, 0, std.compress.zstd.compress(raw), mut Unpacker.new())?
+}
+
+test "a tile is read from its bytes" {
+    let t = tiny(TINY)?
+    assert t.nodes == [Place { x: 6000, y: 10_000 }, Place { x: 6001, y: 10_000 }]
+    assert t.edges.len() == 1 && t.edges[0].len == 0.5
+    assert t.far(0, t.edges[0]) == NodeId { tile: 0, node: 1 }
+    assert t.arcs_at(0).eq([0]) && t.arcs_at(1).eq([1])
+    assert t.attrs[0].class == .FootTrack && t.name(t.attrs[0]) == .None
+}
+
+test "a tile that says what cannot be is refused" {
+    let cases: [(u64, u8, NetError); 9] = [
+        (0, 200, .Implausible)   // junctions
+        (5, 11, .UnknownClass(11))
+        (10, 2, .Dangling)       // an edge from the third of two junctions
+        (11, 8, .Dangling)       // to the third
+        (11, 2, .Dangling)       // to the one before the first
+        (11, 1, .Dangling)       // to the first of no junctions of other tiles
+        (12, 1, .Dangling)       // of the second of one kind of line
+        (13, 1, .Implausible)    // through a point that is not there
+        (9, 0, .TrailingData)    // no edges, and then bytes of one
+    ]
+    for (at, byte, why) in cases {
+        let raw = TINY[..].to_vec()
+        raw[at] = byte
+        match try tiny(raw) { .Ok(_) => assert false, .Err(e) => assert e == why }
+    }
+    let longer = TINY[..].to_vec()
+    longer.push(0)
+    assert (try tiny(longer)) is .Err(.TrailingData)
+}

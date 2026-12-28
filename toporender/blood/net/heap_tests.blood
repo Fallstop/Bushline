@@ -1,0 +1,48 @@
+namespace net
+
+test "junctions of equal cost leave the heap in the order they always have" {
+    // What a standard binary heap makes of the same pushes and pops: ties decide between ways of one cost.
+    let wanted: Vec<u32> = [0, 3, 2, 10, 12, 18, 15, 17, 24, 5, 9, 29, 23, 11, 19, 38, 22, 34, 47, 43, 48, 51, 57, 58, 46, 45, 8, 16, 54, 7, 27, 28, 55, 49, 44, 30, 40]
+    let heap: Vec<Open> = []
+    let left: Vec<u32> = []
+    let state: u64 = 7
+    for i in 0..60 {
+        state = heap_test_next(state)
+        if state % 5 < 3 {
+            state = heap_test_next(state)
+            heap_push(mut heap, Open { f: (state % 16).to_f64(), g: 0.0, id: NodeId { tile: 0, node: i.to_u32() } })
+        } else if !heap.is_empty() {
+            left.push(heap[0].id.node)
+            heap_pop(mut heap)
+        }
+    }
+    while !heap.is_empty() {
+        left.push(heap[0].id.node)
+        heap_pop(mut heap)
+    }
+    assert left == wanted
+}
+
+priv fn heap_test_next(state: u64) -> u64 {
+    let r = state
+    r ^= r << 13
+    r ^= r >> 7
+    r ^ r << 17
+}
+
+test "the least comes out first" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let heap: Vec<Open> = []
+    let kept: Vec<f64> = []
+    for i in 0..300 {
+        let f = rng.unit()
+        kept.push(f)
+        heap_push(mut heap, Open { f, g: 0.0, id: NodeId { tile: 0, node: i.to_u32() } })
+    }
+    kept.sort_by { a, b => a.cmp(b) }
+    for f in kept {
+        assert heap[0].f == f
+        heap_pop(mut heap)
+    }
+    assert heap.is_empty()
+}

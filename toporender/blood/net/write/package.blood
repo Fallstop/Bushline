@@ -1,0 +1,6 @@
+/// Writing a network file: cutting a network into tiles, and turning them into bytes that `net` reads.
+Package {
+    name: "net.write"
+    version: "0.1.0"
+    deps: [Dep { name: "net" }]
+}

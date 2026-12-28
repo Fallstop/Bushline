@@ -1,0 +1,111 @@
+namespace net.write
+
+/// Appends `v` seven bits to a byte, lowest first.
+priv fn put_uint(mut out: std.bytes.Bytes, v: u64) {
+    let rest = v
+    while rest >= 128 {
+        out.push_byte((rest & 127 | 128).to_u8())
+        rest >>= 7
+    }
+    out.push_byte(rest.to_u8())
+}
+
+priv fn zigzag(v: i64) -> u64 { ((v << 1) ^ (v >> 63)).to_u64() }
+
+/// Appends the step from one whole number to another.
+priv fn put_step(mut out: std.bytes.Bytes, from: i32, to: i32) { put_uint(mut out, zigzag(to.to_i64() - from.to_i64())) }
+
+priv fn put_text(mut out: std.bytes.Bytes, s: str) {
+    put_uint(mut out, s.len())
+    out.push_str(s)
+}
+
+/// A tile as bytes, before compression.
+pub fn TileData.bytes(t: TileData, grid: net.Grid) -> std.bytes.Bytes fails { WriteError } {
+    let out = std.bytes.Bytes.new()
+    let corner = grid.corner(t.key)
+    if t.nodes.len() > net.MAX_JUNCTIONS.to_u64() { fail .TooManyJunctions(t.key) }
+    put_uint(mut out, t.nodes.len())
+    let last: u64 = 0
+    for p in t.nodes {
+        let code = grid.morton(p)
+        if grid.key(p) != t.key || code < last { fail .BadJunctions(t.key) }
+        put_uint(mut out, code - last)
+        last = code
+    }
+    put_uint(mut out, t.foreign.len())
+    for f in t.foreign {
+        put_step(mut out, t.key.x, f.key.x)
+        put_step(mut out, t.key.y, f.key.y)
+        put_uint(mut out, f.node.to_u64())
+        put_step(mut out, corner.x, f.at.x)
+        put_step(mut out, corner.y, f.at.y)
+    }
+    put_uint(mut out, t.attrs.len())
+    for a in t.attrs {
+        put_uint(mut out, a.class.code().to_u64())
+        put_uint(mut out, a.flags.to_u64())
+        put_uint(mut out, if a.name == net.NO_NAME { 0 } else { a.name.to_u64() + 1 })
+    }
+    put_uint(mut out, t.names.len())
+    for name in t.names { put_text(mut out, name) }
+    put_edges(mut out, t)?
+    out
+}
+
+/// Columns: ends and attributes, then how many points lie between each edge's junctions, then those points as
+/// steps from the one before.
+priv fn put_edges(mut out: std.bytes.Bytes, t: TileData) fails { WriteError } {
+    put_uint(mut out, t.edges.len())
+    let a: u32 = 0
+    for e in t.edges {
+        if e.a < a { fail .BadEdges(t.key) }
+        put_uint(mut out, (e.a - a).to_u64())
+        a = e.a
+        match e.b {
+            .Foreign(i) => put_uint(mut out, i.to_u64() << 1 | 1)
+            .Local(b) => put_uint(mut out, zigzag(b.to_i64() - a.to_i64()) << 1)
+        }
+        put_uint(mut out, e.attr.to_u64())
+    }
+    for e in t.edges { put_uint(mut out, (e.to - e.from).to_u64()) }
+    for e in t.edges {
+        let p = t.nodes[e.a.to_u64()]
+        for q in t.points.view_of()[e.from.to_u64()..e.to.to_u64()] {
+            put_step(mut out, p.x, q.x)
+            put_step(mut out, p.y, q.y)
+            p = q
+        }
+    }
+}
+
+/// A tile's compressed bytes.
+pub struct Block { pub key: net.TileKey, pub bytes: Vec<u8> }
+
+/// The whole file from its tiles, which are written by rows.
+pub fn write_file(grid: net.Grid, built: str, sources: Vec<str>, move tiles: Vec<Block>) -> Vec<u8> fails { WriteError } {
+    tiles.sort_by { a, b => if a.key.y == b.key.y { a.key.x.cmp(b.key.x) } else { a.key.y.cmp(b.key.y) } }
+    let head = std.bytes.Bytes.new()
+    put_uint(mut head, net.VERSION)
+    head.push_u64_le(grid.quantum.to_bits())
+    put_uint(mut head, grid.tile.to_u64())
+    put_text(mut head, built)
+    put_uint(mut head, sources.len())
+    for source in sources { put_text(mut head, source) }
+    put_uint(mut head, tiles.len())
+    let last = net.TileKey { x: 0, y: 0 }
+    for tile in tiles {
+        put_step(mut head, last.x, tile.key.x)
+        put_step(mut head, last.y, tile.key.y)
+        put_uint(mut head, tile.bytes.len())
+        last = tile.key
+    }
+    let len = net.PREFIX + head.len()
+    if len > std.u32.MAX.to_u64() { fail .TooLong }
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(net.MAGIC)
+    out.push_u32_le(len.to_u32())
+    out.push_bytes(head)
+    for tile in tiles { out.push_bytes(tile.bytes) }
+    out.into_vec()
+}

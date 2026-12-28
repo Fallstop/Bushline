@@ -1,0 +1,49 @@
+namespace net
+
+/// What `wire_uint` does, a byte at a time.
+priv fn uint_plain(mut w: Wire) -> u64 fails { NetError } {
+    let value: u64 = 0
+    for i in 0..10 {
+        if w.at >= w.bytes.len() { fail .Truncated }
+        let b = w.bytes[w.at].to_u64()
+        w.at += 1
+        value |= (b & 127) << (7 * i)
+        if b < 128 { return value }
+    }
+    fail .LongVarint
+}
+
+test "varints are those the plain loop reads" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let read: u64 = 0
+    // Few bytes without a top bit make long varints, and those too long.
+    for ends in [1u64, 2, 4, 40] {
+        for n in 0..40 {
+            let bytes = std.bytes.Bytes.new()
+            for _ in 0..n { bytes.push_byte((rng.next() & 127).to_u8() | if rng.next() % 41 < ends { 0 } else { 128 }) }
+            let fast = wire_new(bytes)
+            let slow = wire_new(bytes)
+            while wire_left(slow) > 0 {
+                let a = try wire_uint(mut fast)
+                let b = try uint_plain(mut slow)
+                assert a == b
+                if b is .Err(_) { break }
+                assert fast.at == slow.at
+                read += 1
+            }
+        }
+    }
+    assert read > 100
+}
+
+test "steps, texts and counts are read back, and nonsense refused" {
+    let w = wire_new(b"\x03\x02\x05Tahr\x21\x09")
+    assert wire_step(mut w, 10)? == 8
+    assert wire_step(mut w, -1)? == 0
+    assert wire_text(mut w)? == "Tahr!"
+    assert (try wire_count(mut w)) is .Err(.Implausible)
+    let long = wire_new(b"\xff\xff\xff\xff\x1f\x02")
+    assert (try wire_step(mut long, 0)) is .Err(.OutOfRange)
+    assert (try wire_step(mut long, std.i32.MAX)) is .Err(.OutOfRange)
+    assert (try wire_text(mut wire_new(b"\x02\xff\xff"))) is .Err(.NotText)
+}

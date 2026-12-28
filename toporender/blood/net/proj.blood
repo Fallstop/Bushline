@@ -1,0 +1,87 @@
+namespace net
+
+/// A place in NZTM metres.
+@derive(Copy, Eq, Show)
+pub struct Ground { pub x: f64, pub y: f64 }
+
+/// A place in degrees.
+@derive(Copy, Eq, Show)
+pub struct Degrees { pub lon: f64, pub lat: f64 }
+
+// NZGD2000 to NZTM2000 (EPSG:2193) and back by Krüger's series to n³, which is good to less than a millimetre
+// between New Zealand's longitudes.
+
+priv const FLATTENING: f64 = 1.0 / 298.257_222_101
+priv const CENTRAL_LON: f64 = 173.0
+priv const FALSE_EAST: f64 = 1_600_000.0
+priv const FALSE_NORTH: f64 = 10_000_000.0
+
+priv const N1: f64 = FLATTENING / (2.0 - FLATTENING)
+priv const N2: f64 = N1 * N1
+priv const N3: f64 = N1 * N1 * N1
+/// Metres of the grid to a radian: the rectifying radius times the scale on the central meridian.
+priv const RADIUS: f64 = 0.9996 * (6_378_137.0 / (1.0 + N1) * (1.0 + N2 / 4.0 + N2 * N2 / 64.0))
+priv const ALPHA: [f64; 3] = [
+    N1 / 2.0 - 2.0 * N2 / 3.0 + 5.0 * N3 / 16.0
+    13.0 * N2 / 48.0 - 3.0 * N3 / 5.0
+    61.0 * N3 / 240.0
+]
+priv const BETA: [f64; 3] = [
+    N1 / 2.0 - 2.0 * N2 / 3.0 + 37.0 * N3 / 96.0
+    N2 / 48.0 + N3 / 15.0
+    17.0 * N3 / 480.0
+]
+priv const DELTA: [f64; 3] = [
+    2.0 * N1 - 2.0 * N2 / 3.0 - 2.0 * N3
+    7.0 * N2 / 3.0 - 8.0 * N3 / 5.0
+    56.0 * N3 / 15.0
+]
+
+priv const RADIANS: f64 = std.f64.PI / 180.0
+priv const DEGREES: f64 = 180.0 / std.f64.PI
+
+priv fn atanh(x: f64) -> f64 { 0.5 * msun_log1p(2.0 * x / (1.0 - x)) }
+
+pub fn Degrees.to_nztm(p: Degrees) -> Ground {
+    // The Chatham Islands have west longitudes and lie east of the central meridian.
+    let east = p.lon - CENTRAL_LON
+    if east < -180.0 { east += 360.0 }
+    let (sin_lat, _) = msun_sin_cos(p.lat * RADIANS)
+    let (sin_lon, cos_lon) = msun_sin_cos(east * RADIANS)
+    let e = 2.0 * N1.sqrt() / (1.0 + N1)
+    let (t, _) = msun_sinh_cosh(atanh(sin_lat) - e * atanh(e * sin_lat))
+    let xi = msun_atan(t / cos_lon)
+    let eta = atanh(sin_lon / (1.0 + t * t).sqrt())
+    let x = eta
+    let y = xi
+    for j in 0..3 {
+        let k = 2.0 * (j.to_f64() + 1.0)
+        let (sin, cos) = msun_sin_cos(k * xi)
+        let (sinh, cosh) = msun_sinh_cosh(k * eta)
+        x += ALPHA[j] * cos * sinh
+        y += ALPHA[j] * sin * cosh
+    }
+    Ground { x: FALSE_EAST + RADIUS * x, y: FALSE_NORTH + RADIUS * y }
+}
+
+pub fn Ground.to_degrees(g: Ground) -> Degrees {
+    let xi = (g.y - FALSE_NORTH) / RADIUS
+    let eta = (g.x - FALSE_EAST) / RADIUS
+    let north = xi
+    let east = eta
+    for j in 0..3 {
+        let k = 2.0 * (j.to_f64() + 1.0)
+        let (sin, cos) = msun_sin_cos(k * xi)
+        let (sinh, cosh) = msun_sinh_cosh(k * eta)
+        north -= BETA[j] * sin * cosh
+        east -= BETA[j] * cos * sinh
+    }
+    let (sin_north, cos_north) = msun_sin_cos(north)
+    let (sinh_east, cosh_east) = msun_sinh_cosh(east)
+    let chi = msun_asin(sin_north / cosh_east)
+    let phi = chi
+    for j in 0..3 { phi += DELTA[j] * msun_sin_cos(2.0 * (j.to_f64() + 1.0) * chi).0 }
+    // Longitudes stay within (-180, 180], as those of the Chatham Islands are written.
+    let lon = CENTRAL_LON + msun_atan(sinh_east / cos_north) * DEGREES
+    Degrees { lon: if lon > 180.0 { lon - 360.0 } else { lon }, lat: phi * DEGREES }
+}

@@ -1,0 +1,62 @@
+namespace net
+
+/// A file with a header alone: `rest` follows the magic, the length and the version.
+priv fn test_head(version: u8, quantum: f64, rest: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(MAGIC)
+    out.push_u32_le((PREFIX + 9 + rest.len()).to_u32())
+    out.push_byte(version)
+    out.push_u64_le(quantum.to_bits())
+    out.push_bytes(rest)
+    out.into_vec()
+}
+
+// Below, a text is its length and its bytes, and a tile is the steps from the last one's column and row, odd numbers
+// for those down, and the length of its block.
+
+test "a header says which tiles there are and where" {
+    // Tiles of 100 steps: 0 0, 2 0, 5 0 and -1 1, of 7, 0, 300 and 1 bytes.
+    let file = test_head(1, 0.5, b"\x64\x03Now\x02\x01A\x01B\x04\x00\x00\x07\x04\x00\x00\x06\x00\xac\x02\x0b\x02\x01")
+    let h = Header.read(file)?
+    assert h.built == "Now" && h.sources == ["A", "B"]
+    assert h.grid.quantum == 0.5 && h.grid.tile == 100
+    let first = file.len()
+    let keys: [(i32, i32); 4] = [(0, 0), (2, 0), (5, 0), (-1, 1)]
+    let at = [first, first + 7, first + 7, first + 307]
+    for i in 0..4 {
+        let key = TileKey { x: keys[i].0, y: keys[i].1 }
+        assert h.tiles[i].key == key && h.tiles[i].offset == at[i]
+        assert h.tile_at(key) == .Some(i.to_u32())
+    }
+    assert h.tile_at(TileKey { x: 1, y: 0 }) == .None
+    assert h.tile_at(TileKey { x: 0, y: 2 }) == .None
+    // A box takes in the tiles it touches, sides included.
+    assert h.tiles_in(Place { x: 100, y: 50 }, Place { x: 500, y: 99 }) == [1u32, 2]
+    assert h.tiles_in(Place { x: -1, y: -500 }, Place { x: 0, y: 100 }) == [0u32, 3]
+    assert h.tiles_in(Place { x: 0, y: 100 }, Place { x: 900, y: 900 }).is_empty()
+}
+
+priv fn refused(file: [u8]) -> Option<NetError> { match try Header.read(file) { .Ok(_) => .None, .Err(why) => .Some(why) } }
+
+test "a header that makes no sense is refused" {
+    let one: [u8] = b"\x64\x00\x00\x01\x00\x00\x07"
+    assert refused(test_head(1, 0.5, one)) == .None
+    assert refused(test_head(2, 0.5, one)) == .Some(.Version(2))
+    for quantum in [0.0f64, -1.0, std.f64.INFINITY, std.f64.NAN] { assert refused(test_head(1, quantum, one)) == .Some(.BadGrid) }
+    // Tiles with no side.
+    assert refused(test_head(1, 0.5, b"\x00\x00\x00\x00")) == .Some(.BadGrid)
+    // The same tile twice, one to the west of the last, and one in the row below.
+    for last in [b"\x00\x00\x07", b"\x01\x00\x07", b"\x02\x01\x07"] {
+        let two = std.bytes.Bytes.new()
+        two.push_bytes(b"\x64\x00\x00\x02\x04\x02\x07")
+        two.push_bytes(last)
+        assert refused(test_head(1, 0.5, two)) == .Some(.BadIndex)
+    }
+    // Column 2^30 of tiles a hundred steps wide.
+    assert refused(test_head(1, 0.5, b"\x64\x00\x00\x01\x80\x80\x80\x80\x08\x00\x07")) == .Some(.OutOfRange)
+    // More tiles than there are bytes, and a tile cut short.
+    assert refused(test_head(1, 0.5, b"\x64\x00\x00\x09\x00\x00\x07")) == .Some(.Implausible)
+    assert refused(test_head(1, 0.5, b"\x64\x00\x00\x01\x00\x80")) == .Some(.Truncated)
+    let whole = test_head(1, 0.5, one)
+    for n in 0..whole.len() { assert refused(whole[..n]) == .Some(if n < MAGIC.len() { .NotANetwork } else { .Truncated }) }
+}

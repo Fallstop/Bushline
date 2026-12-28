@@ -1,0 +1,33 @@
+namespace net
+
+test "the projection matches PROJ" {
+    // From PROJ 9, EPSG:4167 to EPSG:2193.
+    for (lon, lat, x, y) in [
+        (173.0f64, -41.0f64, 1600000.0f64, 5461242.9382f64)
+        (166.5, -46.0, 1096728.1030, 4885373.7638)
+        (178.5, -37.5, 2086339.9072, 5835423.6595)
+        (174.7762, -41.2865, 1748735.5531, 5427916.4789)
+        (-176.4, -44.3, 2445653.2199, 5039853.1595)
+    ] {
+        let g = Degrees { lon, lat }.to_nztm()
+        assert (g.x - x).abs() < 0.002 && (g.y - y).abs() < 0.002
+        let back = g.to_degrees()
+        assert (back.lon - lon).abs() < 1e-7 && (back.lat - lat).abs() < 1e-7
+    }
+}
+
+test "the projection gives the bits of its first version" {
+    let g = Degrees { lon: 174.7762, lat: -41.2865 }.to_nztm()
+    assert g.x.to_bits() == 0x413aaeff8d952ba0 && g.y.to_bits() == 0x4154b4b31ea6cb13
+    let back = g.to_degrees()
+    assert back.lon.to_bits() == 0x4065d8d6a161e18d && back.lat.to_bits() == 0xc044a4ac082f0103
+}
+
+test "places that are on no map have some answer" {
+    for (lon, lat) in [(83.0f64, 0.0f64), (263.0, 0.0), (0.0, 90.0), (-7.0, -90.0), (1e300, 1e300), (std.f64.NAN, 1.0)] {
+        let g = Degrees { lon, lat }.to_nztm()
+        let back = g.to_degrees()
+        assert back.lon <= 180.0 || back.lon.is_nan()
+        assert Grid { quantum: 0.5, tile: 2000 }.place(g).x != 1
+    }
+}
