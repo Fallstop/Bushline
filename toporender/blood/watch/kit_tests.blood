@@ -14,7 +14,8 @@ priv struct Ground {
     /// By the pattern's number in `made_style`, and by the symbol's.
     hatches: Vec<(i32, u32, Vec<(f64, f64)>)>
     stamps: Vec<(i32, u32, Vec<(f64, f64)>)>
-    lines: Vec<(i32, u32, f32, Vec<(f64, f64)>)>
+    /// Place in the stack, colour, width and dashes.
+    lines: Vec<(i32, topo.Colour, f32, Vec<f32>, Vec<(f64, f64)>)>
 }
 
 priv fn kit_ground(seed: u64) -> Ground {
@@ -31,19 +32,11 @@ priv fn kit_ground(seed: u64) -> Ground {
         for _ in 0..80 { places.push((kit_near(mut rng, KIT_X, 2000), kit_near(mut rng, KIT_Y, 2000))) }
         ground.stamps.push((482, symbol, move places))
     }
-    for symbol in 2u32..4 {
-        // Dots 51 m apart, and then those of another route.
-        let places: Vec<(f64, f64)> = []
-        for _ in 0..2 {
-            let (x, y) = (kit_near(mut rng, KIT_X, 1500), kit_near(mut rng, KIT_Y, 1500))
-            for i in 0..40 { places.push((x + (i * 45).to_f64(), y + (i * 24).to_f64())) }
-        }
-        ground.stamps.push((502, symbol, move places))
-    }
-    for (z, colour, width) in [
-        (200i32, ORANGE, 0.1301f32), (200, ORANGE, 0.2603), (200, BLUE, 0.2603), (330, BLUE, 0.2602), (504, BLACK, 0.43)
-        (512, ORANGE, 0.4), (510, WHITE, 0.4), (514, HIGHWAY, 0.6), (502, BLACK, 0.275), (250, BLACK, 0.09), (310, BLUE, 0.26)
-        (320, BLUE, 0.26)
+    for (z, rgb, alpha, width, on) in [
+        (200i32, ORANGE, 255u8, 0.1301f32, 0.0f32), (200, ORANGE, 255, 0.2603, 0.0), (200, BLUE, 255, 0.2603, 0.0)
+        (330, BLUE, 255, 0.2602, 0.0), (512, ORANGE, 255, 0.4, 0.0), (510, WHITE, 255, 0.4, 0.0), (514, HIGHWAY, 255, 0.6, 0.0)
+        (502, BLACK, 255, 0.275, 1.0), (502, BLACK, 0, 0.1, 0.5), (502, BLACK, 0, 0.1, 2.5), (502, BLACK, 0, 0.1, 4.0)
+        (502, HIGHWAY, 0, 0.1, 0.0), (250, BLACK, 255, 0.09, 0.0), (310, BLUE, 255, 0.26, 0.0), (320, BLUE, 255, 0.26, 0.0)
     ] {
         for _ in 0..3 {
             let line: Vec<(f64, f64)> = []
@@ -53,7 +46,8 @@ priv fn kit_ground(seed: u64) -> Ground {
                 x = kit_near(mut rng, x, 300)
                 y = kit_near(mut rng, y, 300)
             }
-            ground.lines.push((z, colour, width, move line))
+            let dashes: Vec<f32> = if on > 0.0 { [on, 0.5] } else { [] }
+            ground.lines.push((z, made_colour(rgb, alpha), width, move dashes, move line))
         }
     }
     ground
@@ -74,7 +68,7 @@ priv fn kit_scene(ground: Ground, place: Place) -> topo.Scene {
     for (z, colour, ring) in ground.fills { made_fill(mut scene, z, made_colour(colour, 255), ring) }
     for (z, pattern, ring) in ground.hatches { made_hatch(mut scene, z, pattern, ring) }
     for (z, symbol, places) in ground.stamps { made_stamps(mut scene, z, symbol, places) }
-    for (z, colour, width, line) in ground.lines { made_line(mut scene, z, made_colour(colour, 255), width, line) }
+    for (z, colour, width, dashes, line) in ground.lines { made_dashed(mut scene, z, colour, width, dashes, 0.0, line) }
     made_relief(mut scene, place) { x, y => plain_sample(x, y) }
     scene
 }
@@ -121,7 +115,7 @@ test "tiles drawn one by one, each by a kit of its own, meet as though drawn at 
         // Land and shade, water, lines and roads: not a blank picture.
         assert seen.len() >= 11
         // And the picture that it was. Only a change to how the map looks may change these.
-        assert coder_digest(whole.pixels()) == [0x052a_bdfc_d8e3_e807u64, 0xbe28_f22d_e5e1_8f95, 0xcc15_7ca2_492b_d71b][level]
+        assert coder_digest(whole.pixels()) == [0xf12b_fde9_1814_5cdfu64, 0xf3fd_b3e6_1e1d_7bb3, 0xe853_eac4_7366_b576][level]
     }
 }
 
@@ -213,46 +207,89 @@ test "a greenhouse, whose outline is all that a pack has, is a building" {
     }
 }
 
-test "a bridge between two pack tiles is drawn from both, on either's side" {
-    let bridge = [(KIT_X - 30.0, KIT_Y - 900.0), (KIT_X + 470.0, KIT_Y - 900.0)]
-    let scenes: Vec<(Place, topo.Scene)> = []
-    for p in [KIT_PLACES[0], KIT_PLACES[1]] {
-        let scene = made_scene(p)
-        made_line(mut scene, 512, made_colour(ORANGE, 255), 0.4, [(KIT_X - 1500.0, KIT_Y - 900.0), bridge[0]])
-        made_line(mut scene, 512, made_colour(ORANGE, 255), 0.4, [bridge[1], (KIT_X + 1500.0, KIT_Y - 900.0)])
-        made_line(mut scene, 520, made_colour(BLACK, 255), 0.3, bridge)
-        scenes.push((p, move scene))
+test "the shore of a lake goes all the way round" {
+    let (kit, scene) = (made_kit([KIT_PLACES[0]]), made_scene(KIT_PLACES[0]))
+    let (west, north) = (KIT_X - 3000.0, KIT_Y - 4000.0)
+    let at = made_ring(mut scene, [(west, north), (west + 80.0, north), (west + 80.0, north - 80.0), (west, north - 80.0)])
+    scene.marks.push(topo.Mark { z: 310, blend: .Overprint, shape: .Stroke {
+        colour: made_colour(BLUE, 255), width: 0.26, cap: .Butt, join: .Round, closed: true
+        dashes: topo.Span { start: 0, end: 0 }, dash_offset: 0.0, lines: topo.Span { start: at, end: at + 1 }
+    } })
+    made_take(mut kit, KIT_PLACES[0], move scene)
+    assert kit.draw(west.to_i64() / 4 - 1, -north.to_i64() / 4 - 1, 24, 24)
+    // Half way along each side, whichever pixel of the two about it has the line.
+    for (x, y, dx, dy) in [(11u64, 0u64, 0u64, 1u64), (20, 11, 1, 0), (11, 20, 0, 1), (0, 11, 1, 0)] {
+        assert kit.pixels()[y * 24 + x] == STREAM || kit.pixels()[(y + dy) * 24 + x + dx] == STREAM
     }
-    let kit = made_kit(KIT_PLACES)
-    // The tile holds the bridge's east end, and is too far from the other pack tile to need it for itself.
-    let (x, y) = (((KIT_X + 300.0).to_i64() / 512).to_u32(), ((NORTH - KIT_Y.to_i64() + 900) / 512).to_u32())
-    assert kit.needs(x, y) == [KIT_PLACES[1]]
-    made_take(mut kit, KIT_PLACES[1], scenes[1].1.clone())
-    assert kit.needs(x, y) == [KIT_PLACES[0]] && !kit.tile(x, y)
-    made_take(mut kit, KIT_PLACES[0], scenes[0].1.clone())
-    assert kit.needs(x, y).is_empty() && kit.tile(x, y)
-    let row = ((NORTH - KIT_Y.to_i64() + 900) / 4 - y.to_i64() * 128).to_u64()
-    for column in 0u64..128 { assert kit.pixels()[row * 128 + column] == ROAD }
-    // Each bridge is joined once, however often it is drawn.
-    let laid = kit.blocks[0].joins.all.len() + kit.blocks[1].joins.all.len()
-    assert kit.tile(x, y) && kit.blocks[0].joins.all.len() + kit.blocks[1].joins.all.len() == laid
 }
 
-test "a bridge near the edge of a pack tile waits for the road that starts on the next" {
-    let y = KIT_Y - 900.0
-    let (left, right) = (made_scene(KIT_PLACES[0]), made_scene(KIT_PLACES[1]))
-    made_line(mut left, 512, made_colour(ORANGE, 255), 0.4, [(KIT_X - 1500.0, y), (KIT_X - 520.0, y)])
-    made_line(mut left, 520, made_colour(BLACK, 255), 0.3, [(KIT_X - 520.0, y), (KIT_X - 20.0, y)])
-    made_line(mut right, 512, made_colour(ORANGE, 255), 0.4, [(KIT_X + 5.0, y), (KIT_X + 900.0, y)])
+/// What a kit draws of these lines in a pack tile, each with its place in the stack, colour, width and dashes, and where along
+/// a line east it starts and ends: the 2 km from its start, 32 rows high.
+priv fn kit_row(level: u64, lines: [(i32, topo.Colour, f32, [f32], f64, f64)]) -> Vec<u8> {
+    let (kit, scene) = (made_kit([KIT_PLACES[0]]), made_scene(KIT_PLACES[0]))
+    let (west, y) = (KIT_X - 6000.0, KIT_Y - 4000.0)
+    for (z, colour, width, dashes, from, to) in lines {
+        // Paper mm from where the whole line starts.
+        made_dashed(mut scene, z, colour, width, dashes, from / 50.0, [(west + from, y), (west + to, y)])
+    }
+    let m = METRES[level]
+    assert kit.begin(level)
+    made_take(mut kit, KIT_PLACES[0], move scene)
+    assert kit.draw(west.to_i64() / m, -y.to_i64() / m - 16, 2000 / m, 32)
+    kit.pixels().to_vec()
+}
+
+test "roads and tracks go on through a tunnel as they were" {
+    let solid: [f32] = []
+    let classes: [(i32, u32, f32, [f32]); 5] = [
+        (514, HIGHWAY, 0.55, solid), (512, ORANGE, 0.4, solid), (510, WHITE, 0.4, solid), (502, BLACK, 0.275, [2.5, 0.5])
+        (502, BLACK, 0.275, [1.0, 0.5])
+    ]
+    for level in 0u64..3 {
+        let seen: Vec<Vec<u8>> = []
+        for (z, colour, width, dashes) in classes {
+            let (print, unseen) = (made_colour(colour, 255), made_colour(colour, 0))
+            let whole = kit_row(level, [(z, print, width, dashes, 0.0, 1900.0)])
+            let parted: [(i32, topo.Colour, f32, [f32], f64, f64); 3] = [
+                (z, print, width, dashes, 0.0, 730.0), (502, unseen, 0.1, dashes, 730.0, 1410.0)
+                (z, print, width, dashes, 1410.0, 1900.0)
+            ]
+            assert kit_row(level, parted) == whole
+            assert kit_row(level, [parted[0], parted[2]]) != whole
+            // Each class has its own look, but that sealed and other roads are one at 16 m.
+            assert !seen.contains(whole) || (level == 2 && colour == WHITE)
+            seen.push(whole)
+        }
+    }
+}
+
+test "a railway and a route come from their lines in no colour alone" {
+    for level in 0u64..3 {
+        let print = kit_row(level, [(504, made_colour(BLACK, 255), 0.43, [], 0.0, 1900.0)])
+        assert print == Vec.filled((2000 / METRES[level] * 32).to_u64(), PAPER)
+        for (on, class) in [(4.0f32, ROCK), (0.5, TRACK)] {
+            let line = kit_row(level, [(502, made_colour(BLACK, 0), 0.1, [on, 0.5], 0.0, 1900.0)])
+            assert line.contains(class) && line.all({ v => v == class || v == PAPER })
+        }
+    }
+}
+
+test "a window needs the pack tiles within 80 m of it, and no others" {
     let kit = made_kit(KIT_PLACES)
-    // It ends 320 m west of the next pack tile.
-    let (tx, ty) = (((KIT_X - 520.0).to_i64() / 512).to_u32(), ((NORTH - KIT_Y.to_i64() + 900) / 512).to_u32())
-    made_take(mut kit, KIT_PLACES[0], move left)
-    assert kit.needs(tx, ty) == [KIT_PLACES[1]]
-    made_take(mut kit, KIT_PLACES[1], move right)
-    assert kit.needs(tx, ty).is_empty() && kit.tile(tx, ty)
-    let row = ((NORTH - KIT_Y.to_i64() + 900) / 4 - ty.to_i64() * 128).to_u64()
-    assert kit.pixels()[row * 128 + 127] == ROAD
+    for level in 0u64..3 {
+        assert kit.begin(level)
+        let m = METRES[level]
+        let (cx, cy, far) = (KIT_X.to_i64() / m, -KIT_Y.to_i64() / m, 80 / m)
+        // Windows west, east, south and north of the corner that the pack tiles share, at 80 m and a pixel nearer or farther.
+        assert kit.needs_for(cx - far - 32, cy + 100, 32, 32) == [KIT_PLACES[0], KIT_PLACES[1]]
+        assert kit.needs_for(cx - far - 33, cy + 100, 32, 32) == [KIT_PLACES[0]]
+        assert kit.needs_for(cx + far - 1, cy + 100, 32, 32) == [KIT_PLACES[0], KIT_PLACES[1]]
+        assert kit.needs_for(cx + far, cy + 100, 32, 32) == [KIT_PLACES[1]]
+        assert kit.needs_for(cx + 100, cy + far, 32, 32) == [KIT_PLACES[1], KIT_PLACES[3]]
+        assert kit.needs_for(cx + 100, cy + far + 1, 32, 32) == [KIT_PLACES[1]]
+        assert kit.needs_for(cx + 100, cy - far - 31, 32, 32) == [KIT_PLACES[1], KIT_PLACES[3]]
+        assert kit.needs_for(cx + 100, cy - far - 32, 32, 32) == [KIT_PLACES[3]]
+    }
 }
 
 test "a kit keeps a dozen blocks, and forgetting changes nothing" {

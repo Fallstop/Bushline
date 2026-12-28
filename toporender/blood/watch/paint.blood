@@ -1,21 +1,18 @@
 namespace watch
 
-// A mark to draw is a number that sorts by: its place in the stack, whether it is an area, a line or a road over a bridge, the
-// place of its block in `Kit.near`, the bridge, and its place in the block's list.
+// A mark to draw is a number that sorts by: its place in the stack, whether it is an area or a line, the place of its block in
+// `Kit.near`, and its place in the block's list.
 
 priv const MARK_AREA: u64 = 0
 priv const MARK_LINE: u64 = 1
-priv const MARK_JOIN: u64 = 2
 
-@inline priv fn mark_of(z: u32, what: u64, near: u64, bridge: u32, at: u64) -> u64 {
-    z.to_u64() << 54 | what << 52 | near << 44 | bridge.to_u64() << 24 | at
-}
+@inline priv fn mark_of(z: u32, what: u64, near: u64, at: u64) -> u64 { z.to_u64() << 54 | what << 52 | near << 44 | at }
 
 /// List what comes near the canvas.
 priv fn kit_marks(mut k: Kit) {
     k.marks.clear()
     if k.near.is_empty() { return }
-    k.marks.push(mark_of(LOOK_RELIEF, MARK_AREA, 0, 0, 0))
+    k.marks.push(mark_of(LOOK_RELIEF, MARK_AREA, 0, 0))
     for n in 0..k.near.len() {
         let b = k.blocks[k.near[n]]
         let view = kit_view(k.canvas, b.place, k.level, 0.0)
@@ -25,22 +22,21 @@ priv fn kit_marks(mut k: Kit) {
             let area = b.areas[i]
             for r in b.rings[area.rings.start..area.rings.end] {
                 if ring_near(r, view, half) {
-                    k.marks.push(mark_of(area.wash.z, MARK_AREA, n, 0, i))
+                    k.marks.push(mark_of(area.wash.z, MARK_AREA, n, i))
                     break
                 }
             }
         }
-        if !b.stamps.is_empty() { k.marks.push(mark_of(LOOK_BUILDING, MARK_AREA, n, 0, 0)) }
-        for i in 0..b.lines.all.len() { kit_mark_line(mut k.marks, k.canvas, b.lines.all[i], k.level, MARK_LINE, n, i) }
-        for i in 0..b.joins.all.len() { kit_mark_line(mut k.marks, k.canvas, b.joins.all[i], k.level, MARK_JOIN, n, i) }
+        if !b.stamps.is_empty() { k.marks.push(mark_of(LOOK_BUILDING, MARK_AREA, n, 0)) }
+        let about = kit_view(k.canvas, b.place, k.level, PEN_REACH)
+        for i in 0..b.lines.all.len() {
+            let line = b.lines.all[i]
+            if !reach_meets(line.reach, about) { continue }
+            let (under, over) = look_line(line.kind, k.level, line.town)
+            for pen in [under, over] { if pen is .Some(p) { k.marks.push(mark_of(p.z, MARK_LINE, n, i)) } }
+        }
     }
     k.marks.sort_u64()
-}
-
-priv fn kit_mark_line(mut marks: Vec<u64>, c: Canvas, line: Line, level: u64, what: u64, near: u64, at: u64) {
-    if !reach_meets(line.reach, kit_view(c, line.place, level, PEN_REACH)) { return }
-    let (under, over) = look_line(line.kind, level, line.town)
-    for pen in [under, over] { if pen is .Some(p) { marks.push(mark_of(p.z, what, near, line.bridge, at)) } }
 }
 
 /// Pixels about the canvas that lines are followed in, for pens reach over its edge.
@@ -76,11 +72,10 @@ priv fn kit_paper(mut k: Kit) {
 }
 
 priv fn kit_paint(mut k: Kit, mark: u64) {
-    let (z, what, at) = ((mark >> 54).to_u32(), mark >> 52 & 3, mark & 0xff_ffff)
+    let (z, what, at) = ((mark >> 54).to_u32(), mark >> 52 & 3, mark & 0xfff_ffff_ffff)
     let i = k.near[mark >> 44 & 0xff]
     match what {
-        MARK_LINE => kit_line(mut k.canvas, mut k.tracer, k.blocks[i].lines, at, k.level, z)
-        MARK_JOIN => kit_line(mut k.canvas, mut k.tracer, k.blocks[i].joins, at, k.level, z)
+        MARK_LINE => kit_line(mut k.canvas, mut k.tracer, k.blocks[i], at, z)
         _ => match z {
             LOOK_RELIEF => kit_relief(mut k)
             LOOK_BUILDING => kit_stamps(mut k.canvas, k.blocks[i])
@@ -116,10 +111,10 @@ priv fn kit_area(mut c: Canvas, mut f: Filler, b: Block, area: Area) {
 }
 
 /// Draw the one of a line's pens that lies at `z`.
-priv fn kit_line(mut c: Canvas, mut t: Tracer, lines: Lines, at: u64, level: u64, z: u32) {
-    let line = lines.all[at]
-    let (dx, dy) = kit_shift(c, line.place, level)
-    line_trace(mut t, lines.spots[line.spots.start..line.spots.end], kit_view(c, line.place, level, PEN_REACH))
-    let (under, over) = look_line(line.kind, level, line.town)
+priv fn kit_line(mut c: Canvas, mut t: Tracer, b: Block, at: u64, z: u32) {
+    let line = b.lines.all[at]
+    let (dx, dy) = kit_shift(c, b.place, b.level)
+    line_trace(mut t, b.lines.spots[line.spots.start..line.spots.end], kit_view(c, b.place, b.level, PEN_REACH))
+    let (under, over) = look_line(line.kind, b.level, line.town)
     for pen in [under, over] { if pen is .Some(p) { if p.z == z { canvas_stroke(mut c, t.steps, dx, dy, p) } } }
 }

@@ -19,8 +19,7 @@ test "patterns and symbols go by their size, whatever their number" {
     let want: [Option<Kind>; 6] = [.Some(.Shingle), .Some(.Shingle), .None, .Some(.Scree), .Some(.Forest), .None]
     for i in 0..6u32 { assert kinds_hatch(kinds, i) == want[i] }
     assert kinds_hatch(kinds, 6) == .None
-    assert kinds.stamps[0].building == .None && kinds.stamps[1].building == .Some(.Building)
-    assert kinds.stamps[2].dots == .Route && kinds.stamps[3].dots == .Foot
+    assert kinds.stamps[0] == .None && kinds.stamps[1] == .Some(.Building)
 }
 
 priv fn kinds_shown(z: i32, shape: topo.Shape) -> Option<Kind> {
@@ -41,9 +40,9 @@ test "areas are known by place, and by colour or pattern" {
         (345, 5, .None)
     ]
     for (z, pattern, want) in hatches { assert kinds_shown(z, .Hatch { pattern, polygons: none }) == want }
-    let stamps: [(i32, u32, Option<Kind>); 5] = [
-        (482, 0, .None), (482, 1, .Some(.Building)), (502, 2, .Some(.Route)), (502, 3, .Some(.Foot)), (700, 1, .None)
-    ]
+    // A route's dots have a line in no colour.
+    let stamps: [(i32, u32, Option<Kind>); 5] =
+        [(482, 0, .None), (482, 1, .Some(.Building)), (482, 3, .None), (502, 2, .None), (700, 1, .None)]
     for (z, symbol, want) in stamps { assert kinds_shown(z, .Stamps { symbol, stamps: none }) == want }
 }
 
@@ -54,28 +53,45 @@ test "lines are known by place, colour, width and dashes" {
     assert kinds_line(200, ORANGE, 255, 0.13, [2.0, 1.0]) == .None
     assert kinds_line(200, BLUE, 255, 0.13, []) == .Some(.IceContour)
     assert kinds_line(330, BLUE, 255, 0.2602, []) == .Some(.River)
-    assert kinds_line(502, BLACK, 255, 0.275, [2.5, 0.5]) == .Some(.Vehicle)
-    assert kinds_line(502, BLACK, 255, 0.275, [1.0, 0.5]) == .Some(.Foot)
     assert kinds_line(512, ORANGE, 255, 0.4, []) == .Some(.Sealed)
     // Metalled: what shows it is the white under these dashes.
     assert kinds_line(512, ORANGE, 255, 0.4, [3.0, 1.0]) == .None
-    assert kinds_line(510, WHITE, 255, 0.4, []) == .Some(.Unsealed)
-    // A road over another is drawn again.
-    assert kinds_line(523, ORANGE, 255, 0.55, []) == .Some(.Sealed) && kinds_line(523, WHITE, 255, 0.55, []) == .Some(.Unsealed)
-    for z in [514i32, 524] { assert kinds_line(z, HIGHWAY, 255, 0.55, []) == .Some(.Highway) }
-    for z in [503i32, 506, 507] { assert kinds_line(z, BLACK, 255, 0.2, []) == .Some(.Crossing) }
-    assert kinds_line(520, BLACK, 255, 0.3, []) == .Some(.Crossing)
+    assert kinds_line(510, WHITE, 255, 0.4, []) == .Some(.Unsealed) && kinds_line(510, BLACK, 255, 0.4, []) == .None
+    assert kinds_line(514, HIGHWAY, 255, 0.55, []) == .Some(.Highway)
     assert kinds_line(250, BLACK, 255, 0.09, []) == .Some(.Cliff)
-    assert kinds_line(504, BLACK, 255, 0.43, []) == .Some(.Rail) && kinds_line(504, BLACK, 255, 0.17, []) == .None
     assert kinds_line(310, BLUE, 255, 0.26, []) == .Some(.Shore) && kinds_line(320, BLUE, 255, 0.26, []) == .Some(.Coast)
     assert kinds_line(481, BLACK, 255, 0.16, []) == .Some(.Building)
-    // A drain.
+    // The edges of a cutting and of a waterfall, and a drain.
+    assert kinds_line(250, BLACK, 255, 0.0901, []) == .None && kinds_line(310, BLUE, 255, 0.2601, []) == .None
     assert kinds_line(330, BLUE, 255, 0.185, []) == .None
     assert kinds_line(700, BLACK, 255, 0.3, []) == .None
 }
 
+test "tracks are known by their dashes, and a closed route is no track" {
+    assert kinds_line(502, BLACK, 255, 0.275, [2.5, 0.5]) == .Some(.Vehicle)
+    assert kinds_line(502, BLACK, 255, 0.275, [1.0, 0.5]) == .Some(.Foot) && kinds_line(502, BLACK, 255, 0.275, []) == .Some(.Foot)
+    assert kinds_line(502, BLACK, 255, 0.2751, [1.0, 2.0]) == .None
+}
+
+test "a line in no colour says what print leaves out" {
+    let dashes: [([f32], Option<Kind>); 6] = [
+        ([2.5, 0.5], .Some(.Vehicle)), ([1.0, 0.5], .Some(.Foot)), ([0.5, 0.5], .Some(.Route)), ([4.0, 1.0], .Some(.Rail))
+        ([3.0, 1.0], .None), ([], .None)
+    ]
+    for (on, want) in dashes { assert kinds_line(502, BLACK, 0, 0.1, on) == want }
+    let roads: [(u32, Kind); 3] = [(HIGHWAY, .Highway), (ORANGE, .Sealed), (WHITE, .Unsealed)]
+    for (colour, kind) in roads { assert kinds_line(502, colour, 0, 0.1, []) == .Some(kind) }
+}
+
+test "bridges, railways and roads drawn again over others are print's alone" {
+    for z in [503i32, 504, 506, 507, 520] { assert kinds_line(z, BLACK, 255, 0.43, []) == .None }
+    assert kinds_line(523, ORANGE, 255, 0.55, []) == .None && kinds_line(523, WHITE, 255, 0.55, []) == .None
+    assert kinds_line(524, HIGHWAY, 255, 0.55, []) == .None
+}
+
 test "a width says what a height is a multiple of, and if a river has a name" {
-    let want: [(f32, i64); 6] = [(0.13, 20), (0.1301, 40), (0.26, 100), (0.2601, 200), (0.2602, 500), (0.2603, 1000)]
+    let want: [(f32, i64); 7] =
+        [(0.1299, 10), (0.13, 20), (0.1301, 40), (0.26, 100), (0.2601, 200), (0.2602, 500), (0.2603, 1000)]
     for (width, height) in want { assert kinds_height(width) == height }
     assert !kinds_named(0.26) && kinds_named(0.2601) && kinds_named(0.2602)
 }
@@ -91,6 +107,10 @@ test "each level has its own contours" {
         for (i, width) in [(0u64, 0.13f32), (1, 0.1301), (2, 0.26), (3, 0.2601), (4, 0.2602), (5, 0.2603)] {
             assert block_wanted(.Contour, width, level) == want[level][i]
         }
+    }
+    // Between those of 20 m.
+    for kind in [Kind.Contour, .IceContour] {
+        assert block_wanted(kind, 0.1299, 0) == .None && block_wanted(kind, 0.13, 0) == .Some(kind)
     }
     assert block_wanted(.River, 0.26, 2) == .None && block_wanted(.River, 0.26, 1) == .Some(.River)
 }

@@ -15,24 +15,18 @@ priv enum Kind {
     /// The edge of a lake or a wide river, and a river or stream drawn as a line.
     Shore, Coast, River
     Contour, Index, IceContour
-    /// Cliffs, slips, and cuttings beside roads.
+    /// Cliffs and slips.
     Cliff
     Rail, Highway, Sealed, Unsealed
     /// Tracks for vehicles, for feet, and routes without a track.
     Vehicle, Foot, Route
-    /// Bridges and tunnels, where print leaves out what goes over or through.
-    Crossing
 }
 
 /// What the numbers of a pack's patterns and symbols stand for.
 priv struct Kinds {
     patterns: Vec<Option<Kind>>
-    stamps: Vec<SymbolKinds>
+    stamps: Vec<Option<Kind>>
 }
-
-/// A symbol as a building, and as the dots of a track.
-@derive(Copy)
-priv struct SymbolKinds { building: Option<Kind>, dots: Kind }
 
 /// The kinds of a told pack, or nothing if it is not told.
 priv fn kinds_of(style: topo.Style) -> Option<Kinds> {
@@ -40,15 +34,8 @@ priv fn kinds_of(style: topo.Style) -> Option<Kinds> {
     if !style.patterns.any({ p => kinds_near(p.width, SCREE_TILE) && kinds_turned(p) }) { return .None }
     let kinds = Kinds { patterns: [], stamps: [] }
     for p in style.patterns { kinds.patterns.push(kinds_pattern(p)) }
-    for s in style.symbols {
-        let reach = kinds_radius(s)
-        kinds.stamps.push(SymbolKinds {
-            // Huts are labels.
-            building: if kinds_near(reach, 0.5812) { .None } else { .Some(.Building) }
-            // Those of a connecting track are smaller.
-            dots: if reach > 0.2 { .Route } else { .Foot }
-        })
-    }
+    // Huts are labels.
+    for s in style.symbols { kinds.stamps.push(if kinds_near(kinds_radius(s), 0.5812) { .None } else { .Some(.Building) }) }
     .Some(kinds)
 }
 
@@ -102,11 +89,7 @@ priv fn kinds_mark(kinds: Kinds, m: topo.Mark, dashes: [f32]) -> Option<Kind> {
             _ => .None
         }
         .Stroke { colour, width, dashes: d, .. } => kinds_stroke(m.z, colour, width, dashes[d.start..d.end])
-        .Stamps { symbol, .. } if symbol.to_u64() < kinds.stamps.len() => match m.z {
-            482 => kinds.stamps[symbol].building
-            502 => .Some(kinds.stamps[symbol].dots)
-            _ => .None
-        }
+        .Stamps { symbol, .. } if m.z == 482 && symbol.to_u64() < kinds.stamps.len() => kinds.stamps[symbol]
         _ => .None
     }
 }
@@ -136,34 +119,56 @@ priv fn kinds_stroke(z: i32, c: topo.Colour, width: f32, dashes: [f32]) -> Optio
         // In no colour under a contour's number. Contours between those of 20 m are dashed.
         200 if (colour == ORANGE || c.a == 0) && whole => .Some(.Contour)
         200 if colour == BLUE => .Some(.IceContour)
-        250 => .Some(.Cliff)
-        310 if kinds_near(width, 0.26) => .Some(.Shore)
+        // Not the edge of a cutting beside a road, nor that of a waterfall in a wide river.
+        250 if kinds_told(width) != 901 => .Some(.Cliff)
+        310 if kinds_told(width) == 2600 => .Some(.Shore)
         320 => .Some(.Coast)
         330 if kinds_near(width, 0.26) => .Some(.River)
-        502 if kinds_near(width, 0.275) => .Some(if !whole && kinds_near(dashes[0], 2.5) { .Vehicle } else { .Foot })
+        502 if c.a == 0 => kinds_unseen(colour, dashes)
+        // A closed route has 2751, and its line in no colour too.
+        502 if kinds_told(width) == 2750 => .Some(if !whole && kinds_near(dashes[0], 2.5) { .Vehicle } else { .Foot })
         // The outline of a greenhouse, which print does not fill.
         481 => .Some(.Building)
-        504 if kinds_near(width, 0.43) => .Some(.Rail)
-        510 | 523 if colour == WHITE => .Some(.Unsealed)
-        512 | 523 if colour == ORANGE && whole => .Some(.Sealed)
-        514 | 524 if colour == HIGHWAY => .Some(.Highway)
-        503 | 506 | 507 => .Some(.Crossing)
-        520 if colour == BLACK => .Some(.Crossing)
+        510 if colour == WHITE => .Some(.Unsealed)
+        512 if colour == ORANGE && whole => .Some(.Sealed)
+        514 if colour == HIGHWAY => .Some(.Highway)
         _ => .None
     }
 }
 
-/// The number that a contour's height is a multiple of, by its width in ten thousandths of a mm.
+/// What a line in no colour stands for among the tracks: roads and tracks where print leaves them out, at bridges and in
+/// tunnels, and all of a railway or a route.
+priv fn kinds_unseen(colour: u32, dashes: [f32]) -> Option<Kind> {
+    match colour {
+        HIGHWAY => .Some(.Highway)
+        ORANGE => .Some(.Sealed)
+        WHITE => .Some(.Unsealed)
+        _ if dashes.is_empty() => .None
+        _ => match (dashes[0] * 10.0).round().to_i64() {
+            5 => .Some(.Route)
+            10 => .Some(.Foot)
+            25 => .Some(.Vehicle)
+            40 => .Some(.Rail)
+            _ => .None
+        }
+    }
+}
+
+/// A width in ten thousandths of a mm, the last of which tells what print does not show.
+@inline priv fn kinds_told(width: f32) -> i64 { (width * 10000.0).round().to_i64() }
+
+/// The number that a contour's height is a multiple of.
 priv fn kinds_height(width: f32) -> i64 {
-    match (width * 10000.0).round().to_i64() {
+    match kinds_told(width) {
         2603 => 1000
         2602 => 500
         2601 => 200
         2600 => 100
         1301 => 40
+        1299 => 10
         _ => 20
     }
 }
 
 /// Whether the width of a river's line says that the river has a name.
-priv fn kinds_named(width: f32) -> bool { (width * 10000.0).round().to_i64() > 2600 }
+priv fn kinds_named(width: f32) -> bool { kinds_told(width) > 2600 }

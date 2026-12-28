@@ -18,13 +18,13 @@ priv fn made_symbol(reach: f32) -> topo.Symbol {
     topo.Symbol { parts: [move part] }
 }
 
-/// Patterns: shingle's two, scree's two, a tree's and one more. Symbols: a hut, a building, a route's dot and a smaller one.
+/// Patterns: shingle's two, scree's two, a tree's and one more. Symbols: a hut, a building and a route's dot.
 priv fn made_style(told: bool) -> topo.Style {
     let patterns: Vec<topo.Pattern> = [
         made_dots(false, 1.9182), made_dots(false, 2.5191), made_dots(true, 1.9182), made_dots(told, 2.5191)
         made_dots(false, 2.0395), made_dots(false, 1.0)
     ]
-    let symbols: Vec<topo.Symbol> = [made_symbol(0.5812), made_symbol(0.3797), made_symbol(0.257), made_symbol(0.1428)]
+    let symbols: Vec<topo.Symbol> = [made_symbol(0.5812), made_symbol(0.3797), made_symbol(0.257)]
     let inks = topo.Inks { plates: [], colours: [] }
     topo.Style { metres_per_mm: 50.0, fonts: [], symbols: move symbols, patterns: move patterns, inks: move inks }
 }
@@ -60,10 +60,19 @@ priv fn made_ring(mut s: topo.Scene, ring: [(f64, f64)]) -> u32 {
 }
 
 priv fn made_line(mut s: topo.Scene, z: i32, colour: topo.Colour, width: f32, line: [(f64, f64)]) {
+    made_dashed(mut s, z, colour, width, [], 0.0, line)
+}
+
+/// Add a line whose dashes start `offset` paper mm along.
+priv fn made_dashed(
+    mut s: topo.Scene, z: i32, colour: topo.Colour, width: f32, dashes: [f32], offset: f64, line: [(f64, f64)]
+) {
     let at = made_ring(mut s, line)
+    let start = s.dashes.len().to_u32()
+    for d in dashes { s.dashes.push(d) }
     s.marks.push(topo.Mark { z, blend: .Overprint, shape: .Stroke {
-        colour, width, cap: .Butt, join: .Round, closed: false, dashes: topo.Span { start: 0, end: 0 }, dash_offset: 0.0
-        lines: topo.Span { start: at, end: at + 1 }
+        colour, width, cap: .Butt, join: .Round, closed: false, dashes: topo.Span { start, end: s.dashes.len().to_u32() }
+        dash_offset: offset.to_f32(), lines: topo.Span { start: at, end: at + 1 }
     } })
 }
 

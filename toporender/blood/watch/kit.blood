@@ -3,9 +3,9 @@ namespace watch
 // The watch's tiles, drawn from level 0 blocks of a told Topo50 pack. A tile comes out the same whichever blocks a kit has
 // had and whichever tiles it drew before: `needs` names every block that has a say in it, and without them it is not drawn.
 
-/// Metres about a window in which a pack tile can change it: the blur of the relief takes in 80, and a road beside a bridge
-/// with its pen, 105.
-priv const BEYOND: i64 = 120
+/// Metres about a window in which a pack tile can change it: the blur of the relief takes in all of them, and no pen reaches
+/// as far.
+priv const BEYOND: i64 = 80
 /// Blocks kept, with what a screen of tiles needs among them.
 priv const KEPT: u64 = 12
 /// Never more than this, whatever is added.
@@ -31,10 +31,6 @@ pub struct Kit {
     /// Which of `blocks` a window needs, from the south-west and row by row, and what is not there.
     priv near: Vec<u64>
     priv missing: Vec<Place>
-    /// Bridges near the window that have not been joined: a block and a place among its bridges.
-    priv open: Vec<(u64, u64)>
-    priv joiner: Joiner
-    priv room: Lines
     /// What to draw, in order.
     priv marks: Vec<u64>
     priv canvas: Canvas
@@ -58,7 +54,7 @@ pub fn Kit.of(pack: topo.Pack) -> Option<Kit> {
     .Some(Kit {
         kinds: move kinds, metres_per_mm: pack.style.metres_per_mm, index: move index, level: 0
         unpacker: topo.Unpacker.new(topo.vectors_narrow()), scene: topo.Scene.new(), sorter: sorter_new()
-        blocks: [], clock: 0, near: [], missing: [], open: [], joiner: joiner_new(), room: lines_new(), marks: []
+        blocks: [], clock: 0, near: [], missing: [], marks: []
         canvas: canvas_new(), filler: filler_new(), tracer: Tracer { steps: [], chain: [] }, shader: shader_new()
         coder: Coder.new()
     })
@@ -104,8 +100,7 @@ priv fn kit_held(k: Kit, place: Place) -> Option<u64> {
     .None
 }
 
-/// The level 0 tiles whose blocks are still to be added before the watch's tile at `x`, `y` can be drawn. A bridge may need
-/// more than the last answer named, so ask until there are none.
+/// The level 0 tiles whose blocks are still to be added before the watch's tile at `x`, `y` can be drawn.
 pub fn Kit.needs(mut k: Kit, x: u32, y: u32) -> [Place] from { k } {
     k.missing.clear()
     if kit_corner(k, x, y) is .Some((gx, gy)) { kit_look(mut k, gx, gy, TILE.to_i64(), TILE.to_i64()) }
@@ -145,54 +140,25 @@ pub fn Kit.code(k: Kit) -> [u8] from { k } { k.coder.out }
 /// The classes just drawn, row by row.
 pub fn Kit.pixels(k: Kit) -> [u8] from { k } { k.canvas.px }
 
-/// Find what a window needs: blocks in `near`, bridges in `open`, and those that are not there in `missing`.
+/// Find the blocks that a window needs, in `near`, and those that are not there, in `missing`.
 priv fn kit_look(mut k: Kit, gx: i64, gy: i64, wide: i64, high: i64) {
     let m = METRES[k.level]
     k.clock += 1
     k.near.clear()
     k.missing.clear()
-    k.open.clear()
     let (west, east) = (gx * m - BEYOND, (gx + wide) * m + BEYOND)
     let (south, north) = (-(gy + high) * m - BEYOND, -gy * m + BEYOND)
     for y in floor_div(south, SIDE)..=floor_div(north, SIDE) {
         for x in floor_div(west, SIDE)..=floor_div(east, SIDE) {
-            if kit_want(mut k, Place { x: x.to_i32(), y: y.to_i32() }) is .Some(i) { k.near.push(i) }
+            let place = Place { x: x.to_i32(), y: y.to_i32() }
+            if kit_held(k, place) is .Some(i) {
+                k.blocks[i].used = k.clock
+                k.near.push(i)
+            } else if k.index.contains(place) {
+                k.missing.push(place)
+            }
         }
     }
-    if !k.missing.is_empty() { return }
-    let window = Reach { west: west.to_f64(), north: south.to_f64(), east: east.to_f64(), south: north.to_f64() }
-    for n in 0..k.near.len() {
-        let i = k.near[n]
-        for b in 0..k.blocks[i].bridges.len() {
-            let bridge = k.blocks[i].bridges[b]
-            if bridge.joined || !reach_meets(bridge.reach, window) { continue }
-            k.open.push((i, b))
-            for place in bridge_about(bridge) { let _ = kit_want(mut k, place) }
-        }
-    }
-}
-
-/// The pack tiles whose roads may end at a bridge.
-priv fn bridge_about(b: Bridge) -> Vec<Place> {
-    let about: Vec<Place> = []
-    let r = reach_grown(b.reach, JOIN_ABOUT.to_f64())
-    for y in floor_div(r.north.floor().to_i64(), SIDE)..=floor_div(r.south.floor().to_i64(), SIDE) {
-        for x in floor_div(r.west.floor().to_i64(), SIDE)..=floor_div(r.east.floor().to_i64(), SIDE) {
-            about.push(Place { x: x.to_i32(), y: y.to_i32() })
-        }
-    }
-    about
-}
-
-/// The block of a tile that a window needs. If it is not there but in the pack, note that.
-priv fn kit_want(mut k: Kit, place: Place) -> Option<u64> {
-    let held = kit_held(k, place)
-    if held is .Some(i) {
-        k.blocks[i].used = k.clock
-    } else if k.index.contains(place) && !k.missing.contains(place) {
-        k.missing.push(place)
-    }
-    held
 }
 
 /// Draw `wide` by `high` pixels from (`gx`, `gy`) of the level's grid, which counts east and south from NZTM's zero. False if
@@ -201,34 +167,9 @@ pub fn Kit.draw(mut k: Kit, gx: i64, gy: i64, wide: i64, high: i64) -> bool {
     if !kit_fair(gx, gy, wide, high) { return false }
     kit_look(mut k, gx, gy, wide, high)
     if !k.missing.is_empty() { return false }
-    for i in 0..k.open.len() { kit_join(mut k, k.open[i].0, k.open[i].1) }
     canvas_clear(mut k.canvas, gx, gy, wide, high)
     kit_paper(mut k)
     kit_marks(mut k)
     for i in 0..k.marks.len() { kit_paint(mut k, k.marks[i]) }
     true
-}
-
-/// Lay the roads over bridge `b` of block `i`.
-priv fn kit_join(mut k: Kit, i: u64, b: u64) {
-    let bridge = k.blocks[i].bridges[b]
-    let about: Vec<u64> = []
-    for place in bridge_about(bridge) { if kit_held(k, place) is .Some(j) { about.push(j) } }
-    for j in about { joiner_look(mut k.joiner, k.blocks[i].decks[bridge.deck.start..bridge.deck.end], k.blocks[j].ends) }
-    joiner_join(mut k.joiner, k.blocks[i].decks[bridge.deck.start..bridge.deck.end])
-    let m = METRES[k.level]
-    std.mem.swap(mut k.room, mut k.blocks[i].joins)
-    for road in k.joiner.made {
-        for j in about {
-            let place = k.blocks[j].place
-            k.sorter.line.clear()
-            for p in k.joiner.spots[road.spots.start..road.spots.end] { k.sorter.line.push(place_spot(place, m, p)) }
-            cut_square(k.sorter.line, 0.0, (SIDE / m).to_f64(), mut k.sorter.cut)
-            for part in 0..k.sorter.cut.all.len() {
-                lines_add(mut k.room, mut k.sorter, k.blocks[j].town, road.kind, place, k.level, part, b.to_u32())
-            }
-        }
-    }
-    std.mem.swap(mut k.room, mut k.blocks[i].joins)
-    k.blocks[i].bridges[b].joined = true
 }
