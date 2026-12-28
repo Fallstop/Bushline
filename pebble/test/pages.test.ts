@@ -66,12 +66,13 @@ async function shot(page: any, name: string) {
 /** Nothing wider than the phone, nothing cut, everything to touch tall enough, each field with a label. */
 async function fits(page: any) {
   assert.deepEqual(await page.evaluate(() => {
-    const wrong: string[] = [];
-    if (document.documentElement.scrollWidth > innerWidth) wrong.push('the page is wider than the phone');
+    // Not innerWidth: a phone makes that as wide as what does not fit.
+    const wrong: string[] = [], wide = document.documentElement.clientWidth;
+    if (document.documentElement.scrollWidth > wide) wrong.push('the page is wider than the phone');
     for (const e of document.querySelectorAll<HTMLElement>('button, summary, label, textarea, input:not([type])')) {
       if (!e.checkVisibility()) continue;
       const box = e.getBoundingClientRect(), what = `${e.tagName} ${e.textContent}`;
-      if (box.left < 0 || box.right > innerWidth + 0.5 || (e.tagName !== 'INPUT' && e.scrollWidth > e.clientWidth + 1)) wrong.push('cut: ' + what);
+      if (box.left < 0 || box.right > wide + 0.5 || (e.tagName !== 'INPUT' && e.scrollWidth > e.clientWidth + 1)) wrong.push('cut: ' + what);
       if (e.tagName !== 'LABEL' && box.height < 44) wrong.push('low: ' + what);
     }
     for (const e of document.querySelectorAll<HTMLInputElement>('input:not([hidden]), textarea')) {

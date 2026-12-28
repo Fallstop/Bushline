@@ -15,7 +15,7 @@
   label { position: relative; display: block; cursor: pointer; }
   input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
 
-  .looks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem 0.75rem; }
+  .looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(3.75rem, 21%), 1fr)); gap: 1rem 0.75rem; }
   .looks label { text-align: center; font: 600 1.0625rem/1.2 var(--condensed); }
   .looks i { display: block; aspect-ratio: 1; max-width: 9rem; margin: 0 auto 0.5rem; border: 1px solid var(--quiet); border-radius: 50%; background-size: 500% 100%; }
   .looks :checked + i { box-shadow: 0 0 0 2px #fff, 0 0 0 5px var(--accent); border-color: #fff; }
