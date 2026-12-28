@@ -90,7 +90,7 @@ Each request stats the current pointer and is answered from one snapshot: all me
 
 `assemble` writes content-addressed objects, fsyncs them, stages and fsyncs metadata, renames the immutable release directory, reads the whole release back as the server will, and finally fsyncs and atomically renames `current.json`. An object the store already has is not written again. `assemble` and `gc` hold a lock on `.writer.lock` in the store, so a second one waits until the first is done, also if it is the version in Rust. The serving process needs only read access. Never edit published files in place. An interrupted build can leave unreferenced objects, temporary files or `releases/.stage`; they are never served, the next `assemble` starts its staging folder afresh, and `gc --delete` removes what is left among the objects and releases. Existing release IDs are rejected.
 
-Keep dropped objects and release directories until in-flight reads have drained. Nothing deletes them until somebody runs `gc --delete`. `--retain` specifies the **complete** retained set for the new pointer, not an incremental addition. Without it, all older releases immediately become inaccessible to new requests. To roll back, atomically restore a previously verified pointer whose metadata/objects remain present.
+Keep dropped objects and release directories until in-flight reads have drained. Nothing deletes them until somebody runs `gc --delete`. `--retain` specifies the **complete** retained set for the new pointer, not an incremental addition. Without it, all older releases immediately become inaccessible to new requests. To roll back, atomically restore a previously verified pointer whose metadata/objects remain present: copy the older release's `release.json` beside `current.json` and rename it over that. The older pointer needs the releases it retained in its day too. When `gc --delete` has removed one of them, every request gets 503 with that pointer, so sweep only when no way back is wanted, and look at `/healthz` after a rollback.
 
 ### How requests are answered
 
@@ -174,9 +174,10 @@ blood pkg fetch
 blood check
 blood lint
 blood test
+uv run --no-project scripts/process-test.py "$(scripts/build.sh)"
 ```
 
-The tests make small stores and run real servers on loopback ports. They keep their files in `/var/tmp`, which has to be on a disk, as the tests also check what is answered from the page cache. They cover the publisher, the store's rules and damaged stores, conditions, ranges, HTTP/1.1 and HTTP/2, releases that change under a running server, and clients that do not read. CI runs them, builds the image and runs the smoke test.
+The tests make small stores and run real servers on loopback ports. They keep their files in `/var/tmp`, which has to be on a disk, as the tests also check what is answered from the page cache. They cover the publisher, the store's rules and damaged stores, conditions, ranges, HTTP/1.1 and HTTP/2, releases that change under a running server, and clients that do not read. The last command checks the program as a whole: that workers which die are replaced, that a log nobody reads harms nothing, and that all processes end together. CI runs all of this, builds the image and runs the smoke test.
 
 With the fixture's archives at hand, compare every tile a server gives with the archive it came from:
 

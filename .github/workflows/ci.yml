@@ -197,6 +197,7 @@ jobs:
           blood check
           blood lint
           blood test
+          uv run --no-project scripts/process-test.py "$(scripts/build.sh)"
 
       - name: Image, run as the service runs it
         run: |
