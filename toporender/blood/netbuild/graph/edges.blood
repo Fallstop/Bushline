@@ -31,10 +31,9 @@ priv fn piece_point(l: Lines, p: Pieces, e: Piece, i: u64) -> net.Ground {
 
 /// How long a piece is.
 priv fn piece_metres(l: Lines, p: Pieces, e: Piece) -> f64 {
-    let (a, b) = (p.at[e.a.to_u64()], p.at[e.b.to_u64()])
-    if e.first == e.last { return distance(a, b) }
-    let (first, last) = (e.first.to_u64(), e.last.to_u64() - 1)
-    distance(a, l.points[first]) + (l.along[last] - l.along[first]) + distance(l.points[last], b)
+    let sum: f64 = 0.0
+    for i in 1..piece_len(e) { sum += distance(piece_point(l, p, e, i - 1), piece_point(l, p, e, i)) }
+    sum
 }
 
 /// A cut of a line.
@@ -64,7 +63,7 @@ priv fn cuts_by_line(l: Lines, cuts: [Cut]) -> LineCuts {
     }
     for i in 0..n {
         let (from, to) = (out.starts[i].to_u64(), out.starts[i + 1].to_u64())
-        if to > from + 2 { std.slice.sort_by(mut out.cuts[from..to]) { a, b => a.along.cmp(b.along).then(a.site.cmp(b.site)) } }
+        if to > from + 2 { std.slice.sort_by(mut out.cuts[from..to]) { a, b => a.along.cmp(b.along) } }
     }
     out
 }
@@ -86,7 +85,7 @@ priv fn pieces_of(l: Lines, move sites: Sites, tol: f64) -> Pieces {
         let line = l.lines[i]
         let from: u32 = 0
         let from_along: f64 = 0.0
-        let near = line.from + 1
+        let next = line.from + 1
         for k in all.starts[i]..all.starts[i + 1] {
             let c = all.cuts[k.to_u64()]
             let root = sets_find(mut sets, c.site).to_u64()
@@ -97,7 +96,7 @@ priv fn pieces_of(l: Lines, move sites: Sites, tol: f64) -> Pieces {
             let to = numbers[root]
             if k > all.starts[i] {
                 if to == from && c.along - from_along <= tol { continue }
-                let (first, last) = points_between(l, line, from_along, c.along, mut near)
+                let (first, last) = points_between(l, line, from_along, c.along, mut next)
                 out.pieces.push(Piece { a: from, b: to, line: i.to_u32(), from: from_along, to: c.along, first, last, attr: line.attr })
             }
             from = to
@@ -109,16 +108,16 @@ priv fn pieces_of(l: Lines, move sites: Sites, tol: f64) -> Pieces {
 
 priv const UNNUMBERED: u32 = std.u32.MAX
 
-/// Which of a line's points lie between two distances along it. `near` is a point no further than the first of them, and
-/// moves on to serve the next cut.
-priv fn points_between(l: Lines, line: Line, from: f64, to: f64, mut near: u32) -> (u32, u32) {
-    let end = line.to - 1
-    while near < end && l.along[near.to_u64()] < from { near += 1 }
-    let first = near
-    let last = first
-    while last < end && l.along[last.to_u64()] <= to { last += 1 }
+/// Which of a line's points lie between two cuts, given by how far along it they are. `next` is the first point beyond the
+/// one cut, and moves on to the first beyond the other.
+///
+/// A distance found by adding up is a little off, but by less than the last digit of a place in NZTM as long as lines are
+/// shorter than a thousand kilometres: what is cut at a point's own distance is cut at that point, to the bit.
+priv fn points_between(l: Lines, line: Line, from: f64, to: f64, mut next: u32) -> (u32, u32) {
+    let first = next
+    while next < line.to - 1 && l.along[next.to_u64()] <= to { next += 1 }
+    let last = next
     if last == first { return (first, first) }
-    near = last - 1
     // A cut so close to a point that it has the point's own numbers takes its place.
     let start = place_before(l, first, from)
     let skip: u32 = if start == l.points[first.to_u64()] { first + 1 } else { first }

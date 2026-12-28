@@ -47,18 +47,11 @@ priv fn is_ramp(l: Lines, p: Pieces, m: Meets, i: u64) -> bool {
 
 priv fn peels_off(l: Lines, p: Pieces, m: Meets, i: u64, junction: u32) -> bool {
     let ways: Vec<net.Ground> = []
-    let edges: u64 = 0
-    let last: Option<u32> = .None
     for j in meets_at(m, junction) {
-        // One that begins and ends here is listed twice, one after the other.
-        if last == .Some(j) { continue }
-        last = .Some(j)
-        edges += 1
         let e = p.pieces[j.to_u64()]
         if !(e.attr.class is .Highway | .Motorway) { return false }
         if e.attr.class is .Motorway && e.a != e.b { ways.push(way_from(l, p, j.to_u64(), junction)) }
     }
-    if edges < 3 { return false }
     let through = false
     for k in 0..ways.len() { for b in ways.view_of()[k + 1..] { if dot(ways[k], b) < -0.707 { through = true } } }
     let mine = way_from(l, p, i, junction)

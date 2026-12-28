@@ -67,8 +67,8 @@ priv fn shapes_of(l: Lines, p: Pieces, edges: Chains, chains: [Chain], o: Option
     let shaper = Shaper { keep: [], stack: [] }
     for e in chains {
         let steps = edges.steps.view_of()[e.first.to_u64()..e.last.to_u64()]
-        for step in steps { out.km[e.attr.class.code().to_u64()] += piece_metres(l, p, p.pieces[(step >> 1).to_u64()]) / 1000.0 }
         chain_line(l, p, steps, mut line)
+        out.km[e.attr.class.code().to_u64()] += length_of(line) / 1000.0
         simplify(mut shaper, line, o.simplify, mut kept)
         let from = out.points.len()
         let before = o.grid.place(line[0])

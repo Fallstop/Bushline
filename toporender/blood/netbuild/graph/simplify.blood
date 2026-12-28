@@ -13,9 +13,7 @@ priv fn simplify(mut s: Shaper, line: [net.Ground], tol: f64, mut out: Vec<net.G
     s.keep.clear()
     for _ in line { s.keep.push(false) }
     s.stack.push((0, line.len() - 1))
-    while !s.stack.is_empty() {
-        let (a, b) = s.stack[s.stack.len() - 1]
-        s.stack.truncate(s.stack.len() - 1)
+    while s.stack.try_pop() is .Some((a, b)) {
         let worst = farthest(line, a, b, tol)
         if worst > 0 {
             s.keep[worst] = true
