@@ -179,12 +179,11 @@ the whole of what prints as dots or is easier told whole:
 | `unseen_black` | 0.5, 0.5 | route, which prints as dots | all the way |
 | `unseen_black` | 4, 1 | railway, but for sidings, trams and cable cars | all the way |
 
-The parts meet end to end, and dashes count from the start of the whole line, as
-in print. There is one line for a road or track in each bridge or tunnel, so two
-lie on each other where a bridge crosses a tunnel, and a road of two or more
-lanes may have its print on a bridge too. The lines do not say whether they are
-on a bridge or in a tunnel. A closed route prints dashes of 0.2751 mm, and any
-other closed track 0.275 mm.
+The parts leave no gap, and dashes count from the start of the whole line, as in
+print. Unseen parts may lie on each other: where a bridge or tunnel bends, and
+where one crosses another. A road of two or more lanes may have its print on a
+bridge too. The lines do not say whether they are on a bridge or in a tunnel. A
+closed route prints dashes of 0.2751 mm, and any other closed track 0.275 mm.
 
 **Cuttings** are lines of 0.0901 mm at z 250, cliffs of 0.09 mm and slips of
 0.1 mm.
