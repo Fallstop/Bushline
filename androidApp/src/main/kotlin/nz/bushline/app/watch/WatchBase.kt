@@ -51,7 +51,7 @@ class WatchBase(
             val kept = runCatching { if (marker.isFile) heard.value = true; files.stored() }
                 .onFailure { Log.w(TAG, "Cannot open the watch's map", it) }.getOrNull()
             state.value = Held(kept)
-            // A process that ended while it changed them has left the last one, or a part of the next.
+            // A process that ended while it changed them has left the last one.
             kept?.let { files.prune(it.name) }
             for (request in requests) {
                 if (origin == null || !heard.value || !connected()) continue
