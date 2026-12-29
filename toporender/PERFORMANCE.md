@@ -386,7 +386,7 @@ cgroup to the journal when the build ends. The options for Topo250 are in `tools
 ## Building the maps, faster
 
 Taken on 2026-12-29 on the same machine: the programs and scripts of `f2853622` and the
-present ones in turns, with other work beside both (load 5 to 34).
+present ones in turns, with other work beside both (load 5 to 43).
 
 | | | Before | Now |
 |---|---|---:|---:|
@@ -404,7 +404,7 @@ present ones in turns, with other work beside both (load 5 to 34).
 | 195 km square of it, 8 workers | Wall | 21.1, 17.9, 17.3 s¹ | 26.6, 16.6, 15.3 s |
 | | CPU | 154, 130, 126 s¹ | 180, 118, 112 s |
 | | Instructions | 1,512 G¹ | 1,206 G |
-| The watch's places and walks | Wall | 66 s | 16, 15 s |
+| The watch's places and walks, 8 workers and now 12 | Wall | 66 s | 16, 15 s |
 | | CPU | 139 s | 67, 67 s |
 | | Instructions | 1,115 G | 480 G |
 | The watch's heights, 8 workers | Wall | 93 s | 73 s |
