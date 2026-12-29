@@ -295,6 +295,11 @@ legs route anywhere without a signal.
 `Session` (`blood/net/session.blood`) is what
 the app and the website drive: points in degrees, tiles in, bytes out.
 
+The watch app finds its ways in the Pebble app on the phone, which runs JavaScript only.
+So it has a copy of the router, `pebble/common/phone/networkSearch.ts`. A change to
+which way is found goes into both, and into the walks of `pebble/test/golden/network.json`,
+whose answers come from `topo route`.
+
 ## Known gaps
 
 - Motorways are found by name. An expressway that bans walkers but is not
