@@ -10,12 +10,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
 import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.anchoredDraggable
-import androidx.compose.foundation.gestures.animateTo
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -52,18 +48,16 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -74,11 +68,9 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import nz.bushline.app.theme.Alidade
 import kotlin.math.abs
 import kotlin.math.min
@@ -95,6 +87,9 @@ class SheetController {
     var page by mutableStateOf<Route?>(null)
         internal set
 
+    /** A finger is on the sheet. */
+    internal var held by mutableStateOf(false)
+
     /** Hides the jump when anchors move under a settled sheet, decaying to zero; never affects dragging. */
     internal val correction = Animatable(0f)
 
@@ -103,9 +98,6 @@ class SheetController {
 
     fun anchor(d: Detent): Float? = drag.anchors.positionOf(d).takeUnless { it.isNaN() }
 }
-
-/** A page opened again while it still slides away is not laid out anew, so what it last measured is kept with it. */
-private class PageSize { var height = 0; var peek = 0 }
 
 private val LocalPeek = staticCompositionLocalOf<(Int) -> Unit> { {} }
 
@@ -156,7 +148,6 @@ fun grabLabel(current: Detent, next: Detent) = when {
 
 private val HANDLE = 30.dp
 private val SheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-private val SnapSpring = spring<Float>(dampingRatio = 0.86f, stiffness = 420f)
 /** Critically damped and quick enough to land with the page slide, so height never trails content. */
 private val HeightSpring = spring<Float>(dampingRatio = 1f, stiffness = 900f)
 
@@ -215,32 +206,41 @@ fun MapSheet(
         val fresh = measured == stack.last()
         var anchorsSettled by remember { mutableStateOf(false) }
         val anchors = remember(heights, h) { DraggableAnchors { heights.forEach { (d, v) -> d at (h - v).toFloat() } } }
+        val latest by rememberUpdatedState(anchors)
+        val asked by rememberUpdatedState(wanted)
         LaunchedEffect(anchors, fresh) {
             if (!fresh && drag.anchors.size > 0) return@LaunchedEffect
             anchorsSettled = false
+            // A page that grows under a finger waits for it, and for where the pull is going.
+            if (controller.held) {
+                snapshotFlow { controller.held }.first { !it }
+                withFrameNanos { }
+            }
             val before = controller.top
-            val target = if (drag.anchors.size == 0 || drag.settledValue == drag.targetValue) wanted else drag.targetValue
-            drag.updateAnchors(anchors, target)
+            val going = drag.targetValue.takeIf { drag.isAnimationRunning && controller.page == measured && anchors.hasPositionFor(it) }
+            // An animation ends where the detent was when it set out, or nowhere on a page without that detent.
+            while (drag.anchors != anchors && drag.isAnimationRunning) drag.halt()
+            drag.updateAnchors(anchors, going ?: asked)
             controller.page = measured
             val after = drag.offset.takeUnless { it.isNaN() } ?: return@LaunchedEffect
             controller.correction.snapTo(before - after)
             controller.correction.animateTo(0f, HeightSpring)
             anchorsSettled = true
         }
-        // A requested detent (page default, search focus) animates there; a user's settle is already there.
+        // A detent the app asks for (page default, search focus). A pull has told the app where it goes and is on its way there.
         LaunchedEffect(wanted, fresh) {
-            if (fresh && drag.anchors.hasPositionFor(wanted) && drag.targetValue != wanted) drag.animateTo(wanted, SnapSpring)
+            if (!fresh) return@LaunchedEffect
+            snapshotFlow { drag.anchors == latest && !controller.held }.first { it }
+            if (!drag.isBoundFor(wanted)) drag.glide(wanted)
         }
 
         val report by rememberUpdatedState(onDetent)
-        val requested by rememberUpdatedState(detent)
-        val available by rememberUpdatedState(heights.keys)
-        // A settle onto the fallback for a detent that isn't measured yet is not a user's choice.
-        LaunchedEffect(drag) {
-            snapshotFlow { drag.settledValue }.drop(1).collect { d ->
-                if (requested in available || d != coerce(requested, available)) report(d)
-            }
-        }
+        val pull = remember(drag) { { to: Detent -> if (to != asked) report(to) } }
+        // The keyboard would cover a low sheet and the field in it. It can come up without a new focus, on a field that kept it.
+        val focus = LocalFocusManager.current
+        LaunchedEffect(typing) { if (typing && searching && detent != Detent.Full) report(Detent.Full) }
+        LaunchedEffect(detent) { if (typing && searching && detent != Detent.Full) focus.clearFocus() }
+
         val settled = drag.settledValue
         val settledH = heights[settled] ?: peekH
         val reportInset by rememberUpdatedState(onInset)
@@ -252,9 +252,6 @@ fun MapSheet(
             }.filterNotNull().collect { reportInset(it) }
         }
 
-        val scope = androidx.compose.runtime.rememberCoroutineScope()
-        val fling: suspend (Float) -> Unit = { v -> drag.animateTo(target(drag, v, with(density) { 600.dp.toPx() }), SnapSpring) }
-        val connection = remember(drag) { sheetScrollConnection(drag, fling) }
         val lists = rememberSaveableStateHolder()
         val route = stack.last()
         val current by rememberUpdatedState(route)
@@ -272,8 +269,7 @@ fun MapSheet(
                 }
                 .shadow(18.dp, SheetShape, ambientColor = Alidade.Ink.copy(alpha = 0.25f), spotColor = Alidade.Ink.copy(alpha = 0.25f))
                 .background(Alidade.Sheet, SheetShape)
-                .nestedScroll(connection)
-                .anchoredDraggable(drag, Orientation.Vertical, flingBehavior = AnchoredDraggableDefaults.flingBehavior(drag, animationSpec = SnapSpring))
+                .sheetGestures(controller, { asked }, pull)
                 .semantics { isTraversalGroup = true; traversalIndex = -1f }
                 .testTag("plate"),
         ) {
@@ -289,7 +285,7 @@ fun MapSheet(
                         traversalIndex = 1f
                         contentDescription = "Panel handle"
                         stateDescription = when (wanted) { Detent.Peek -> "Summary"; Detent.Half -> "Details"; Detent.Full -> "Full height" }
-                        onClick(label) { scope.launch { drag.animateTo(next(wanted, anchors), SnapSpring) }; true }
+                        onClick(label) { pull(next(wanted, anchors)); true }
                         customActions = listOf(CustomAccessibilityAction("Measure distance") { measure(); true })
                     },
             ) {
@@ -309,17 +305,16 @@ fun MapSheet(
                 label = "page",
             ) { (r, _) ->
                 val bottom = with(density) { navPx.toDp() } + 14.dp
-                val size = remember { PageSize() }
-                val page = Modifier.fillMaxWidth()
-                    .onSizeChanged { size.height = it.height; if (r == current) { contentRaw = it.height; measured = r } }
-                    .padding(horizontal = 16.dp)
+                val own = remember { PageSize() }
+                // A page that is returned to before it has slid away keeps its size, so nothing reports it again.
                 LaunchedEffect(r == current) {
-                    if (r != current || size.height == 0) return@LaunchedEffect
-                    if (size.peek > 0) peekRaw = size.peek
-                    contentRaw = size.height
-                    measured = r
+                    if (r != current || own.content == 0) return@LaunchedEffect
+                    peekRaw = own.peek; contentRaw = own.content; measured = r
                 }
-                CompositionLocalProvider(LocalPeek provides { px -> size.peek = px; if (r == current) peekRaw = px }) {
+                val page = Modifier.fillMaxWidth()
+                    .onSizeChanged { own.content = it.height; if (r == current) { contentRaw = it.height; measured = r } }
+                    .padding(horizontal = 16.dp)
+                CompositionLocalProvider(LocalPeek provides { px -> own.peek = px; if (r == current) peekRaw = px }) {
                     if (r is Route.Yours || r == Route.Plan) {
                         // LazyColumn must see finite constraints. Keep a Library list's scroll
                         // position when a detail page covers it and the user navigates back.
@@ -345,6 +340,8 @@ fun MapSheet(
     }
 }
 
+private class PageSize { var peek = 0; var content = 0 }
+
 private fun coerce(d: Detent, available: Set<Detent>): Detent = when {
     d in available -> d
     d == Detent.Full && Detent.Half in available -> Detent.Half
@@ -355,30 +352,4 @@ private fun next(d: Detent, a: DraggableAnchors<Detent>): Detent = when (d) {
     Detent.Peek -> if (a.hasPositionFor(Detent.Half)) Detent.Half else if (a.hasPositionFor(Detent.Full)) Detent.Full else Detent.Peek
     Detent.Half -> if (a.hasPositionFor(Detent.Full)) Detent.Full else Detent.Peek
     Detent.Full -> Detent.Peek
-}
-
-/** A quick flick moves one detent in its direction; a slow release settles on the nearest. */
-private fun target(drag: AnchoredDraggableState<Detent>, velocity: Float, fast: Float): Detent {
-    val a = drag.anchors
-    val at = drag.offset.takeUnless { it.isNaN() } ?: return drag.settledValue
-    if (abs(velocity) < fast) return a.closestAnchor(at) ?: drag.settledValue
-    return a.closestAnchor(at, searchUpwards = velocity > 0) ?: a.closestAnchor(at) ?: drag.settledValue
-}
-
-private fun sheetScrollConnection(drag: AnchoredDraggableState<Detent>, fling: suspend (Float) -> Unit) = object : NestedScrollConnection {
-    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
-        if (available.y < 0 && source == NestedScrollSource.UserInput) Offset(0f, drag.dispatchRawDelta(available.y)) else Offset.Zero
-
-    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-        if (source == NestedScrollSource.UserInput) Offset(0f, drag.dispatchRawDelta(available.y)) else Offset.Zero
-
-    override suspend fun onPreFling(available: Velocity): Velocity {
-        val at = drag.offset
-        return if (available.y < 0 && !at.isNaN() && at > drag.anchors.minPosition()) { fling(available.y); available } else Velocity.Zero
-    }
-
-    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-        fling(available.y)
-        return available
-    }
 }

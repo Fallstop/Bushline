@@ -133,9 +133,10 @@ val PlanDraft.needsStart: Boolean get() = points.isEmpty() || (arriving && editi
 /** What Undo took back belongs to the other end, so Redo ends here as after any edit. */
 fun PlanDraft.setArriving(on: Boolean): PlanDraft = if (hasOneEnd && on != arriving) copy(arriving = on, redo = emptyList()) else this
 
-/** "From Mueller Hut", or "To" it. A saved pin's own name can be "Near Mueller Hut". */
+/** "From Mueller Hut", or "To" it. A saved pin's own name can be "Near Mueller Hut", and a point tapped on the map has only its number there. */
 fun PlanDraft.endTitle(): String {
-    val name = pointNames[0] ?: "dropped pin"
+    val pin = begunFrom.lastOrNull() as? Route.Pin
+    val name = pointNames[0] ?: if (pin != null && isBeside(pin.at)) "dropped pin" else "point 1"
     val end = if (name == YOUR_POSITION || name.startsWith("Near ")) name.replaceFirstChar(Char::lowercase) else name
     return (if (arriving) "To " else "From ") + end
 }
@@ -151,7 +152,7 @@ fun PlanDraft.isAt(position: LatLon): Boolean = pointNames[0] == YOUR_POSITION |
 
 /** [at] is the only point once more, which cannot be the other end too. */
 fun PlanDraft.isOnly(at: LatLon, name: String?): Boolean =
-    hasOneEnd && (at == points.single() || (name != null && name == pointNames[0] && isBeside(at)))
+    hasOneEnd && (at == points.single() || (name != null && (name == pointNames[0] || name == YOUR_POSITION) && isBeside(at)))
 
 fun PlanDraft.reverseRoute(): PlanDraft =
     if (points.size < 2 || PlanMath.pinned(this).isNotEmpty()) this else changed(PlanChange.Reverse)

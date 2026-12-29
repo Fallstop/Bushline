@@ -19,7 +19,11 @@ class PlanEndTest {
         assertTrue(from.hasOneEnd)
         assertEquals("From Mueller Hut", from.endTitle())
         assertEquals("To Mueller Hut", to.endTitle())
-        assertEquals("From dropped pin", PlanDraft().put(hut).endTitle())
+        assertEquals("From dropped pin", PlanDraft(begunFrom = listOf(Route.Pin(hut))).put(hut).endTitle())
+        assertEquals("From point 1", PlanDraft().put(hut).endTitle())
+        // Another point than the one the plan began with is no pin, whatever page is below.
+        assertEquals("From point 1", PlanDraft(begunFrom = listOf(Route.Pin(hut))).put(road).endTitle())
+        assertEquals("From point 1", PlanDraft(begunFrom = listOf(Route.Hut("mueller"))).put(hut).endTitle())
         assertEquals("To your position", PlanDraft().put(hut, YOUR_POSITION).setArriving(true).endTitle())
         assertEquals("From near Mueller Hut", PlanDraft().put(hut, "Near Mueller Hut").endTitle())
     }
@@ -91,7 +95,7 @@ class PlanEndTest {
         assertEquals("From White Horse Hill", next.endTitle())
         assertEquals("To Mueller Hut", next.undoEdit().undoEdit().endTitle())
         val moved = to.copy(editing = PointEdit(0, PointEdit.Action.Move)).put(pass)
-        assertEquals("To dropped pin", moved.endTitle())
+        assertEquals("To point 1", moved.endTitle())
         assertEquals("To Sealy Tarns", moved.renamePoint(0, "Sealy Tarns").endTitle())
         val after = to.copy(editing = PointEdit(0, PointEdit.Action.InsertAfter)).put(road)
         assertEquals(listOf(hut, road), after.points)
@@ -124,6 +128,8 @@ class PlanEndTest {
     @Test fun theOnlyPointIsNotItsOwnOtherEnd() {
         assertTrue(from.isOnly(hut, null))
         assertTrue(from.isOnly(LatLon(hut.lat + 0.0005, hut.lon), "Mueller Hut"))
+        assertTrue(from.isOnly(LatLon(hut.lat + 0.0005, hut.lon), YOUR_POSITION))
+        assertFalse(from.isOnly(road, YOUR_POSITION))
         assertFalse(from.isOnly(LatLon(hut.lat + 0.0005, hut.lon), "Old hut site"))
         assertFalse(from.isOnly(road, "Mueller Hut"))
         assertFalse(from.put(road).isOnly(hut, "Mueller Hut"))
