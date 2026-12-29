@@ -38,7 +38,7 @@ The device checks below used a throwaway RSA-3072 key, made with `keytool -genke
 
 ## Versions
 
-`bushline.version` in `gradle.properties` holds `MAJOR.MINOR.PATCH`. `bushline.build` beside it (0–99) separates builds of the same version. Raise it in the commit that a release is tagged on. `-Pbushline.build=N` overrides it for a trial. The versionCode packs these into two-digit groups: 0.1.0 build 0 is `10000`, 0.1.0 build 3 is `10003`, 1.2.3 is `1020300`. Minor and patch must stay below 100. Debug builds append `-debug` to the version name, so the Library footer shows which kind is installed.
+`bushline.version` in `gradle.properties` holds `MAJOR.MINOR.PATCH`. `bushline.build` beside it (0–99) separates builds of the same version. Raise it in the commit that a release is tagged on. `-Pbushline.build=N` overrides it for a trial. The versionCode packs these into two-digit groups: 0.1.0 build 0 is `10000`, 0.1.0 build 3 is `10003`, 1.2.3 is `1020300`. `bushline.versionCode` repeats it for F-Droid, and a unit test compares the two. Minor and patch must stay below 100. Debug builds append `-debug` to the version name, so the Library footer shows which kind is installed.
 
 ## R8 and resource shrinking
 

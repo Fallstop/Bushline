@@ -20,7 +20,7 @@ The three do not update each other. Android accepts an update only if it has the
 
 ### Releasing on GitHub
 
-1. Raise `bushline.build` (or `bushline.version`) in `gradle.properties`, add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (500 characters at most) and commit.
+1. Raise `bushline.build` (or `bushline.version`) in `gradle.properties` and `bushline.versionCode` with it, add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (500 characters at most) and commit.
 2. Run `tooling/topo/build.sh`, build with `-Pbushline.channel=github` and archive the APK with its `mapping.txt` ([release.md](release.md)).
 3. Publish a release tagged `v<version>-build.<build>`, such as `v0.1.0-build.12`, with exactly one `.apk`. The updater and the download page read version, address, size and checksum from it, and ignore anything of another shape.
 
