@@ -1,5 +1,4 @@
 # Draft of F-Droid's recipe for Bushline: docs/stores.md says what is left. MAP_SERVER is to be filled in there.
-# Rust (the package and both rustup lines) and nasm are for build 12 only: drop them when the entry moves to build 13.
 AntiFeatures:
   TetheredNet:
     en-US: Maps are downloaded from Bushline's own server, whose address is fixed
@@ -20,22 +19,19 @@ Repo: https://github.com/Fallstop/Bushline.git
 
 Builds:
   - versionName: 0.1.0
-    versionCode: 10012
-    commit: 405764638c138a6c80abb57a0856b4b827f2a867
+    versionCode: 10014
+    commit: ee153e39aa52a1dd4311d0d12f6e8df2584a2980
     timeout: 14400
     subdir: androidApp
     sudo:
       - apt-get update
-      - apt-get install -y openjdk-21-jdk-headless cmake ninja-build nasm meson python3
-        rustup
+      - apt-get install -y openjdk-21-jdk-headless cmake ninja-build meson python3
     gradle:
       - yes
     output: build/outputs/apk/release/androidApp-release-unsigned.apk
     build:
       - cd ..
       - export ANDROID_HOME=$$SDK$$
-      - rustup default stable
-      - rustup target add aarch64-linux-android x86_64-linux-android
       - python3 tooling/maplibre/build.py --sdk $$SDK$$
       - tooling/topo/build.sh
     ndk: 28.2.13676358
@@ -50,4 +46,4 @@ VercodeOperation:
   - 10000 + %c
 UpdateCheckData: gradle.properties|bushline\.build=(\d+)|.|bushline\.version=([\d.]+)
 CurrentVersion: 0.1.0
-CurrentVersionCode: 10012
+CurrentVersionCode: 10014
