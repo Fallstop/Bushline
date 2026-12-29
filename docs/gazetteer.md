@@ -1,6 +1,6 @@
 # NZ Gazetteer place names (`places` dataset)
 
-The Android app and browser both search the 45,646-feature NZ dataset locally, including alternative names and queries without macrons. Android keeps the compressed release object and builds its lookup index off the UI thread. See [search and reference data](field-performance.md#search-and-reference-data).
+The Android app and browser both search the 45,646-feature NZ dataset locally, including alternative names and queries without macrons. Android builds its lookup index off the UI thread and keeps only that, compressed. See [search and reference data](field-performance.md#search-and-reference-data).
 
 Offline place-name search data, published through the tile API's dataset extension ([tile-api.md](tile-api.md), "Datasets"). It is built by `tooling/maps/gazetteer.py` from a pinned snapshot of the New Zealand Gazetteer. Schema agreed with the lead on 2026-11-04 and written down before the first build.
 
@@ -51,3 +51,4 @@ One file, `places`: a FeatureCollection of WGS84 `Point` features.
 - Coordinates are LINZ's `crd_longitude`/`crd_latitude` (NZGD2000, within about a metre of WGS84), rounded to 6 decimals.
 - Features are ordered by feature ID, so a rebuild from the same CSV is byte-identical.
 - Search should fold macrons and case, so "Taupo" finds "Taupō", and should match `alt` names too, for example a former name.
+- Shortened words count as the long ones: Mt and Mount, Mts and Mountains, St and Saint, Tk and Track, Tks and Tracks, Stm and Stream, Biv, Bivvy and Bivouac. The Topo map, the Gazetteer and DOC shorten them differently, so "Mt Tasman" has to find "Mount Tasman" and "Mount Arthur Hut" DOC's "Mt Arthur Hut". Names are shown as they are written. The rules are `searchKey` in the app and `fold` on the website, which must agree. The index that Android keeps holds the finished keys: raise its version in `PlaceRepository.kt` when the rules change, and the app renews them from the names it has.

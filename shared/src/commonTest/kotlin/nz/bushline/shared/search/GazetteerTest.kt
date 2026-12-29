@@ -50,6 +50,33 @@ class GazetteerTest {
         assertTrue(index.search("bay lake", here).isEmpty())
     }
 
+    @Test fun shortAndLongFormsOfAWordFindTheSameNamesAsTheyAreTyped() {
+        val index = build(listOf(place("Mount Tasman", -40.1), place("Mt Alford Scenic Reserve", -40.2), place("Mountain House", -40.3),
+            place("Saint Bathans", -40.4), place("St. Arnaud", -40.5), place("Stewart Island", -40.6), place("Ward St", -40.7)))
+        fun names(query: String) = index.search(query, here).map { it.place.name }
+        assertEquals(-1, index.search("Mt. Tasman", here).single().rank)
+        for ((short, long) in listOf("Mt Tasman" to "Mount Tasman", "Mt Alford" to "Mount Alford", "St Bathans" to "Saint Bathans",
+            "St. Arnaud" to "Saint Arnaud")) {
+            assertEquals(index.search(long, here), index.search(short, here))
+            for (query in listOf(short, long)) for (n in 1..query.length) {
+                assertTrue(names(query.take(n)).any { searchKey(it).startsWith(searchKey(long)) }, query.take(n))
+            }
+        }
+        assertEquals(listOf("Mount Tasman", "Mt Alford Scenic Reserve", "Mountain House"), names("mt"))
+        assertEquals(listOf("Saint Bathans", "St. Arnaud", "Stewart Island", "Ward St"), names("St "))
+        assertEquals(listOf("Ward St"), names("ward st"))
+    }
+
+    @Test fun oneKeyForEveryWayAWordIsPrinted() {
+        for (names in listOf(listOf("Mt Tasman", "Mt. Tasman", "MOUNT TASMAN"), listOf("Burnett Mts Easement", "Burnett Mountains Easement"),
+            listOf("Hollyford Tk - Hidden Falls", "Hollyford Track/Hidden Falls"), listOf("Loop/Nature Tks", "Loop/Nature Tracks"),
+            listOf("Dunlop Stm", "Dunlop Stream"), listOf("St James W/Way", "Saint James W/Way"), listOf("Mt St Mary", "Mount Saint Mary"),
+            listOf("Back Ridge Biv", "Back Ridge Bivvy", "Back Ridge Bivy", "Back Ridge Bivouac"))) {
+            assertEquals(1, names.map(::searchKey).distinct().size, names.first())
+        }
+        for (plain in listOf("mtb track", "mountain house", "stewart island", "scarborough st", "tkb", "stmt")) assertEquals(plain, searchKey(plain))
+    }
+
     @Test fun aliasIsShownOnlyWhenItHelpedAndEachFeatureOccursOnce() {
         val index = build()
         val match = index.search("wanganui", here).single()

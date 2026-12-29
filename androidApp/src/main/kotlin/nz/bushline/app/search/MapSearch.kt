@@ -55,7 +55,7 @@ class MapSearch(doc: DocSnapshot?, guide: DocGuide?) {
         }
         if (places != null && (scope == SearchScope.Places || scope == SearchScope.All)) {
             val names = if (nearby) places.index.nearby(centre, 20_000.0, if (scope == SearchScope.All) minOf(3, limit) else limit)
-                else places.index.search(q, centre, limit)
+                else places.index.search(query, centre, limit)
             names.forEach { h ->
                 offer(SearchHit(h.place.name, h.place.at, h.distance, h.rank, place = h.place))
             }
