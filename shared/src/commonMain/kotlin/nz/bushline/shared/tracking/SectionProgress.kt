@@ -82,7 +82,9 @@ class SectionProgress(
         // Only local minima remain: distant chainages can now represent genuinely different branches.
         if (alternatives.any(::branch)) return ProgressResult(ProjectionStatus.AMBIGUOUS, candidates = alternatives)
         // A wrong pass beside the right one would stay in reach and be matched on and on. Leave that choice to the walker.
-        if (lapsed && plausible.any { branch(it) && it.crossTrackMetres <= best.crossTrackMetres + policy.corridorMetres }) {
+        // One ruled out above can still be the right one, reached by a short cut, unless it is clearly the farther.
+        if (lapsed && candidates.any { branch(it) &&
+                it.crossTrackMetres <= best.crossTrackMetres + if (it in plausible) policy.corridorMetres else accuracy }) {
             return ProgressResult(ProjectionStatus.DISCONTINUITY, candidates = nearby)
         }
         anchor = fix to best

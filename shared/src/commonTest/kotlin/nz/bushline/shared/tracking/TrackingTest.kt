@@ -254,11 +254,22 @@ class TrackingTest {
             now += 5
             val result = tracker.at(350.0, north.toDouble(), now)
             if (result.status == ProjectionStatus.MATCHED) assertEquals(350.0, result.accepted!!.originalDistanceMetres, 0.5, "$north m away")
-            else assertTrue(north > 20, "still ${result.status} at $north m")
+            else assertTrue(north > 6, "still ${result.status} at $north m")
         }
         // Near the turn he can have walked to either leg, so neither is taken until they are far enough apart.
         val (near, later) = detour(track, 1900.0 to 0.0, 1900.0 to 90.0, 180)
         for (north in listOf(34.0, 20.0, 0.0)) assertEquals(ProjectionStatus.DISCONTINUITY, near.at(1900.0, north, later + 5 + (34 - north.toLong())).status)
+    }
+
+    @Test fun aShortCutToTheReturnLegIsNotTakenForTheWayOut() {
+        // The return leg is 3.4 km along from the last match, too far to have been walked, but the walker stands on it.
+        val track = section(listOf(vertex(0.0), vertex(2000.0), vertex(2000.0, 20.0), vertex(0.0, 20.0)))
+        val (tracker, start) = detour(track, 300.0 to 0.0, 330.0 to 90.0, 180)
+        for ((i, east) in (350 downTo 100 step 5).withIndex())
+            assertEquals(ProjectionStatus.DISCONTINUITY, tracker.at(east.toDouble(), 20.0, start + 5 * (i + 1)).status, "$east m from the start")
+        // Match here starts afresh.
+        tracker.resetContinuity()
+        assertEquals(95.0, tracker.at(95.0, 20.0, start + 300).accepted!!.remainingMetres, 0.5)
     }
 
     @Test fun aLineOverItselfStaysAmbiguousUntilItLeavesItself() {
