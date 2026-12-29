@@ -51,6 +51,13 @@ test('a server without the zstd file is asked for the gzip', { skip }, async () 
   assert.deepEqual(asked, ['zst', '.gz']);
 });
 
+test('a browser that cannot run the decoder asks for the gzip alone', { skip }, async (t) => {
+  server = new Map([[zstdUrl(file), zst], [file.url, gz]]);
+  t.mock.method(WebAssembly, 'validate', () => false);
+  assert.ok(plain.equals(await body()));
+  assert.deepEqual(asked, ['.gz']);
+});
+
 test('a gzip that the browser has is not fetched again as zstd', { skip }, async () => {
   server = new Map([[zstdUrl(file), zst], [file.url, gz]]);
   cached.add(file.url);
@@ -79,4 +86,12 @@ test('zstd that holds something else, more or less is refused', { skip }, async 
     server = new Map([[zstdUrl(file), cut], [file.url, gz]]);
     await assert.rejects(body(), Error);
   }
+});
+
+test('files that come together are each read, whatever one of them holds', { skip }, async () => {
+  const damaged = Uint8Array.from(zst).fill(0, 5000, 6000), answers = [zst, damaged, zst, zst.subarray(0, 1000), zst];
+  server = new Map();
+  server.get = (url) => url === zstdUrl(file) ? answers.shift() : undefined;
+  const got = await Promise.allSettled(Array.from(answers, body));
+  assert.deepEqual(got.map((r) => r.status === 'fulfilled' && plain.equals(r.value)), [true, false, true, false, true]);
 });

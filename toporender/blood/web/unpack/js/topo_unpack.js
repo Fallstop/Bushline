@@ -1,7 +1,10 @@
-// The zstd decoder in WebAssembly. Each file has an instance of its own, so that its memory, which holds the file both
-// packed and unpacked, can go as soon as the file is out.
+// The zstd decoder in WebAssembly. Files take turns in one instance, whose memory has room for the largest both packed and
+// unpacked. It goes, with that memory, when none has come for a while, or when a file stops it halfway.
 
 let module;
+let live, rest, file;
+
+const REST_MS = 5000;
 
 /** Fetch and compile the module, by default the one beside this file. A failure is not kept: the next call tries again. */
 export function load(given) {
@@ -19,16 +22,33 @@ async function compiled(given = new URL('topo_unpack_bg.wasm', import.meta.url))
   return typed ? WebAssembly.compileStreaming(res) : WebAssembly.compile(await res.arrayBuffer());
 }
 
-/** The file in a zstd frame, which must have `size` bytes. */
-export async function unpack(frame, size) {
-  let file;
-  const seen = (at, len) => new Uint8Array(exports.memory.buffer, at >>> 0, len >>> 0);
-  const env = { unpack_reply(at, len) { file = seen(at, len).slice().buffer; } };
+const seen = (exports, at, len) => new Uint8Array(exports.memory.buffer, at >>> 0, len >>> 0);
+
+async function begin() {
+  const env = { unpack_reply(at, len) { file = seen(exports, at, len).slice().buffer; } };
   const { exports } = await WebAssembly.instantiate(await load(), { env });
   exports.__wasm_call_ctors?.();
-  const at = exports.blood_alloc(frame.length, 16);
-  if (!at) throw Error('No memory to unpack a file in');
-  seen(at, frame.length).set(frame);
-  if (!exports.unpack_file(at, frame.length, size)) throw Error('A file could not be unpacked');
-  return file;
+  return exports;
+}
+
+const drop = () => { live = undefined; };
+
+/** The file in a zstd frame, which must have `size` bytes. */
+export async function unpack(frame, size) {
+  clearTimeout(rest);
+  try {
+    const exports = await (live ??= begin()), at = exports.blood_alloc(frame.length, 16);
+    if (!at) throw Error('No memory to unpack a file in');
+    seen(exports, at, frame.length).set(frame);
+    if (!exports.unpack_file(at, frame.length, size)) throw Error('A file could not be unpacked');
+    exports.blood_free(at, frame.length);
+    return file;
+  } catch (err) {
+    drop();
+    throw err;
+  } finally {
+    file = undefined;
+    clearTimeout(rest);
+    rest = setTimeout(drop, REST_MS);
+  }
 }

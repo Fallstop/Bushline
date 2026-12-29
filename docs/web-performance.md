@@ -328,39 +328,44 @@ Differences against the build without it, median of the pairs with its 95% inter
 ## DOC's data as zstd
 
 2026-12-29. DOC's data and the place names, eight files of GeoJSON, come as zstd where the tile server has them so
-([tile-api.md](tile-api.md)). At level 19 they are 3.92 MB instead of 5.97 as gzip, and a first visit downloads 5.29 MB
-instead of 7.31. Measured as [above](#loading-measured-again), builds in turns, load average 3 to 19. "Ready" is when
-the data worker can use the file. Medians, ms, and the median of the paired differences with its 95% interval.
+([tile-api.md](tile-api.md)). They are 3.89 MB instead of 5.97 as gzip, and a first visit downloads 5.27 MB instead of
+7.31. Measured as [above](#loading-measured-again), builds in turns, load average 1 to 9. "Ready" is when the data
+worker can use the file. Medians, ms, and the median of the paired differences with its 95% interval.
 
 | View, window, link (pairs) | Tracks ready | Place names ready | Guide ready |
 | --- | ---: | ---: | ---: |
-| Country, phone, 4G (8) | 3,160 / 2,677 | 6,711 / 5,580 | 8,403 / 6,308 |
-| | -487 [-501, -437] | -1,136 [-1,142, -1,115] | -2,073 [-2,128, -2,060] |
-| Country, desktop, 4G (8) | 3,240 / 2,749 | 6,802 / 5,664 | 8,483 / 6,387 |
-| | -497 [-708, -477] | -1,146 [-1,412, -1,131] | -2,081 [-2,318, -2,035] |
-| Topo50, phone, 4G (8) | 4,263 / 3,774 | 8,541 / 7,200 | 10,383 / 8,330 |
-| | -492 [-517, -471] | -1,341 [-1,401, -1,329] | -2,076 [-2,104, -2,052] |
-| Country, desktop, no limit (12) | 282 / 257 | 596 / 508 | 597 / 504 |
-| | -21 [-50, -8] | -95 [-136, -68] | -99 [-137, -75] |
-| Country, phone, no limit (12) | 506 / 542 | 871 / 885 | 871 / 885 |
-| | 12 [-15, 54] | -14 [-59, 26] | -21 [-64, 27] |
+| Country, phone, 4G (8) | 3,157 / 2,635 | 6,718 / 5,528 | 8,421 / 6,272 |
+| | -522 [-528, -503] | -1,190 [-1,204, -1,169] | -2,146 [-2,162, -2,142] |
+| Country, desktop, 4G (8) | 3,249 / 2,725 | 6,808 / 5,631 | 8,512 / 6,352 |
+| | -532 [-563, -494] | -1,183 [-1,239, -1,155] | -2,159 [-2,212, -2,126] |
+| Topo50, phone, 4G (8) | 4,281 / 3,759 | 8,601 / 7,189 | 10,485 / 8,323 |
+| | -517 [-529, -511] | -1,404 [-1,426, -1,391] | -2,166 [-2,181, -2,146] |
+| Country, desktop, no limit (12) | 224 / 220 | 465 / 419 | 466 / 415 |
+| | -9 [-10, -3] | -45 [-54, -38] | -50 [-55, -38] |
+| Country, phone, no limit (26) | 468 / 468 | 802 / 753 | 802 / 756 |
+| | 2 [-3, 6] | -47 [-55, -40] | -47 [-56, -40] |
 
-The map itself comes as before: on 4G its picture of the country by -3 ms [-12, 11] and the first paint by 0 [-16, 12]
-(13 pairs, phone), and without a limit by -15 [-57, 44] and -4 [-40, 24] (26 pairs).
+The map itself comes as before. On the phone's profile its picture of the country differs by 0 ms [-7, 14] on 4G and 2
+[-6, 7] without a limit, the first paint by -6 [-12, 0] and 2 [-4, 6], and Topo50's picture without a limit by 10
+[-3, 17] (24 pairs). Asking a tile server that has no zstd files costs DOC's data 0.1 s on 4G.
 
 A page cannot count on the browser to unpack zstd (Chrome 159 has gzip alone for that), so the site brings a decoder:
-Blood's, in a WebAssembly module of its own, fetched with the first file. On the eight real files in Chrome,
-milliseconds to unpack all of them, medians of seven rounds:
+Blood's, in a WebAssembly module of its own, fetched with the first file. The eight real files in Chrome, medians of six
+rounds: milliseconds to unpack them all, and the most memory the page's process took for it in the worker.
 
-| | Data worker | A page's thread slowed four times | To download |
-| --- | ---: | ---: | ---: |
-| Browser's gzip | 86 | 374 | |
-| Blood's zstd | 54 | 260 | 28 kB |
-| fzstd, in JavaScript | 649 | 2,309 | 4 kB |
+| | Data worker | A page's thread slowed four times | Memory, MB | To download |
+| --- | ---: | ---: | ---: | ---: |
+| Browser's gzip | 87 | 335 | 84 | |
+| Blood's zstd | 38 | 158 | 51 | 28 kB |
+| fzstd, in JavaScript | 514 | 2,020 | 94 | 4 kB |
 
-fzstd would have taken longer over the tracks on a slow phone (0.6 s) than the smaller file saves on 4G. The map's
-module has the same decoder, but is 211 kB, and on a first visit it comes after DOC's data. Fetching the decoder with
-the descriptor of the files, before them, changed nothing (13 pairs on 4G, 26 without a limit).
+On a slow phone fzstd would have spent on the tracks the half second that the smaller file saves on 4G. The map's module
+has the same decoder, but is 211 kB, and on a first visit it comes after DOC's data. Fetching the decoder with the
+descriptor of the files, before them, changed nothing (13 pairs on 4G, 26 without a limit).
+
+The files take turns in one instance of the decoder, which goes after five seconds without one. With an instance for
+each file the page's process held 25 MB more at its most on the phone's profile, 283 MB, where it held 258 with gzip and
+now holds 253. After 45 seconds it is at 132 to 135 in every case (medians of four rounds).
 
 A gzip that a visitor already has, in the browser's cache or in an offline map, is used and not fetched again as zstd.
 

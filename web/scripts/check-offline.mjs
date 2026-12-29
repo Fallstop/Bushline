@@ -39,7 +39,7 @@ const fixture = createServer(async (req,res) => {
   if (disabled) { res.destroy(); return; }
   try {
     const path = decodeURIComponent(new URL(req.url,'http://localhost').pathname);
-    fetched.set(path,(fetched.get(path) ?? 0)+1);
+    if (req.method !== 'HEAD') fetched.set(path,(fetched.get(path) ?? 0)+1);
     if (outage) {
       if (/^\/(assets\/|v1\/(o|r)\/)/.test(path) && !path.includes('/t/') && !path.endsWith('.avif')) outage.network.push(path);
       if (path === '/' || path === '/v1/release' || path.startsWith('/topo/') && path.endsWith('.json')) {
