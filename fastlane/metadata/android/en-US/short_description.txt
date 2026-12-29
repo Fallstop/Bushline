@@ -1,1 +1,1 @@
-Free offline hiking map for Aotearoa New Zealand with LINZ Topo50 and DOC data.
+Offline Topo50 hiking map for Aotearoa New Zealand with DOC tracks and huts.

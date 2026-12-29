@@ -36,7 +36,7 @@ Ready: the bundle, listing, privacy policy and the answers below. Left, for the 
 
 1. Create the developer account. Google verifies the identity. For a personal account made after 13 November 2023 it also wants a [closed test with 12 testers for 14 days](https://support.google.com/googleplay/android-developer/answer/14151465) before production.
 2. Choose the app signing key when creating the app. This cannot be changed freely later. Bushline's release key lets a phone move between GitHub and Play without losing data. A key made by Google keeps that one out of Google's hands.
-3. Upload the AAB to the closed track and fill in the forms.
+3. Upload the AAB to the closed track and fill in the forms: answers below, longer text in [play-text.md](play-text.md).
 
 | Form | Answer |
 | --- | --- |
