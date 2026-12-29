@@ -1,6 +1,6 @@
 // A national collection can take several frames to parse. Decode the two forms
 // produced by the release tooling in batches, giving map tiles and search turns
-// between them. All files have passed both hashes before reaching this point.
+// between them. The hash of what is in a file was checked before this point.
 const releases = [
   { prefix:'{"features":[', next:'},{"geometry":', suffix:'],"type":"FeatureCollection"}' },
   { prefix:'{"type":"FeatureCollection","features":[', next:'},{"type":"Feature",', suffix:']}' },
