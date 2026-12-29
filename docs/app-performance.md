@@ -286,8 +286,8 @@ goes from 18,262,729 to 17,755,145 B (2.8%), its dex from 5,017,004 to 4,551,588
   the interface 9 to 10 MB, the rest 10 MB. On an emulator the native heap still grows by 4.7 MB a time. That is
   its graphics driver, which keeps a buffer for each render thread that ever was
   (`QemuPipeStream::allocBuffer` in `vulkan.ranchu.so`); no phone has that library.
-- **In the background without a recording** the app used no CPU in a minute, with 79 wake-ups of all its threads, 6 of
-  them the main one's. Four losses of the network there brought no request.
+- **In the background without a recording** the app used 0 and 20 ms of CPU in a minute, with 74 and 79 wake-ups of
+  all its threads, 6 and 7 of them the main one's. Four losses of the network there brought no request.
 - **Reads on the main thread at launch** (StrictMode, debug build): only the loading of `libmaplibre.so`. On the
   older phone that is over 71 to 84 ms after the process starts, as said above.
 - **Setting the two Topo packs** happens on the main thread just before `map.ready`. The library needs 0.7 and
