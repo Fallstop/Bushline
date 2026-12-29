@@ -6,7 +6,7 @@ priv struct Learner { chances: Vec<f32>, rate: f32 }
 /// How far a chance moves towards what it sees: a fast pass over all tiles finds its level, and a slow one settles it.
 priv const PASSES: [f32; 2] = [1.0 / 60.0, 1.0 / 400.0]
 
-impl Decisions for Learner {
+impl watch.Decisions for Learner {
     @inline fn take(mut d: Learner, context: u64, one: bool) {
         let seen: f32 = if one { 1.0 } else { 0.0 }
         d.chances[context] += (seen - d.chances[context]) * d.rate
@@ -21,13 +21,13 @@ impl Decisions for Learner {
 
 /// The chances of a 1 in each context, of 256, after seeing `tiles` in their order.
 priv fn learn(tiles: [[u8]]) -> [u8; 1792] {
-    let learner = Learner { chances: Vec.filled(CONTEXTS, 0.5f32), rate: 0.0 }
-    let walk = Walk.new()
+    let learner = Learner { chances: Vec.filled(watch.CONTEXTS, 0.5f32), rate: 0.0 }
+    let walk = watch.Walk.new()
     for rate in PASSES {
         learner.rate = rate
         for t in tiles { walk.tile(t, mut learner) }
     }
     let out: [u8; 1792] = [0; 1792]
-    for i in 0..CONTEXTS { out[i] = std.num.min(learner.chances[i] * 256.0, 255.0).to_u8() }
+    for i in 0..watch.CONTEXTS { out[i] = std.num.min(learner.chances[i] * 256.0, 255.0).to_u8() }
     out
 }

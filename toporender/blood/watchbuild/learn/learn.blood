@@ -86,7 +86,7 @@ priv fn in_turns(sets: Vec<Vec<Vec<u8>>>) -> Vec<[u8]> {
 
 /// Bytes of a tile on average, with `chances` and with those that the watch has.
 priv fn sizes_of(tiles: Vec<Vec<u8>>, chances: [u8; 1792]) -> (u64, u64) {
-    let (new, present) = (ChanceCoder.new(chances), watch.Coder.new())
+    let (new, present) = (watch.Coder.of(chances), watch.Coder.new())
     let (bytes, now) = (0u64, 0u64)
     for t in tiles {
         new.encode(t)

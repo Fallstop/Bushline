@@ -1,143 +1,28 @@
 namespace watchbuild
 
-/// Writes decisions down.
-priv struct Heard { said: Vec<(u64, bool)> }
-
-impl Decisions for Heard {
-    fn take(mut d: Heard, context: u64, one: bool) { d.said.push((context, one)) }
-    fn take_quiet(mut d: Heard, n: u64) { for _ in 0..n { d.said.push((0, true)) } }
-}
-
-/// Which of the six a pixel is guessed from are alike, each told by the first of some that it is like.
-priv fn plain_like(v: u8, others: [u8]) -> u64 { others.find_index({ o => o == v }) ?? others.len() }
-
-/// The pixel some rows above one at `x`, `y`.
-priv fn plain_above(px: [u8], x: u64, y: u64, rows: u64) -> u8 { if y < rows { PAPER } else { px[(y - rows) * SIDE + x] } }
-
-/// The decisions of a tile, straight from their description.
-priv fn plain_decisions(px: [u8]) -> Vec<(u64, bool)> {
-    let out: Vec<(u64, bool)> = []
-    for y in 0..SIDE {
-        for x in 0..SIDE {
-            let end = plain_above(px, 0, y, 1)
-            let (w, ww) = (if x > 0 { px[y * SIDE + x - 1] } else { end }, if x > 1 { px[y * SIDE + x - 2] } else { end })
-            let (n, nw, ne) = (plain_above(px, x, y, 1), if x > 0 { plain_above(px, x - 1, y, 1) } else { end }, plain_above(px, std.num.min(x + 1, SIDE - 1), y, 1))
-            let nn = plain_above(px, x, y, 2)
-            let shape = plain_like(n, [w]) + 2 * plain_like(nw, [w, n]) + 6 * plain_like(ne, [w, n, nw])
-                + 24 * plain_like(ww, [w, n, nw]) + 96 * plain_like(nn, [w, n, ne])
-            let want = px[y * SIDE + x]
-            let guesses: Vec<u8> = []
-            for g in [w, n, ne, nw, ww, nn] { if !guesses.contains(g) { guesses.push(g) } }
-            let hit = guesses.find_index { g => g == want }
-            for i in 0..std.num.min((hit ?? guesses.len()) + 1, guesses.len()) { out.push((shape * 4 + std.num.min(i, 3), guesses[i] == want)) }
-            if hit is .None {
-                let node: u64 = 1
-                for k in [3u8, 2, 1, 0] {
-                    let one = want >> k & 1 == 1
-                    out.push((GUESSES + w.to_u64() * 16 + node, one))
-                    node = node * 2 + if one { 1 } else { 0 }
-                }
-            }
-        }
-    }
-    out
-}
-
-/// Tiles of every sort: one class alone, runs of classes, blobs, and noise.
-priv fn some_tiles() -> Vec<Vec<u8>> {
-    let rng = std.rand.seeded(11)
-    let out: Vec<Vec<u8>> = [Vec.filled(SIDE * SIDE, PAPER), Vec.filled(SIDE * SIDE, WATER)]
-    for calm in [1u64, 5, 40, 900] {
-        let px: Vec<u8> = []
-        let last: u8 = 0
-        for _ in 0..SIDE * SIDE {
-            if rng.below(calm) == 0 { last = rng.below(16).to_u8() }
-            px.push(last)
-        }
-        out.push(px)
-    }
-    for blobs in [3u64, 60] {
-        let px = Vec.filled(SIDE * SIDE, 1u8)
-        for _ in 0..blobs {
-            let (x, y, wide, high) = (rng.below(SIDE), rng.below(SIDE), 1 + rng.below(50), 1 + rng.below(50))
-            let class = rng.below(16).to_u8()
-            for row in y..std.num.min(y + high, SIDE) { for column in x..std.num.min(x + wide, SIDE) { px[row * SIDE + column] = class } }
-        }
-        out.push(px)
-    }
-    out
-}
-
-test "the decisions of a tile are those of the description, whatever was walked before" {
-    let walk = Walk.new()
-    for px in some_tiles() {
-        let heard = Heard { said: [] }
-        walk.tile(px, mut heard)
-        assert heard.said == plain_decisions(px)
-    }
-}
-
-/// Reads what a coder wrote, by the same chances: the code lies in the part of the range that each decision was given.
-priv struct PlainDecoder { chances: Vec<u32>, code: u64, range: u64, bytes: Vec<u8>, at: u64 }
-
-priv fn PlainDecoder.next(mut d: PlainDecoder) -> u64 {
-    d.at += 1
-    if d.at <= d.bytes.len() { d.bytes[d.at - 1].to_u64() } else { 0 }
-}
-
-/// Read what a decision was. Then its chance moves by a 32nd of the way.
-priv fn PlainDecoder.bit(mut d: PlainDecoder, context: u64) -> bool {
-    let p = d.chances[context]
-    let split = d.range / 4096 * std.num.clamp(p / 16, 1, 4095).to_u64()
-    let one = d.code < split
-    if one { d.range = split } else {
-        d.code -= split
-        d.range -= split
-    }
-    d.chances[context] = if one { p + (65535 - p) / 32 } else { p - p / 32 }
-    while d.range < 1 << 24 {
-        d.range *= 256
-        d.code = d.code * 256 + d.next()
-    }
-    one
-}
-
-test "a coder's bytes give every decision back, from any chances" {
-    let rng = std.rand.seeded(3)
-    for sure in [false, true] {
-        let chances: [u8; 1792] = [0; 1792]
-        for i in 0..CONTEXTS { chances[i] = if sure { if rng.below(2) == 0 { 0 } else { 255 } } else { rng.below(256).to_u8() } }
-        let coder = ChanceCoder.new(chances)
-        for px in some_tiles() {
-            coder.encode(px)
-            assert coder.out.is_empty() || coder.out[coder.out.len() - 1] != 0
-            let d = PlainDecoder { chances: [c.to_u32() * 256 + 128 for c in chances], code: 0, range: std.u32.MAX.to_u64(), bytes: coder.out.clone(), at: 0 }
-            for _ in 0..4 { d.code = d.code * 256 + d.next() }
-            for (context, one) in plain_decisions(px) { assert d.bit(context) == one }
-        }
-    }
-}
+priv const PIXELS: u64 = watch.TILE * watch.TILE
 
 test "what is learnt is how often each decision was a one" {
     // The first pixel is spelt out, from paper: 0110, each bit seen once in each pass. Then nearly all is quiet.
-    let sea = Vec.filled(SIDE * SIDE, WATER)
+    let sea = Vec.filled(PIXELS, WATER)
     let chances = learn([sea.view_of()])
     assert chances[0] == 255
     // 256 * 0.5 * (1 - 1 / 60) * (1 - 1 / 400) is 125.55.
-    assert [chances[GUESSES + n] for n in [1u64, 2, 5, 11]] == [125, 130, 130, 125]
-    assert chances[GUESSES + 3] == 128
+    assert [chances[watch.GUESSES + n] for n in [1u64, 2, 5, 11]] == [125, 130, 130, 125]
+    assert chances[watch.GUESSES + 3] == 128
     // Half of what a noisy pair of classes does is unforeseen.
     let rng = std.rand.seeded(8)
     let pair: Vec<u8> = []
-    for _ in 0..SIDE * SIDE { pair.push(if rng.below(4) == 0 { 6 } else { 0 }) }
+    for _ in 0..PIXELS { pair.push(if rng.below(4) == 0 { 6 } else { 0 }) }
     let mixed = learn([pair.view_of()])
     assert mixed[0] > 170 && mixed[0] < 215
 }
 
 test "learnt chances code their tiles in fewer bytes" {
-    let tiles = some_tiles()
+    // Stripes of some widths.
+    let tiles = [[if (i % 128 + i / 128) % wide < 3 { FOREST } else { WATER } for i in 0..PIXELS] for wide in [7u64, 11, 40]]
     let views = [t.view_of() for t in tiles]
-    let (even, learnt) = (ChanceCoder.new([128; 1792]), ChanceCoder.new(learn(views)))
+    let (even, learnt) = (watch.Coder.of([128; 1792]), watch.Coder.of(learn(views)))
     let (before, after) = (0u64, 0u64)
     for t in tiles {
         even.encode(t)

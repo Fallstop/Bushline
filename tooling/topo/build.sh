@@ -15,6 +15,8 @@ name=libbushline_topo.so
 symbols="$out/symbols/arm64-v8a"
 libs="$out/jniLibs/arm64-v8a"
 PATH="$("$root/tooling/blood.sh"):$PATH"
+# The compiler reads the packages of the whole workspace, whatever it builds. Those that are there already are only checked.
+(cd "$root/toporender/blood" && blood pkg fetch)
 
 # All of it, as the app packages whatever is there: also what an older recipe made.
 rm -rf "$out"

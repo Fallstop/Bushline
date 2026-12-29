@@ -1,0 +1,94 @@
+namespace watch
+
+/// Writes decisions down.
+priv struct Heard { said: Vec<(u64, bool)> }
+
+impl Decisions for Heard {
+    fn take(mut d: Heard, context: u64, one: bool) { d.said.push((context, one)) }
+    fn take_quiet(mut d: Heard, n: u64) { for _ in 0..n { d.said.push((0, true)) } }
+}
+
+/// The pixels around the next one: left, up, up-left, up-right, two left and two up.
+@derive(Copy)
+priv struct Near { w: u8, n: u8, nw: u8, ne: u8, ww: u8, nn: u8 }
+
+/// Rows above the tile are paper. Off either side it is the row above's end pixel.
+priv fn near_at(px: [u8], x: u64, y: u64) -> Near {
+    let at = y * TILE + x
+    let up = if y > 0 { at - TILE } else { 0 }
+    let end: u8 = if y > 0 { px[up - x] } else { PAPER }
+    Near {
+        w: if x > 0 { px[at - 1] } else { end }
+        n: if y > 0 { px[up] } else { PAPER }
+        nw: if y == 0 { PAPER } else if x > 0 { px[up - 1] } else { end }
+        ne: if y == 0 { PAPER } else if x + 1 < TILE { px[up + 1] } else { px[up] }
+        ww: if x > 1 { px[at - 2] } else { end }
+        nn: if y > 1 { px[up - TILE] } else { PAPER }
+    }
+}
+
+/// Which of the six are alike, as a number under 384.
+priv fn near_shape(p: Near) -> u64 {
+    let n: u64 = if p.n == p.w { 0 } else { 1 }
+    let nw: u64 = if p.nw == p.w { 0 } else if p.nw == p.n { 1 } else { 2 }
+    let ne: u64 = if p.ne == p.w { 0 } else if p.ne == p.n { 1 } else if p.ne == p.nw { 2 } else { 3 }
+    let ww: u64 = if p.ww == p.w { 0 } else if p.ww == p.n { 1 } else if p.ww == p.nw { 2 } else { 3 }
+    let nn: u64 = if p.nn == p.w { 0 } else if p.nn == p.n { 1 } else if p.nn == p.ne { 2 } else { 3 }
+    n + 2 * nw + 6 * ne + 24 * ww + 96 * nn
+}
+
+/// The decisions of a tile, a pixel at a time.
+priv fn plain_decisions(px: [u8]) -> Vec<(u64, bool)> {
+    let out: Vec<(u64, bool)> = []
+    for y in 0..TILE {
+        for x in 0..TILE {
+            let (near, want) = (near_at(px, x, y), px[y * TILE + x])
+            let guesses: Vec<u8> = []
+            for g in [near.w, near.n, near.ne, near.nw, near.ww, near.nn] { if !guesses.contains(g) { guesses.push(g) } }
+            let hit = guesses.find_index { g => g == want }
+            for i in 0..std.num.min((hit ?? guesses.len()) + 1, guesses.len()) { out.push((near_shape(near) * 4 + std.num.min(i, 3), guesses[i] == want)) }
+            if hit is .Some(_) { continue }
+            let node: u64 = 1
+            for k in [3u8, 2, 1, 0] {
+                let one = want >> k & 1 == 1
+                out.push((GUESSES + near.w.to_u64() * 16 + node, one))
+                node = node * 2 + if one { 1 } else { 0 }
+            }
+        }
+    }
+    out
+}
+
+/// Tiles of every sort: one class alone, runs of classes, blobs, and noise.
+priv fn some_tiles() -> Vec<Vec<u8>> {
+    let rng = std.rand.seeded(11)
+    let out: Vec<Vec<u8>> = [Vec.filled(TILE * TILE, PAPER), Vec.filled(TILE * TILE, 6u8)]
+    for calm in [1u64, 5, 40, 900] {
+        let px: Vec<u8> = []
+        let last: u8 = 0
+        for _ in 0..TILE * TILE {
+            if rng.below(calm) == 0 { last = rng.below(16).to_u8() }
+            px.push(last)
+        }
+        out.push(px)
+    }
+    for blobs in [3u64, 60] {
+        let px = Vec.filled(TILE * TILE, 1u8)
+        for _ in 0..blobs {
+            let (x, y, wide, high) = (rng.below(TILE), rng.below(TILE), 1 + rng.below(50), 1 + rng.below(50))
+            let class = rng.below(16).to_u8()
+            for row in y..std.num.min(y + high, TILE) { for column in x..std.num.min(x + wide, TILE) { px[row * TILE + column] = class } }
+        }
+        out.push(px)
+    }
+    out
+}
+
+test "the decisions of a tile are those of its pixels one by one, whatever was walked before" {
+    let walk = Walk.new()
+    for px in some_tiles() {
+        let heard = Heard { said: [] }
+        walk.tile(px, mut heard)
+        assert heard.said == plain_decisions(px)
+    }
+}
