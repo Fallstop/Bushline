@@ -278,8 +278,8 @@ goes from 18,262,729 to 17,755,145 B (2.8%), its dex from 5,017,004 to 4,551,588
 **Counted, and nothing to gain:**
 
 - **A launch with everything stored** makes five requests and receives 784 bytes: the release pointer, the network
-  pointer, and three that have not changed. The first launch fetches 24.5 MB on Wi-Fi, 17.6 MB of it the walking
-  network, which is fetched whole there on purpose.
+  pointer, and three that have not changed. The first launch fetches 24.5 MB on Wi-Fi (22.5 MB since, see the
+  next section), 17.6 MB of it the walking network, which is fetched whole there on purpose.
 - **Under Topo the vector tiles are still fetched**, 63 tiles and 0.9 MB in two sessions against 21 MB of Topo, as
   the land and water behind Topo while it loads.
 - **The screen made again** (24 times in 75 s, by a fresh task) leaves the app's memory level: MapLibre 19 to 25 MB,
@@ -298,6 +298,44 @@ A trial with every class and method of the app added (`HSPLnz/bushline/**->**(**
 Cold starts, five each, one after the other, load 11 to 15, main thread's CPU over the first 7 s: as installed 670 to
 750 ms, compiled with the libraries' rules 610 to 720 ms, with the app's too 620 to 670 ms
 (three starts; 660 to 720 ms in the round before).
+
+## DOC data and place names as zstd, 2026-12-29
+
+The app asks for a dataset as one zstd frame first, and for the gzip only when the server answers that it has no frame.
+The app's own library unpacks it. Main `6e472bdc` against the change, builds in turns on an emulator (Android 16,
+x86_64, the arm64 library translated), release builds, a server on the same machine, load 4 to 20. Median, lowest and
+highest. No phone was measured. The frames were packed at level 19; the publisher's tool packs the same eight files
+into 3,892,611 B, and the library unpacks those too.
+
+| | Before | After |
+| --- | --- | --- |
+| Dataset files fetched by a first launch, 8 requests | 5,965,948 B | 3,917,568 B |
+| All a first launch fetches | 24,538,085 B | 22,489,705 B |
+| The same against a server that has no frames | 8 requests | 16 requests, the same bytes |
+| First launch, line of 1.25 MB/s, 4 each: DOC data ready | 4,123 ms | 3,264 ms |
+| … hut and track guide ready | 5,827 ms | 4,198 ms |
+| … place names stored | 3,592 ms | 3,103 ms |
+| First launch, line without a limit, 9 each: DOC data ready | 1,061 ms (968 to 1,205) | 1,199 ms (984 to 1,435) |
+| … CPU of the process | 6,280 ms (5,910 to 6,780) | 6,980 ms (5,900 to 8,330) |
+| Launch with the data stored, 14 each: DOC data ready | 258 ms (233 to 396) | 273 ms (216 to 334) |
+| … CPU of the process | 4,765 ms (4,180 to 5,560) | 4,800 ms (4,340 to 5,350) |
+| Peak memory (`VmHWM`), only the datasets missing, 12 each | 420 MB (381 to 444) | 447 MB (426 to 475) |
+| The three DOC layers as they are kept | 1,528,610 B | 1,033,608 B |
+| APK (GitHub channel, unsigned) | 8,851,201 B | 8,859,945 B |
+
+- **The CPU of a first launch says little about a phone.** Android's gzip runs there as the machine's own code, the app's
+  library through a translator: its first call took 90 to 163 ms, the later ones 3 to 4 ms for 2.6 MB. On a desktop
+  JVM, with neither translated, a frame takes 32 to 46% of the time of Java's gzip (place names, 11.9 MB: 3.9
+  against 8.6 ms, median of 15).
+- **A launch with the data stored unpacks nothing.** A frame is kept under the hash of its own bytes, so it is checked
+  like the gzip was, by hashing the packed file.
+- **The peak of a first launch is about 27 MB higher.** The likely reason, not proven: a gzip was checked as a stream, a
+  frame is unpacked into one array first. One unpacked copy per dataset is held, as before.
+- **An update keeps what is there.** From build 15 with everything stored, the new build fetched no dataset, with and
+  without a network, and the stored files stayed the same byte for byte.
+
+Tried and left out: unpacking the whole frame in the library and copying it once is no faster and needs 3 MB more
+(12.3 against 9.3 MB for the place names); letting one dataset unpack at a time did not lower the peak (454 MB).
 
 ## Measured and left
 
