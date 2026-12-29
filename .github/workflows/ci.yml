@@ -241,7 +241,7 @@ jobs:
       - run: blood lint
 
       # All but what needs a GPU (vulkan, bench) or a browser (web.check).
-      - run: blood test topo carto linz proof foundry tool net net.write net.tool net.web netbuild watch watchbuild web app app.player --all-reaching
+      - run: blood test topo carto linz proof foundry tool net net.write net.tool net.web netbuild watch watchbuild web web.unpack app app.player --all-reaching
 
       - name: The app's Topo library in a Java virtual machine
         run: app/jvm/run.sh
