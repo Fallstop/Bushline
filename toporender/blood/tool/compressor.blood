@@ -25,7 +25,7 @@ priv const HARDEST: i32 = 19
 /// country comes out 0.2% smaller, in four fifths of the time.
 priv const PRESS_TILES: [(i32, i32); 3] = [(PRESS_SEARCH_LOG, 5), (PRESS_MIN_MATCH, 4), (PRESS_STRATEGY, 8)]
 
-/// Blocks of a pack larger than this are pressed so. Smaller ones, the style among them, are 1 or 2% smaller by the level alone.
+/// Blocks of a pack larger than this are pressed so. The level alone makes smaller ones up to 2% smaller, and the style 5%.
 priv const PACK_TILES_ABOVE: u64 = 256 << 10
 /// Never: a published network is named by its bytes, and the same roads are to keep the same name.
 priv const NETWORK_TILES_ABOVE: u64 = std.u64.MAX
