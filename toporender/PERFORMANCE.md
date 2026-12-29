@@ -4,6 +4,7 @@ This log covers the core changes merged in `5cf4886`. Additional [Android and br
 It is about the Rust renderer. Phones and the website now draw with the one in
 Blood, which [has a record of its own](blood/PERFORMANCE.md). The browser module
 measured here is no longer in the tree.
+What building the maps takes, in Blood and in Rust, is [at the end](#building-the-maps).
 
 This comparison uses revision `e89c405f3649dc62ab2b5d62190c3a74e81f881c`
 as the baseline and the same two production packs on both builds.
@@ -320,3 +321,65 @@ for trial in range(3):
     bins.reverse()
 PY
 ```
+
+## Building the maps
+
+What `topo` and `topo-watch` take for the whole country, beside the Rust programs that
+they replaced, taken on 2026-12-29. Every file below is the same byte for byte from both,
+made from the same data (release 67) and styles.
+
+| | | Workers | Load before | Wall | CPU | Memory held |
+|---|---|---:|---:|---:|---:|---:|
+| Topo50, 445 sheets, 1,528 MB | Blood | 14 | 5 | 2 min 0 s | 26 min 41 s | 2.8 GB |
+| | Rust | 20 | busy, not noted | 28 min 56 s | 5 h 56 min | 12.7 GB with page cache |
+| Topo250, 97 MB | Blood | 14 | 6, 18, 18 | 6.9, 7.5, 8.2 s | 84 to 102 s | 1.3 GB |
+| | Rust | 14 | 14, 20 | 59.9, 54.5 s | 669, 638 s | 2.4 GB |
+| Walking network, 17.6 MB | Blood | 14 | 5, 18, 20 | 1.9, 2.5, 2.1 s | 7 to 9 s | 0.7 GB |
+| | Rust | 14 | 21, 20 | 8.7, 8.8 s | 17 s | 1.3 GB |
+| The watch's map, 710 MB | Blood | 14 | 4 | 1 min 38 s | 21 min 38 s | 7.9 GB |
+| | Blood | 5 | not noted | 3 min 15 s | 15 min 51 s | 4.6 GB |
+| | Rust | 5 | 13 | 14 min 26 s | 64 min 14 s | 7.5 GB |
+
+The two Topo50 builds ran nine hours apart, with other work beside them and other numbers
+of workers, so they say what a build takes and not how much faster the program is. For
+that, 40 of the 445 sheets, every eleventh by code, were built by both programs with 8
+workers. They ran in two halves, Rust first in one and Blood first in the other, once
+each, and the two builds of a half followed each other. The load was 8 to 36.
+
+| 40 sheets, 234 MB | Blood | Rust | |
+|---|---:|---:|---:|
+| Wall | 41 s | 255 s | 6.2 times |
+| CPU | 266 s | 1,953 s | 7.3 |
+| Instructions in user space | 1,504 G | 13,973 G | 9.3 |
+| Memory held, at most | 1.1 GB | 5.3 GB | 4.7 |
+
+Other work on the machine moves the times by a fifth and more, and the instructions by less
+than 1%. Threads that share a core make CPU time grow with the workers: the watch's map took
+951 s of it with 5 and 1,298 s with 14.
+
+**How it was measured.** A Ryzen 9 5900X (12 cores, 24 threads) with 64 GB, with other work
+beside every build. The builds with 14 and with 8 workers ran at `nice 15` in a cgroup
+each, those of the watch's map with 5 at `nice 10` and 19. Wall and CPU time and
+instructions are the kernel's for the whole process (`wait4`, `perf_event_open`). The Rust
+Topo50 is the exception: it is the build that was published, at `nice 10`, and its figures
+are systemd's for its cgroup. Memory held is the peak of the process's own memory (`RssAnon`,
+read every 20 ms; for the Rust watch map its peak resident memory). It leaves out the
+GeoPackages, which the Blood programs map. Tools that show resident memory count those once
+for each worker: 64 GB for the Topo50 build, whose cgroup never held more than 3.8 GB.
+
+**What bounds the memory.** For Topo50 the number of workers: 5, 8 and 14 held 1.2, 1.6 and
+2.8 GB. The watch's builder keeps every contour of the country in memory besides.
+
+To repeat it, with the Rust from `3889b8b` (`cargo build --release -p topo-cli -p topo-watch`):
+
+```sh
+tools/build.sh
+systemd-run --user --scope -p MemoryMax=22G -p CPUWeight=20 nice -n 15 \
+  out/bin/topo pack --all-sheets --jobs 14 -o out/topo50.tpk --summary out/topo50.json
+BLOOD_THREADS=14 out/bin/topo network --doc doc-tracks.geojson -o out/nz.tnk
+BLOOD_THREADS=14 out/bin/topo-watch build --date 2026-12-28 \
+  --places ../pebble/app/phone/places.json -o out/watch.tpk
+```
+
+`seconds` in the summary is the wall time, and systemd writes the CPU time and peak of the
+cgroup to the journal when the build ends. The options for Topo250 are in `tools/national-pack.sh`.
