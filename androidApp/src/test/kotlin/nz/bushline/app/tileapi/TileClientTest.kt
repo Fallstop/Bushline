@@ -105,7 +105,7 @@ class TileClientTest {
         local = InstalledTile(null, "mvt", "gzip")
         http.newCall(request).execute().use { assertEquals(204, it.code) }
         local = null
-        http.newCall(request).execute().use { assertEquals(TileInterceptor.OFFLINE_MISS, it.code); assertEquals("no-store", it.header("Cache-Control")) }
+        http.newCall(request).execute().use { assertSaysMissing(it) }
         assertEquals(0, fake.server.requestCount)
         online = true
         http.newCall(request).execute().use { assertArrayEquals(fake.rawMvt, it.body!!.bytes()); assertNull(it.header("Content-Encoding")) }
@@ -163,16 +163,23 @@ class TileClientTest {
         http.cache!!.close(); server.shutdown()
     }
 
-    @Test fun aServerThatDoesNotAnswerGivesAnEmptyTileAndWaitsForTheNetworksReturn() {
+    @Test fun aServerThatDoesNotAnswerGivesAMissingTileAndWaitsForTheNetworksReturn() {
         val down = okhttp3.mockwebserver.MockWebServer().apply { start() }
         val origin = down.url("/").toString().removeSuffix("/")
         down.shutdown()
         val missed = mutableListOf<Boolean>()
         val http = tileHttpClient(dir(), origin, InstalledTiles { _, _, _ -> null }, { true }, missed = { missed += it })
-        http.newCall(Request.Builder().url("$origin/v1/r/r1/t/osm/1/0/0").build()).execute().use { assertEquals(TileInterceptor.OFFLINE_MISS, it.code) }
+        http.newCall(Request.Builder().url("$origin/v1/r/r1/t/osm/1/0/0").build()).execute().use { assertSaysMissing(it) }
         // Reported as a failure with the network up: it waits for the network's next return, never reloads at once.
         assertEquals(listOf(false), missed)
         http.cache!!.close()
+    }
+
+    /** A tile the style can lay paper under. Without it a missing one is as blue as the sea. */
+    private fun assertSaysMissing(r: okhttp3.Response) {
+        assertEquals(200, r.code)
+        assertEquals("no-store, must-revalidate", r.header("Cache-Control"))
+        assertTrue(TileInterceptor.MISSING in r.body!!.string())
     }
 
     @Test fun offlineMissesAreEmptyUncacheableAndReported() {
@@ -180,7 +187,7 @@ class TileClientTest {
         var up = false
         val tiles = TileInterceptor("https://bushline.invalid", { _, _, _ -> null }, online = { false }, networkUp = { up }, missed = { missed++ })
         val http = okhttp3.OkHttpClient.Builder().addInterceptor(tiles).build()
-        http.newCall(Request.Builder().url("https://bushline.invalid/v1/r/r1/t/osm/3/7/4").build()).execute().use {
+        http.newCall(Request.Builder().url("https://bushline.invalid/v1/r/r1/t/aerial/3/7/4").build()).execute().use {
             assertEquals(TileInterceptor.OFFLINE_MISS, it.code)
             assertEquals("no-store", it.header("Cache-Control"))
             assertEquals(0, it.body!!.bytes().size)

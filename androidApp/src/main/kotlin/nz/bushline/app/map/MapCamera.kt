@@ -4,6 +4,7 @@ import android.content.res.Resources
 import android.graphics.PointF
 import android.graphics.RectF
 import nz.bushline.app.shell.CameraReadout
+import nz.bushline.app.topo.TopoDetail
 import nz.bushline.shared.geo.BoundingBox
 import nz.bushline.shared.geo.LatLon
 import org.maplibre.android.camera.CameraPosition
@@ -76,6 +77,16 @@ object MapCamera {
             runCatching { BoundingBox(b.longitudeWest, b.latitudeSouth, b.longitudeEast, b.latitudeNorth) }.getOrNull()
         } else null
         return CameraReadout(LatLon(t.latitude, t.longitude), p.zoom, p.bearing, mpp, bounds)
+    }
+
+    /** What the OSM map in [view] lacks, by the paper drawn for its missing tiles. */
+    fun osmDetail(m: MapLibreMap, view: MapView): TopoDetail {
+        val all = RectF(0f, 0f, view.width.toFloat(), view.height.toFloat())
+        return when {
+            m.queryRenderedFeatures(all, AlidadeStyle.MISSING_PAPER).isEmpty() -> TopoDetail.Normal
+            m.queryRenderedFeatures(middle(view), AlidadeStyle.MISSING_PAPER).isEmpty() -> TopoDetail.Partial
+            else -> TopoDetail.Missing
+        }
     }
 
     fun hitTest(m: MapLibreMap, point: LatLng, planning: Boolean = false): MapTap {

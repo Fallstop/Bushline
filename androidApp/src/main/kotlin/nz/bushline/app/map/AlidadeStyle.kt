@@ -26,6 +26,8 @@ object AlidadeStyle {
     val TRACK_LAYERS = arrayOf("doc-track-overview", "doc-track", "doc-track-tramp", "doc-track-route", "doc-track-label")
     val POINT_LAYERS = arrayOf("doc-hut", "doc-hut-label", "doc-campsite")
     val TAPPABLE_LAYERS = POINT_LAYERS + TRACK_LAYERS
+    /** Paper over the OSM tiles that could not be had. */
+    const val MISSING_PAPER = "vec-missing"
     const val TENT_IMAGE = "doc-tent"
     const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
 
@@ -143,6 +145,8 @@ object AlidadeStyle {
         layerId.startsWith("topo-") -> basemap == Basemap.Topo
         layerId.startsWith("imagery-") -> basemap == Basemap.Aerial
         layerId.startsWith("vec-") && layerId.endsWith("-label") -> basemap != Basemap.Topo
+        // Topo lays its own paper, and behind the photos the map stays dark.
+        layerId == MISSING_PAPER -> basemap == Basemap.Vector
         layerId.startsWith("relief-vector") -> overlays.hillshade && basemap == Basemap.Vector
         layerId in SELECTED_TRACK_LAYERS -> true
         layerId == TRACK_HALO -> overlays.docTracksOn(basemap) && basemap == Basemap.Aerial

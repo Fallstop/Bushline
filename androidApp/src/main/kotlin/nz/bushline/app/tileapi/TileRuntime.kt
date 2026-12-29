@@ -67,6 +67,8 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     /** Set from the user's own tile layers; the interceptor lets only these extra hosts through. */
     @Volatile var userHosts: Set<String> = emptySet()
     private val missedOffline = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** Whether any tile has been answered as missing since the map was last loaded afresh. */
+    val hasMissed get() = missedOffline.get()
     private val reconnected = MutableStateFlow(0)
     /**
      * Counts returns of the network after tiles were answered as offline misses. MapLibre keeps those
@@ -98,11 +100,11 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     }
 
     /**
-     * Reloads only when the network is back, so tiles that failed while it was up (a server not answering)
+     * Reloads by itself only when the network is back, so tiles that failed while it was up (a server not answering)
      * wait for a real return instead of reloading in a loop. A miss from a request that saw the network down
      * just after it came back reloads at once, since no further return would come for it.
      */
-    private fun reloadIfMissed() { if (networkUp() && missedOffline.getAndSet(false)) reconnected.update { it + 1 } }
+    fun reloadIfMissed() { if (networkUp() && missedOffline.getAndSet(false)) reconnected.update { it + 1 } }
 
     /**
      * Opening the area store re-verifies every installed object, which takes seconds for large areas, so the

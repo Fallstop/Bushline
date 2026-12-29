@@ -14,6 +14,7 @@
   {"id": "background", "type": "background", "paint": {"background-color": "#a9cfe1"}},
   {"id": "topo-background", "type": "background", "paint": {"background-color": "#cee8f4"}},
   {"id": "imagery-background", "type": "background", "paint": {"background-color": "#061a2c"}},
+  {"id": "vec-missing", "type": "fill", "source": "vector", "source-layer": "missing", "paint": {"fill-color": "#e8e5de", "fill-antialias": false}},
   {"id": "vec-earth", "type": "fill", "source": "vector", "source-layer": "earth", "paint": {"fill-color": "#f1f3ee", "fill-opacity": 1}},
   {"id": "vec-wood", "type": "fill", "source": "vector", "source-layer": "landuse", "paint": {"fill-color": "#cfe0c2", "fill-opacity": 1}, "filter": ["in", ["get", "kind"], ["literal", ["wood", "forest"]]]},
   {"id": "vec-scrub", "type": "fill", "source": "vector", "source-layer": "landuse", "paint": {"fill-color": "#dfe7cc", "fill-opacity": 1}, "filter": ["in", ["get", "kind"], ["literal", ["scrub", "grassland", "grass"]]]},

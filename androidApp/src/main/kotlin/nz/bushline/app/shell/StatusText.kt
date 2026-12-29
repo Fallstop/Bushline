@@ -27,14 +27,14 @@ object StatusText {
      * Position problems come first, but only once the user has asked to see where they are. Network lines
      * appear only over a map that exists; with no map at all, [noMap] says it instead.
      */
-    fun line(locate: Boolean, live: LiveUi, hasMap: Boolean, slowFix: Boolean, detail: TopoDetail = TopoDetail.Normal): StatusLine? =
-        (if (locate) location(live, slowFix) else null) ?: if (hasMap) coverage(detail, live.net.online) ?: network(live) else null
+    fun line(locate: Boolean, live: LiveUi, hasMap: Boolean, slowFix: Boolean, detail: TopoDetail = TopoDetail.Normal, map: String = "Topo"): StatusLine? =
+        (if (locate) location(live, slowFix) else null) ?: if (hasMap) coverage(detail, map, live.net.online) ?: network(live) else null
 
-    private fun coverage(detail: TopoDetail, online: Boolean): StatusLine? = when (detail) {
+    private fun coverage(detail: TopoDetail, map: String, online: Boolean): StatusLine? = when (detail) {
         TopoDetail.Normal -> null
-        TopoDetail.Reduced -> StatusLine(if (online) "Reduced Topo detail" else "Offline · Reduced Topo detail")
+        TopoDetail.Reduced -> StatusLine(if (online) "Reduced $map detail" else "Offline · Reduced $map detail")
         else -> {
-            val missing = if (detail == TopoDetail.Partial) "Some Topo missing" else "No Topo detail here"
+            val missing = if (detail == TopoDetail.Partial) "Some $map missing" else "No $map detail here"
             if (online) StatusLine(missing, StatusAction.Retry, alert = true)
             else StatusLine("Offline · $missing", StatusAction.Wider)
         }

@@ -190,7 +190,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         },
         openLocationSettings = { settings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
         openAppSettings = { sentToSettings = true; settings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null))) },
-        refreshMap = { graph.tiles.refresh(); graph.topo.recheck(); graph.topo.retryTiles() },
+        refreshMap = { graph.tiles.refresh(); graph.tiles.reloadIfMissed(); graph.topo.recheck(); graph.topo.retryTiles() },
         showOnWatch = { wish ->
             viewModelScope.launch {
                 if (!graph.watch.show.show(wish)) android.widget.Toast.makeText(app, "Couldn’t reach the watch", android.widget.Toast.LENGTH_LONG).show()

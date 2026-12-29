@@ -12,6 +12,7 @@ import nz.bushline.shared.doc.DocFeatures
 import nz.bushline.app.map.TestRelease
 import nz.bushline.app.shell.Basemap
 import nz.bushline.app.shell.Overlays
+import nz.bushline.app.tileapi.TileInterceptor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -102,6 +103,14 @@ class AlidadeStyleTest {
         val unknown = AlidadeStyle.positionGeoJson(fix.copy(horizontalAccuracyMetres = null), fresh = false)
         assertTrue(unknown.contains("\"r0\":0.0") && unknown.contains("\"fresh\":false"))
         assertEquals(AlidadeStyle.EMPTY, AlidadeStyle.positionGeoJson(null, true))
+    }
+
+    @Test fun aMissingOsmTileIsPaperUnderTheLandAndOnlyOnTheOsmMap() {
+        val layers = json["layers"]!!.jsonArray.map { it.jsonObject }
+        val paper = layers.indexOfFirst { it["id"]!!.jsonPrimitive.content == AlidadeStyle.MISSING_PAPER }
+        assertEquals(TileInterceptor.MISSING, layers[paper]["source-layer"]!!.jsonPrimitive.content)
+        assertTrue(paper < layers.indexOfFirst { it["id"]!!.jsonPrimitive.content == "vec-earth" })
+        assertEquals(listOf(Basemap.Vector), Basemap.entries.filter { AlidadeStyle.isVisible(AlidadeStyle.MISSING_PAPER, it, Overlays()) })
     }
 
     @Test fun eachBasemapShowsItsOwnLayersAndLowZoomTopoKeepsPlaceNames() {
