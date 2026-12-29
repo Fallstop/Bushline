@@ -15,6 +15,7 @@ COPY tileserver ./
 RUN blood build --release --frozen --target x86_64-unknown-linux-musl -o /bushline-tiles
 
 FROM scratch
+LABEL org.opencontainers.image.source=https://github.com/Fallstop/Bushline
 COPY --from=build /bushline-tiles /usr/local/bin/bushline-tiles
 USER 65534:65534
 ENV BUSHLINE_DATA_DIR=/data BUSHLINE_LISTEN=0.0.0.0:8088

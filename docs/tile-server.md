@@ -1,6 +1,6 @@
 # Self-hosted tile server
 
-`tileserver/` is one program in [Blood](https://github.com/anomalyco/blood), `bushline-tiles`: it serves a store of map releases, makes releases and sweeps what none of them needs. It implements [tile API v1](tile-api.md); the clients and the server coordinate through that committed contract. No remote host or deployment is configured.
+`tileserver/` is one program in [Blood](https://github.com/anomalyco/blood), `bushline-tiles`: it serves a store of map releases, makes releases and sweeps what none of them needs. It implements [tile API v1](tile-api.md); the clients and the server coordinate through that committed contract. [Every change on `main` that passes CI is published](#publishing-the-image) for the live server.
 
 Archives follow the [PMTiles v3 specification](https://github.com/protomaps/PMTiles/blob/main/spec/v3/spec.md). `tileserver/package.lock` pins the only package beside the standard library, Blood's own `http`, by its hash; the server takes the HTTP/2 framing from it. There is no image codec and no tile compressor. Blood and its packages are under the MIT licence, and so is musl, which the image's program is linked with.
 
@@ -58,6 +58,10 @@ BUSHLINE_FIXTURE_ROOT="$PWD" BUSHLINE_RELEASE=2026.11-nz1 ./tileserver/scripts/d
 A long-lived development server runs as its own Docker Compose project kept **outside the repository**, because it names a personal hostname and tunnel: the `tiles` service (built with the root of a checkout as context and `tileserver/Dockerfile`, data mounted read-only, published on `127.0.0.1:8088`) and a pinned `cloudflare/cloudflared` service with a dedicated named tunnel, both `restart: unless-stopped`. Create the tunnel with its own config file. `cloudflared tunnel route dns` honours a `tunnel:` key in `~/.cloudflared/config.yml` over its argument, so pass an explicit `--config` and the new tunnel's UUID, and check the logged tunnel ID.
 
 Verified through the tunnel: metadata hashes, `206`/`If-Range`/`416` archive ranges with strong ETags intact, `304` on the release, `204` outside coverage, and `Content-Encoding: gzip` MVT for clients that accept gzip (Cloudflare decompresses for clients that do not; archives are never encoded). Point a debug build at it with `-Pbushline.apiOrigin=<origin>`; keep the origin in the ignored `.env` as `BUSHLINE_API_ORIGIN`.
+
+### Publishing the image
+
+CI publishes the image it has checked as `ghcr.io/fallstop/bushline-tiles`. The live server follows the tag `main`, so **a push to `main` that changes the tile server deploys it**. A push that changes nothing the image is built from restarts nothing. Each published commit has a tag of its own, its first eight characters: to go back at once, have the server run an earlier one; to go back for good, revert the change on `main`. The maps are not in the image and are published apart from it.
 
 ### Changing the running version, and going back
 
