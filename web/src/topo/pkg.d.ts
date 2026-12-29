@@ -51,3 +51,11 @@ declare module '*/topo/pkg/topo_net_web.js' {
     free(): void;
   }
 }
+
+// The zstd decoder: blood/web/unpack.
+declare module '*/topo/pkg/topo_unpack.js' {
+  /** Fetch the module ahead of need, or take it as bytes. */
+  export function load(given?: URL | Uint8Array<ArrayBuffer>): Promise<WebAssembly.Module>;
+  /** The file in a zstd frame, which must have `size` bytes. */
+  export function unpack(frame: Uint8Array, size: number): Promise<ArrayBuffer>;
+}

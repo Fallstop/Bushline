@@ -1,0 +1,23 @@
+namespace web.unpack
+
+/// The module's root. A browser reaches it through the export below.
+pub fn module() {}
+
+/// The JavaScript that called. It copies what it is shown out of wasm memory before it returns.
+pub extern service Host {
+    fn reply(file: [u8]) = "unpack_reply"
+}
+
+/// The file in a zstd frame, if it has `size` bytes. No more than that is ever unpacked.
+pub fn file_of(frame: [u8], size: u64) -> Option<Vec<u8>> {
+    let .Some(file) = (try std.compress.zstd.decompress(frame, size)).ok() else { return .None }
+    if file.len() == size { .Some(file) } else { .None }
+}
+
+/// False, and no reply, for a frame that is damaged or holds more or less.
+@export("unpack_file")
+pub fn unpack_file(frame: [u8], size: u32) -> bool {
+    let .Some(file) = file_of(frame, size.to_u64()) else { return false }
+    provide { Host } { Host.reply(file) }
+    true
+}

@@ -31,7 +31,7 @@ self.addEventListener('fetch', (e) => {
   else if (e.request.mode === 'navigate') e.respondWith(networkFirst(e, '/'));
   else if (POINTERS.has(url.pathname)) e.respondWith(networkFirst(e, url.pathname));
   else if (/^\/(assets\/|glyphs\/|manifest\.webmanifest|icon(?:\.svg|-(?:192|512)\.png)|field-assets\.json)/.test(url.pathname) ||
-    (/^\/v1\/(o|r)\//.test(url.pathname) && /\.(json|gz)$/.test(url.pathname))) {
+    (/^\/v1\/(o|r)\//.test(url.pathname) && /\.(json|gz|zst)$/.test(url.pathname))) {
     e.respondWith(withOfflineCopy(e.request));
   }
 });

@@ -1,5 +1,6 @@
 import { measureSearch } from './measure-search.mjs';
 import { checkDrawing } from './check-draw.mjs';
+import { zstdFiles } from './dataset-files.mjs';
 // Browser integration test. Service worker registration bypasses Playwright request routes,
 // so use a short-lived, loopback-only fixture and cut the network before the second launch.
 import { execFile } from 'node:child_process';
@@ -20,6 +21,7 @@ const tiles = join(local, 'tiles'), packs = join(local,'topo-packs');
 const mime = { '.html':'text/html', '.txt':'text/plain', '.js':'text/javascript', '.wasm':'application/wasm', '.json':'application/json',
   '.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json','.woff2':'font/woff2','.css':'text/css' };
 let outage;
+const immutable = 'public, max-age=31536000, immutable';
 let disabled = false, wholeNetworks = 0, downloaded = 0;
 const errors = [];
 const run = promisify(execFile);
@@ -30,11 +32,14 @@ const archiveRanges = [];
 let holdAfter = Infinity;
 let heightHeads = 0, heightBytes = 0;
 const samples = new Map(), fetched = new Map();
+const zstd = await zstdFiles(tiles);
+/** The site it serves, and whether its tile server has the datasets as zstd. */
+const serving = { dist, zstd: true };
 const fixture = createServer(async (req,res) => {
   if (disabled) { res.destroy(); return; }
   try {
     const path = decodeURIComponent(new URL(req.url,'http://localhost').pathname);
-    fetched.set(path,(fetched.get(path) ?? 0)+1);
+    if (req.method !== 'HEAD') fetched.set(path,(fetched.get(path) ?? 0)+1);
     if (outage) {
       if (/^\/(assets\/|v1\/(o|r)\/)/.test(path) && !path.includes('/t/') && !path.endsWith('.avif')) outage.network.push(path);
       if (path === '/' || path === '/v1/release' || path.startsWith('/topo/') && path.endsWith('.json')) {
@@ -43,6 +48,12 @@ const fixture = createServer(async (req,res) => {
         res.end('<h1>No upstream connection</h1>');
         return;
       }
+    }
+    if (path.endsWith('.geojson.zst')) {
+      const body = serving.zstd ? await zstd.body(path) : undefined;
+      res.writeHead(body ? 200 : 404, body ? { 'content-type':'application/zstd', 'content-length':body.length, 'cache-control':immutable } : {});
+      res.end(req.method === 'HEAD' ? undefined : body);
+      return;
     }
     let file;
     if (path.startsWith('/topo/')) file = join(packs,basename(path));
@@ -67,12 +78,12 @@ const fixture = createServer(async (req,res) => {
     }
     else if (path.startsWith('/v1/o/')) file = join(tiles,path.endsWith('.avif') ? 'media-objects' : path.endsWith('.pmtiles') ? 'objects' : 'dataset-objects',basename(path));
     else {
-      file = resolve(dist,path === '/' ? 'index.html' : path.slice(1));
-      assert.ok(file.startsWith(dist));
+      file = resolve(serving.dist,path === '/' ? 'index.html' : path.slice(1));
+      assert.ok(file.startsWith(serving.dist));
     }
     const suffix = extname(file);
     res.setHeader('content-type',mime[suffix] || 'application/octet-stream');
-    res.setHeader('cache-control','no-store');
+    res.setHeader('cache-control',path.endsWith('.geojson.gz') ? immutable : 'no-store');
     if (suffix === '.pmtiles') {
       const etag = '"sha256-'+basename(path,'.pmtiles')+'"';
       assert.equal(req.headers['if-match'],etag);
@@ -114,11 +125,16 @@ const fixture = createServer(async (req,res) => {
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN,
   args: process.env.BUSHLINE_VULKAN ? ['--use-angle=vulkan','--enable-gpu','--ignore-gpu-blocklist']
     : ['--enable-unsafe-swiftshader','--use-angle=swiftshader','--ignore-gpu-blocklist'] });
-const context = await browser.newContext({ viewport: mobile ? {width:390,height:844} : { width: 1180, height: 790 },
-  hasTouch:mobile, isMobile:mobile, reducedMotion: 'reduce' });
-await context.addInitScript(() => {
-  window.__topoStatus = { push: (s) => { window.__lastTopo = s; } };
-});
+/** Another visitor's browser. */
+async function visitor() {
+  const context = await browser.newContext({ viewport: mobile ? {width:390,height:844} : { width: 1180, height: 790 },
+    hasTouch:mobile, isMobile:mobile, reducedMotion: 'reduce' });
+  await context.addInitScript(() => {
+    window.__topoStatus = { push: (s) => { window.__lastTopo = s; } };
+  });
+  return context;
+}
+const context = await visitor();
 const out = process.env.BUSHLINE_SHOTS;
 if (out) await mkdir(out, { recursive:true });
 let page;
@@ -143,6 +159,12 @@ async function runScenario() {
   if (process.argv.includes('--basemaps')) {
     const { checkSavedLayers } = await import('./check-saved-layers.mjs');
     await checkSavedLayers({page,context,link,ready,button,click,shot,archiveRanges,offline:on => disabled = on,mobile,hold:n => holdAfter=n});
+    assert.deepEqual(errors,[]);
+    return;
+  }
+  if (process.argv.includes('--datasets')) {
+    const { checkDatasets } = await import('./check-datasets.mjs');
+    await checkDatasets({ visitor, link, mobile, serving, fetched, watch, offline:on => disabled = on });
     assert.deepEqual(errors,[]);
     return;
   }
@@ -341,7 +363,7 @@ async function runScenario() {
     const cache = await caches.open('bushline-field-v1');
     const keys = (await cache.keys()).map(k => new URL(k.url).pathname);
     const targets = [
-      keys.find(p => p.startsWith('/v1/o/') && p.endsWith('.gz')),
+      keys.find(p => p.startsWith('/v1/o/') && p.endsWith('.zst')),
       keys.find(p => p.startsWith('/assets/') && p.endsWith('.pbf')),
     ];
     for (const path of targets) {

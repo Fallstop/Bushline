@@ -1,0 +1,28 @@
+namespace web.unpack
+
+/// Longer than a block of zstd, and with a run that repeats from far back.
+priv fn sample() -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..300_000 { out.push(((i * i / 7) % 251).to_u8()) }
+    for i in 0..60_000 { out.push(out[i]) }
+    out
+}
+
+test "a frame gives back the file it was made of" {
+    for file in [sample(), [], [7u8]] {
+        assert file_of(std.compress.zstd.compress(file), file.len()) == .Some(file.clone())
+    }
+}
+
+test "a file of another size is refused" {
+    let frame = std.compress.zstd.compress(sample())
+    for size in [0u64, 359_999, 360_001] { assert file_of(frame, size).is_none() }
+}
+
+test "a cut or damaged frame is refused" {
+    let frame = std.compress.zstd.compress(sample())
+    for len in [0u64, 3, frame.len() / 2, frame.len() - 1] { assert file_of(frame.view_of()[..len], 360_000).is_none() }
+    let damaged = frame.clone()
+    damaged[0] = damaged[0] ^ 1
+    assert file_of(damaged, 360_000).is_none()
+}

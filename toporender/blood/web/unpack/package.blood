@@ -1,0 +1,7 @@
+/// The zstd decoder in a browser, for DOC's data and the place names. A wasm module of its own, a seventh of the map's.
+Package {
+    name: "web.unpack"
+    version: "0.1.0"
+    entry: "web.unpack.module"
+    ffi: Ffi { symbols: ["unpack_*"] }
+}

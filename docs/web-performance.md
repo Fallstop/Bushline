@@ -325,6 +325,50 @@ Differences against the build without it, median of the pairs with its 95% inter
 | MapLibre's worker made early on views of Topo as well | 7 | Picture 53 ms later on 4G [-8, 70] |
 | MapLibre's worker script asked for in `index.html` | 7 | Country: first paint 100 ms later [64, 188], picture 200 later than from the app's code |
 
+## DOC's data as zstd
+
+2026-12-29. DOC's data and the place names, eight files of GeoJSON, come as zstd where the tile server has them so
+([tile-api.md](tile-api.md)). They are 3.89 MB instead of 5.97 as gzip, and a first visit downloads 5.27 MB instead of
+7.31. Measured as [above](#loading-measured-again), builds in turns, load average 1 to 9. "Ready" is when the data
+worker can use the file. Medians, ms, and the median of the paired differences with its 95% interval.
+
+| View, window, link (pairs) | Tracks ready | Place names ready | Guide ready |
+| --- | ---: | ---: | ---: |
+| Country, phone, 4G (8) | 3,157 / 2,635 | 6,718 / 5,528 | 8,421 / 6,272 |
+| | -522 [-528, -503] | -1,190 [-1,204, -1,169] | -2,146 [-2,162, -2,142] |
+| Country, desktop, 4G (8) | 3,249 / 2,725 | 6,808 / 5,631 | 8,512 / 6,352 |
+| | -532 [-563, -494] | -1,183 [-1,239, -1,155] | -2,159 [-2,212, -2,126] |
+| Topo50, phone, 4G (8) | 4,281 / 3,759 | 8,601 / 7,189 | 10,485 / 8,323 |
+| | -517 [-529, -511] | -1,404 [-1,426, -1,391] | -2,166 [-2,181, -2,146] |
+| Country, desktop, no limit (12) | 224 / 220 | 465 / 419 | 466 / 415 |
+| | -9 [-10, -3] | -45 [-54, -38] | -50 [-55, -38] |
+| Country, phone, no limit (26) | 468 / 468 | 802 / 753 | 802 / 756 |
+| | 2 [-3, 6] | -47 [-55, -40] | -47 [-56, -40] |
+
+The map itself comes as before. On the phone's profile its picture of the country differs by 0 ms [-7, 14] on 4G and 2
+[-6, 7] without a limit, the first paint by -6 [-12, 0] and 2 [-4, 6], and Topo50's picture without a limit by 10
+[-3, 17] (24 pairs). Asking a tile server that has no zstd files costs DOC's data 0.1 s on 4G.
+
+A page cannot count on the browser to unpack zstd (Chrome 159 has gzip alone for that), so the site brings a decoder:
+Blood's, in a WebAssembly module of its own, fetched with the first file. The eight real files in Chrome, medians of six
+rounds: milliseconds to unpack them all, and the most memory the page's process took for it in the worker.
+
+| | Data worker | A page's thread slowed four times | Memory, MB | To download |
+| --- | ---: | ---: | ---: | ---: |
+| Browser's gzip | 87 | 335 | 84 | |
+| Blood's zstd | 38 | 158 | 51 | 28 kB |
+| fzstd, in JavaScript | 514 | 2,020 | 94 | 4 kB |
+
+On a slow phone fzstd would have spent on the tracks the half second that the smaller file saves on 4G. The map's module
+has the same decoder, but is 211 kB, and on a first visit it comes after DOC's data. Fetching the decoder with the
+descriptor of the files, before them, changed nothing (13 pairs on 4G, 26 without a limit).
+
+The files take turns in one instance of the decoder, which goes after five seconds without one. With an instance for
+each file the page's process held 25 MB more at its most on the phone's profile, 283 MB, where it held 258 with gzip and
+now holds 253. After 45 seconds it is at 132 to 135 in every case (medians of four rounds).
+
+A gzip that a visitor already has, in the browser's cache or in an offline map, is used and not fetched again as zstd.
+
 ## Once the site is open
 
 Measured on 29 December 2026 in Chrome 159 on the workstation (load average 4 to 30), builds in turn.
@@ -386,9 +430,6 @@ Tried or weighed, and left:
 - **The pack headers are not compressed.** With Brotli 11 Topo50's would be 84 kB instead of 122 and Topo250's 66
   instead of 182: by their size about 30 and 110 ms on 4G. Browsers ask for ranges without compression, so it needs a
   route of its own in the Worker or another form of pack.
-- **DOC data is gzip.** With zstd 19 the tracks would be 935 kB instead of 1,406, the guide's walks 1,578 instead of 2,717
-  and the place names 860 instead of 1,065; with the smaller files, 2.0 MB less on a first visit. The publisher,
-  the server and the app would all have to change.
 - **Pages that a first view does not show** are about a third of the app's own script, some 25 kB compressed.
   Loaded when opened, they would save about 20 ms on 4G and could fail to open without a connection.
 - **The pointers in the HTML itself** would save a round trip. The offline copy of the page is checked against

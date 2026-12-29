@@ -8,6 +8,7 @@ import { checkDrawing } from './check-draw.mjs';
 // in a fresh browser context. Never uploads a file, opens a port or needs a deployed site.
 import { chromium } from 'playwright-core';
 import { checkPersonal } from './check-personal.mjs';
+import { zstdFiles } from './dataset-files.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -38,6 +39,10 @@ const page = await browser.newPage({
 });
 const errors = [];
 let networkBytes = 0, routeLoads = 0, topoBytes = 0;
+const zstd = await zstdFiles(tiles);
+// Two suites meet a server from before it had zstd files.
+const olderServer = ['--recovery-only', '--country-only'].some((name) => process.argv.includes(name));
+const refused = new Set();
 await page.route('**/*', async (route) => {
   const request = route.request(), u = new URL(request.url());
   if (u.origin !== site) return route.abort();
@@ -61,6 +66,13 @@ await page.route('**/*', async (route) => {
       } finally { await fd.close(); }
     }
     if (path.startsWith('/v1/')) {
+      if (path.endsWith('.geojson.zst')) {
+        const body = olderServer ? undefined : await zstd.body(path);
+        if (!body) refused.add(path);
+        return await route.fulfill(body ? { body, contentType: 'application/zstd' } : { status: 404 });
+      }
+      // The page first asks for a gzip only if the browser's cache has it. A route sees that request too: it has not.
+      if (path.endsWith('.geojson.gz') && !refused.has(zstd.of(path))) return await route.abort();
       let file;
       if (path === '/v1/release') file = join(tiles, 'current.json');
       else if (path.startsWith('/v1/live/')) file = join(tiles, 'live', basename(path));

@@ -35,7 +35,7 @@ Use Node 24, pnpm, and Clang and `wasm-ld` of LLVM 18 or newer, the linker no ol
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm topo         # build both WebAssembly modules: the map and routing
+pnpm topo         # build the WebAssembly modules: the map, routing and the zstd decoder
 pnpm check        # type-check the browser and the edge worker
 pnpm test         # local tests, optional national network replay below
 pnpm build        # production site and the verified offline inventory
@@ -44,7 +44,7 @@ pnpm dev          # development site on 127.0.0.1:8090
 
 The dev server reads `BUSHLINE_API_ORIGIN` from the repository’s ignored `.env`. Both builds copy Android’s map glyphs into the ignored `public/glyphs/` and generate a text file of library and font notices from the installed packages. Set `BUSHLINE_SOURCEMAPS=1 pnpm build` to include JavaScript source maps when profiling locally. Use an HTTPS production build or a loopback test origin for the service worker and offline storage. The Vite dev server lacks the release inventory.
 
-Both modules are written in Blood: the map in `../toporender/blood/web` and routing in `../toporender/blood/net/web`.
+The modules are written in Blood: the map in `../toporender/blood/web`, routing in `../toporender/blood/net/web` and the decoder in `../toporender/blood/web/unpack`.
 
 ### Browsers
 
@@ -63,7 +63,7 @@ pnpm test
 pnpm test:coverage
 pnpm test:map-tiles
 pnpm test:terrain ../build/reference-fixture/assets/national-dem
-for suite in trips layers draw country reference history recovery start basemaps offline
+for suite in trips layers draw country reference history recovery start basemaps offline datasets
 do
   pnpm "test:$suite" || exit 1
 done
@@ -71,7 +71,7 @@ done
 
 To check Android’s saved tiles against the same release, run `pnpm test:map-tiles receipt.json record.json` with a paired receipt and area record. Use a small selection with complete street, satellite or aerial tile windows. Set `BUSHLINE_TEST_ORIGIN` to a local tile server to check its address pages as well. With no arguments the test uses a fixed Wellington view.
 
-The UI suites cover both desktop and phone sizes. They test `dist`, or the built site that `BUSHLINE_TEST_DIST` names. `test:offline` removes the HTTP cache and starts in a fresh tab without network access. `test:basemaps` also checks overlapping saves, repair, deletion and offline attribution. The [fixture recipes](../docs/field-performance.md#reproducing-the-checks) describe the DEM, DOC and server checks. For measurements use `pnpm bench:topo`, `pnpm bench:doc` or `pnpm bench:search`. The [earlier web performance log](../docs/web-performance.md) describes the load harness.
+The UI suites cover both desktop and phone sizes. They test `dist`, or the built site that `BUSHLINE_TEST_DIST` names. `test:offline` removes the HTTP cache and starts in a fresh tab without network access. `test:basemaps` also checks overlapping saves, repair, deletion and offline attribution. `test:datasets` checks that DOC’s data arrives as zstd or gzip and that what a visitor has is not fetched again. Set `BUSHLINE_TEST_EARLIER` to an earlier built site to make the first offline map with that. The [fixture recipes](../docs/field-performance.md#reproducing-the-checks) describe the DEM, DOC and server checks. For measurements use `pnpm bench:topo`, `pnpm bench:doc` or `pnpm bench:search`. The [earlier web performance log](../docs/web-performance.md) describes the load harness.
 
 ## Deploy
 
