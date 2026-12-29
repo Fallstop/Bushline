@@ -1,0 +1,1 @@
+Buttons work while the panel is still moving. Start a plan from any place with one button, then choose whether it is the start or the end. The map no longer creeps when the panel opens and closes. Close plan always answers.
