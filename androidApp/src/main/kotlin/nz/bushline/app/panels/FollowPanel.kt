@@ -106,7 +106,7 @@ fun ColumnScope.FollowPanel(state: ShellState, live: LiveUi, doc: DocSnapshot?, 
     }
     if (ui.status == ProjectionStatus.DISCONTINUITY && ui.state == SessionState.ACTIVE &&
         ui.lastGap == null && ui.rejection == null && ui.lastFix?.let(live::isFresh) == true) {
-        Note("Your position jumped along the line. Check the map before starting a new match here.")
+        Note("Bushline isn't sure which part of the line you're on. Check the map before you match here.")
         ActionButton("Match here", Icons.Locate, onClick = { actions.live.reanchor(ui.sessionId) })
     } else if (ui.status == ProjectionStatus.AMBIGUOUS && ui.state == SessionState.ACTIVE && ui.lastFix?.let(live::isFresh) == true) {
         Note("More than one part of the route is close. Progress will update when the paths separate.")

@@ -10,7 +10,7 @@ Android records through a foreground service. Controls are available in the app 
 
 - **Walked** adds the distances between consecutive accepted observations in the same run. Pauses, missing positions and restarts split the line. No distance is added across a gap.
 - **Remaining** follows the selected path from the last trusted match in the chosen direction. Walking backwards can increase it. The UI keeps the last known match when the next position is uncertain.
-- **Off route** measures separation from the selected stretch. A position close to multiple branches can be ambiguous. A jump too far along a line can break continuity. Use **Match here** to clear the previous anchor and start matching again.
+- **Off route** measures separation from the selected stretch. A position close to multiple branches can be ambiguous. After a detour the walk is matched again as soon as the line is in reach. If a position is too far along the line to have been walked to, or two parts of the line run side by side there, the app asks instead. **Match here** clears the previous anchor and takes the nearest part.
 - Straight sections are dashed. The warning for a marked closure comes from the route data. Either warning can apply to part of a line. Trimming away that part removes its warning.
 
 ## Geometry and matching
@@ -24,6 +24,14 @@ The preview indexes distances once. It can discard intermediate display vertices
 `TrackSection` validates and snapshots one part. `SectionSearch` groups its segments into blocks of 64 and uses a lower bound on distance to avoid projecting distant groups. `SectionProgress.update` keeps the original segment index, fraction, position, distance along the original and travel-direction distances. It only accepts a candidate for `MATCHED`. Other outcomes are `OFF_ROUTE`, `AMBIGUOUS`, `DISCONTINUITY` and `REJECTED_FIX`. An interpolated height requires both endpoint heights in the same datum.
 
 The default matching policy uses a corridor of 30 m plus reported accuracy, a 20 m branch separation, a 4 m/s continuity limit with both accuracy radii, and a 120 s continuity horizon. These values are application settings. They do not measure field accuracy.
+
+A line can cross itself, turn back on itself or go round twice, so a position is judged by the last match, the anchor:
+
+- **Up to 120 s after it**, only what could be walked to since, at 4 m/s, counts. Anything else is `DISCONTINUITY`.
+- **After that**, usually on the way back from a detour, the anchor still picks between two passes when only one of them could be walked to. When none could, all of them count. A match then also needs every other pass that counts to be a corridor's width farther away, or the outer of two legs side by side would be taken by whoever comes back across it, and kept. Until then the status is `DISCONTINUITY` and **Match here** is offered.
+- **Without one**, at the start, after a gap or pause, after a restart of the phone and after **Match here**, all passes in the corridor count.
+
+In all three, passes too close together to tell apart are `AMBIGUOUS`. A line that lies exactly on itself, such as a planned route out and back, stays so except at its turn. One stray position on the line during a detour becomes the anchor and can delay the next match by up to 120 s.
 
 ## Android position and heading
 

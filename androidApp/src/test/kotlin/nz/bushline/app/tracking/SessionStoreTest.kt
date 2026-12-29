@@ -74,6 +74,31 @@ class SessionStoreTest {
         wait { resumed.stop() }
     }
 
+    @Test fun aDetourOfMinutesIsMatchedAgainAndARecoveredWalkHasTheSameProgress() {
+        val s = store()
+        var token = started(s)
+        fun SessionStore.record(lon: Double, lat: Double = -41.0): RecordingUi {
+            clock.seconds += 5
+            wait { accept(fix(lon).copy(latitude = lat), token).join() }
+            return requireNotNull(state.value)
+        }
+        s.record(173.001)
+        repeat(36) { assertEquals(ProjectionStatus.OFF_ROUTE, s.record(173.0015, -40.9994).status) }
+        val back = s.record(173.0025)
+        assertEquals("On the track · 390 m left", FollowText.notification(back, clock.now()).second)
+        wait { s.closeForTest() }
+
+        val again = store()
+        again.recover()
+        val recovered = again.until { it.recovered }
+        assertEquals(back.lastAccepted, recovered.lastAccepted)
+        assertEquals(back.status, recovered.status)
+        clock.seconds += 600
+        token = wait { again.resume() }!!
+        assertEquals("On the track · 340 m left", FollowText.notification(again.record(173.003), clock.now()).second)
+        wait { again.stop() }
+    }
+
     @Test fun matchedFixesAdvanceAndOldTokensAreIgnoredAfterPause() {
         val s = store()
         val token = started(s)
