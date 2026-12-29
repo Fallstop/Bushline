@@ -16,9 +16,13 @@ data class NamedPlace(
     val matchedAlias: String? = null,
 )
 
-/** The same spelling rules apply to DOC, saved items and NZGB names. Keep the original for display. */
+/**
+ * The same spelling rules apply to DOC, saved items and NZGB names, and to the website (`fold`). Keep the
+ * original for display, and never make a key of a key. New rules need a new version of the app's kept index.
+ */
 fun searchKey(text: String): String = buildString(text.length) {
     var space = false
+    var word = 0
     for (letter in text) {
         val c = when (val lower = letter.lowercaseChar()) {
             'ā', 'á', 'à', 'â', 'ä' -> 'a'
@@ -30,9 +34,28 @@ fun searchKey(text: String): String = buildString(text.length) {
             else -> lower
         }
         if (!c.isLetterOrDigit()) { space = isNotEmpty(); continue }
-        if (space) { append(' '); space = false }
+        if (space) { endWord(word, last = false); append(' '); word = length; space = false }
         append(c)
     }
+    endWord(word, last = true)
+}
+
+/** One form for words that the Topo map, the Gazetteer and DOC shorten differently. */
+private fun StringBuilder.endWord(start: Int, last: Boolean) {
+    val key = when (val word = substring(start)) {
+        "mt" -> "mount"
+        "mts" -> "mountains"
+        "tk" -> "track"
+        "tks" -> "tracks"
+        "stm" -> "stream"
+        // It may also be a street, or the start of "Stewart" while that is typed. So a saint's key has both forms.
+        "st" -> if (last) return else "st saint"
+        "saint" -> "st saint"
+        // Biv, bivvy and bivouac, however much of the word is typed.
+        else -> if (word.startsWith("biv")) "biv" else return
+    }
+    setLength(start)
+    append(key)
 }
 
 /**
@@ -56,9 +79,14 @@ class Gazetteer private constructor(
 
     private fun at(row: Int) = LatLon(rows[row + LAT] / SCALE, rows[row + LON] / SCALE)
 
-    private fun place(row: Int, alias: Int): NamedPlace {
+    /** The name, then its aliases. */
+    private fun labels(row: Int): List<String> {
         val end = if (row + STRIDE < rows.size) rows[row + STRIDE + NAME] else names.length
-        val labels = names.substring(rows[row + NAME], end).split('\t')
+        return names.substring(rows[row + NAME], end).split('\t')
+    }
+
+    private fun place(row: Int, alias: Int): NamedPlace {
+        val labels = labels(row)
         val fields = kinds[rows[row + KIND]].split('\t')
         return NamedPlace(labels.first(), at(row), fields[0], fields[1].ifEmpty { null }, fields[2],
             fields[3] == "1", labels.getOrNull(alias)?.takeIf { alias > 0 })
@@ -148,6 +176,17 @@ class Gazetteer private constructor(
     }
 
     private class Candidate(val row: Int, val alias: Int, val rank: Int, val distance: Double)
+
+    /** The same names with keys by today's rules, for an index written under older ones. */
+    fun rekeyed(): Gazetteer {
+        val fresh = rows.copyOf()
+        val text = StringBuilder(keys.length)
+        for (row in rows.indices step STRIDE) {
+            fresh[row + KEY] = text.length
+            labels(row).forEach { text.append(searchKey(it)).append('\t') }
+        }
+        return Gazetteer(fresh, names, text.toString(), kinds)
+    }
 
     /** Length-delimited columns. The caller supplies the file format version, checksum and compression. */
     fun write(int: (Int) -> Unit, text: (String) -> Unit, block: (IntArray) -> Unit = { it.forEach(int) }) {

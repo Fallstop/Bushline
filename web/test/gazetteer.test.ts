@@ -22,6 +22,33 @@ test('gazetteer favours exact towns and nearby exact names, searches aliases onc
   assert.deepEqual(findPlaces(candidates,'',from),[]);
 });
 
+test('short and long forms of a word find the same names as they are typed', () => {
+  const names = ['Mount Tasman', 'Mt Alford Scenic Reserve', 'Mountain House', 'Saint Bathans', 'St. Arnaud', 'Stewart Island', 'Ward St'];
+  const entries = names.map((name, i) => place(name,'Hill',[174.7,-41.3-i/10]));
+  const find = (q: string) => findPlaces(entries,fold(q),from).map(p => p.name);
+  for (const [short, long] of [['Mt Tasman','Mount Tasman'],['Mt Alford','Mount Alford'],['St Bathans','Saint Bathans'],['St. Arnaud','Saint Arnaud']]) {
+    assert.deepEqual(find(short),find(long));
+    for (const q of [short,long]) for (let n=1; n<=q.length; n++) {
+      assert.ok(find(q.slice(0,n)).some(name => fold(name).startsWith(fold(long))),q.slice(0,n));
+    }
+  }
+  assert.deepEqual(find('mt'),names.slice(0,3));
+  assert.deepEqual(find('St '),names.slice(3));
+  assert.deepEqual(find('ward st'),['Ward St']);
+  const huts = ['Mt Arthur Hut','Branch Bivvy'].map(name => ({ folded:fold(name), at:from }));
+  assert.deepEqual(closestNames([huts],fold('Mount Arthur Hut'),from),[huts[0]]);
+  assert.deepEqual(closestNames([huts],fold('Branch Bivouac'),from),[huts[1]]);
+});
+
+test('one key for every way a word is printed', () => {
+  for (const names of [['Mt Tasman','Mt. Tasman','MOUNT TASMAN'],['Burnett Mts Easement','Burnett Mountains Easement'],
+    ['Hollyford Tk - Hidden Falls','Hollyford Track/Hidden Falls'],['Loop/Nature Tks','Loop/Nature Tracks'],['Dunlop Stm','Dunlop Stream'],
+    ['St James W/Way','Saint James W/Way'],['Mt St Mary','Mount Saint Mary'],['Back Ridge Biv','Back Ridge Bivvy','Back Ridge Bivy','Back Ridge Bivouac']]) {
+    assert.equal(new Set(names.map(fold)).size,1,names[0]);
+  }
+  for (const plain of ['mtb track','mountain house','stewart island','scarborough st','tkb','stmt']) assert.equal(fold(plain),plain);
+});
+
 test('DOC ranking matches a full stable sort across sources and filters before limiting', () => {
   const from: LngLat = [174,-41];
   const rows = Array.from({ length: 2500 },(_,i) => ({

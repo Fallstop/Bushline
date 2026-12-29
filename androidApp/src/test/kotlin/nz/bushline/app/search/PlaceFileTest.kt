@@ -9,8 +9,12 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 
 class PlaceFileTest {
     @get:Rule val temp = TemporaryFolder()
@@ -43,6 +47,29 @@ class PlaceFileTest {
         all[all.lastIndex - 6] = (all[all.lastIndex - 6].toInt() xor 1).toByte()
         file.writeBytes(all)
         assertThrows(IOException::class.java) { db.load() }
+    }
+
+    @Test fun namesKeptUnderOlderSearchRulesGetNewKeysWithoutANetwork() {
+        DataOutputStream(GZIPOutputStream(file.outputStream())).use { out ->
+            fun text(s: String) = s.encodeToByteArray().let { out.writeInt(it.size); out.write(it) }
+            out.writeInt(1)
+            text("one"); text("Source")
+            out.writeInt(2)
+            for (cell in listOf(-40_000_000, 175_000_000, 0, 0, 0, -41_000_000, 175_000_000, 20, 21, 0)) out.writeInt(cell)
+            text("Mt Alford\tOld AlfordMount Tasman")
+            text("mt alford\told alford\tmount tasman\t")
+            out.writeInt(1)
+            text("Hill\t\tpoint\t1")
+        }
+        assertEquals("one", PlaceFile(file).revision())
+        repeat(2) {
+            val read = PlaceFile(file).load()!!
+            assertEquals("one", read.revision)
+            assertEquals("Mt Alford", read.index.search("mount alford", centre).single().place.name)
+            assertEquals("Old Alford", read.index.search("old alford", centre).single().place.matchedAlias)
+            assertEquals("Mount Tasman", read.index.search("mt tasman", centre).single().place.name)
+            assertEquals(2, DataInputStream(GZIPInputStream(file.inputStream())).use { it.readInt() })
+        }
     }
 
     @Test fun interruptedReplaceKeepsThePreviousNamesAvailable() {
@@ -91,5 +118,14 @@ class PlaceFileTest {
         assertEquals(hut.id, result.id)
         assertEquals(hut.position, result.at)
         assertNotNull(search.find("wahi", centre, SearchScope.Places, data).single().place)
+    }
+
+    @Test fun docNamesAreFoundInTheMapsWords() {
+        fun hut(id: String, name: String) = nz.bushline.shared.doc.DocHut(id, id, name, centre, "Hut", emptyMap())
+        val huts = listOf(hut("a", "Mt Arthur Hut"), hut("b", "Branch Bivvy"), hut("c", "St Jacob's Hut"))
+        val doc = nz.bushline.app.doc.DocSnapshot(emptyList(), huts, emptyList(), file, file, null, "r", null, "")
+        for ((query, id) in listOf("Mount Arthur" to "a", "Mt Arthur" to "a", "Branch Bivouac" to "b", "Saint Jacobs Hut" to "c", "st jacobs" to "c")) {
+            assertEquals(query, listOf(id), MapSearch(doc, null).find(query, centre, SearchScope.All, catalog(1)).map { it.id })
+        }
     }
 }

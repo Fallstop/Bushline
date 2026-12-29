@@ -126,6 +126,12 @@ export function parseCoordinates(text: string): LngLat | null {
   return latFirst ? latLon(x, y) : latLon(y, x);
 }
 
-/** Fold case and macrons, so "taupo" finds "Taupō". */
-export const fold = (s: string) => /^[a-z\d]+(?: [a-z\d]+)*$/i.test(s) ? s.toLowerCase()
-  : s.normalize('NFD').replace(/[\p{M}'’ʻ]/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// One form for words that the Topo map, the Gazetteer and DOC shorten differently. "St" may also be a
+// street, or the start of "Stewart" while that is typed. So a saint's key has both forms.
+const FORMS: { [word: string]: string } = { mt: 'mount', mts: 'mountains', tk: 'track', tks: 'tracks', stm: 'stream', st: 'st saint', saint: 'st saint' };
+const SHORTENED = /(^| )(mts?|tks?|stm|st(?= )|saint|biv[^ ]*)(?= |$)/g;
+
+/** The app's `searchKey`. Fold case, macrons and shortened words, so "taupo" finds "Taupō" and "Mt Cook" "Mount Cook". Never fold a key. */
+export const fold = (s: string) => (/^[a-z\d]+(?: [a-z\d]+)*$/i.test(s) ? s.toLowerCase()
+  : s.normalize('NFD').replace(/[\p{M}'’ʻ]/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim())
+  .replace(SHORTENED, (_, before, word) => before + (FORMS[word] ?? 'biv'));

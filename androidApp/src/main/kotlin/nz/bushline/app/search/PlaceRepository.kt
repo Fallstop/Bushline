@@ -54,17 +54,19 @@ internal class PlaceFile(private val file: File, private val disk: DurableFiles 
         require(file.length() in 1..MAX_BYTES.toLong())
         return file.inputStream().use { raw ->
             DataInputStream(GZIPInputStream(raw, 4096)).use { input ->
-                require(input.readInt() == VERSION)
+                require(input.readInt() in 1..VERSION)
                 val n = input.readInt().also { require(it in 1..4096) }
                 ByteArray(n).also(input::readFully).decodeToString(throwOnInvalidSequence = true)
             }
         }
     }
 
+    /** Names kept under older search rules get new keys here, as an updated app may first open far from a network. */
     fun load(): PlaceCatalog? {
         if (!file.isFile) return null
         require(file.length() in 1..MAX_BYTES.toLong())
-        return file.inputStream().use { raw ->
+        var version = VERSION
+        val kept = file.inputStream().use { raw ->
             DataInputStream(GZIPInputStream(raw, 64 * 1024).buffered(64 * 1024)).use { input ->
                 var budget = MAX_BYTES
                 fun text(): String {
@@ -75,7 +77,7 @@ internal class PlaceFile(private val file: File, private val disk: DurableFiles 
                     // publication. Android's String constructor decodes it without a CharBuffer.
                     return String(ByteArray(n).also(input::readFully), Charsets.UTF_8)
                 }
-                require(input.readInt() == VERSION)
+                version = input.readInt().also { require(it in 1..VERSION) }
                 val revision = text()
                 val credit = text()
                 val index = Gazetteer.read(input::readInt, ::text) { count ->
@@ -91,6 +93,8 @@ internal class PlaceFile(private val file: File, private val disk: DurableFiles 
                 PlaceCatalog(revision, credit, index)
             }
         }
+        if (version == VERSION) return kept
+        return PlaceCatalog(kept.revision, kept.attribution, kept.index.rekeyed()).also { runCatching { save(it) } }
     }
 
     /** Big-endian like DataInput, in blocks to avoid boxing and four stream reads per cell. */
@@ -103,7 +107,8 @@ internal class PlaceFile(private val file: File, private val disk: DurableFiles 
     }
 
     private companion object {
-        const val VERSION = 1
+        /** Of the layout and of the keys in it: raise it when [nz.bushline.shared.search.searchKey] changes. */
+        const val VERSION = 2
         const val MAX_BYTES = 16 * 1024 * 1024
     }
 }
