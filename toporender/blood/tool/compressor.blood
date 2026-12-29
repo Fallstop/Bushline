@@ -4,21 +4,44 @@ namespace tool
 priv shareable extern service Zstd {
     fn bound(len: u64) -> u64 = "ZSTD_compressBound";
     fn open() -> u64 = "ZSTD_createCCtx";
-    fn compress(context: u64, mut out: [u8], raw: [u8], level: i32) -> u64 = "ZSTD_compressCCtx";
+    /// 0 leaves a parameter to the level.
+    fn set(context: u64, parameter: i32, value: i32) -> u64 = "ZSTD_CCtx_setParameter";
+    fn compress(context: u64, mut out: [u8], raw: [u8]) -> u64 = "ZSTD_compress2";
+    fn failed(answer: u64) -> u32 = "ZSTD_isError";
     fn close(context: u64) -> u64 = "ZSTD_freeCCtx";
 }
 
-/// The hardest setting whose frames any reader takes without being asked for more memory.
-priv const LEVEL: i32 = 19
+// Parameters of the library.
+priv const PRESS_LEVEL: i32 = 100
+priv const PRESS_SEARCH_LOG: i32 = 104
+priv const PRESS_MIN_MATCH: i32 = 105
+priv const PRESS_STRATEGY: i32 = 107
+
+/// The hardest level whose frames any reader takes without being asked for more memory.
+priv const HARDEST: i32 = 19
+
+/// What does better than the level alone on the tiles of a map: 2^5 attempts at each place in place of 2^7, no search
+/// for matches of three bytes, which cost these tiles more than they save, and `btultra`, the next simpler parser. The
+/// country comes out 0.2% smaller, in four fifths of the time.
+priv const PRESS_TILES: [(i32, i32); 3] = [(PRESS_SEARCH_LOG, 5), (PRESS_MIN_MATCH, 4), (PRESS_STRATEGY, 8)]
+
+/// Blocks of a pack larger than this are pressed so. Smaller ones, the style among them, are 1 or 2% smaller by the level alone.
+priv const PACK_TILES_ABOVE: u64 = 256 << 10
+/// Never: a published network is named by its bytes, and the same roads are to keep the same name.
+priv const NETWORK_TILES_ABOVE: u64 = std.u64.MAX
 
 /// Contexts that nobody works in just now. What one has allocated serves the next block too. End them with
 /// `close_presses`.
-pub struct Presses { priv idle: Shared<Mutex<Vec<u64>>> }
+pub struct Presses {
+    /// Blocks of more bytes than this are pressed as `PRESS_TILES` says.
+    priv tiles_above: u64
+    priv idle: Shared<Mutex<Vec<u64>>>
+}
 
-priv fn open_presses() -> Presses { Presses { idle: Shared.new_mutex<Vec<u64>>([]) } }
+priv fn open_presses(tiles_above: u64) -> Presses { Presses { tiles_above, idle: Shared.new_mutex<Vec<u64>>([]) } }
 
 priv fn close_presses(move p: Presses) needs { Zstd } {
-    let Presses { idle } = move p
+    let Presses { idle, .. } = move p
     Shared.release_mutex_with(move idle) { move all =>
         for context in all { let _ = Zstd.close(context) }
     }
@@ -30,12 +53,18 @@ pub layer Compressor.Hard(p: Presses): carto.Compressor needs { Zstd } {
     fn compress(raw: [u8]) -> Vec<u8> {
         let context = p.idle.with_mutex { mut i => i.try_pop() } ?? Zstd.open()
         assert context != 0
+        press_set(context, PRESS_LEVEL, HARDEST)
+        for (parameter, value) in PRESS_TILES { press_set(context, parameter, if raw.len() > p.tiles_above { value } else { 0 }) }
         let out: Vec<u8> = Vec.filled(Zstd.bound(raw.len()), 0)
-        let len = Zstd.compress(context, mut out, raw, LEVEL)
-        // An error is a number close to the largest there is. With this much room only a lack of memory gives one.
-        assert len <= out.len()
+        let len = Zstd.compress(context, mut out, raw)
+        // With this much room only a lack of memory fails.
+        assert Zstd.failed(len) == 0
         p.idle.with_mutex { mut i => i.push(context) }
         out.truncate(len)
         out
     }
+}
+
+priv fn press_set(context: u64, parameter: i32, value: i32) needs { Zstd } {
+    assert Zstd.failed(Zstd.set(context, parameter, value)) == 0
 }
