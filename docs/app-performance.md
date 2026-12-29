@@ -243,7 +243,7 @@ Positions were fed once a second along a line at 1.2 m/s. None of it has been re
 
 **The recording's notification.** With the screen off the app itself costs little: 12 fixes, about 120 wake-ups of
 all its threads, 12 syncs of the journal and 20 to 40 ms of CPU a minute, no wake lock, no alarm, one location
-request (GPS, 5 s and 3 m). But every ten metres it posted its notification again, and that is work for the
+request (GPS, 5 s and then 3 m; the 3 m went later, see [what a rest costs](tracking-core.md#what-a-rest-costs-2026-12-30)). But every ten metres it posted its notification again, and that is work for the
 system and for whatever else listens to notifications. Now only a new status is posted while the screen is off
 (off route, no recent position, location off, paused), and the distance follows as the screen comes on.
 

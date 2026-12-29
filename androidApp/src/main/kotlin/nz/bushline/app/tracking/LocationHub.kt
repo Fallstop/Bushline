@@ -36,12 +36,15 @@ data class LiveLocation(
     val clockUnavailable: Boolean = false,
 ) {
     val wanted get() = demands.isNotEmpty()
+
+    /** Whether nothing but the time of the position has changed since [last], as while one rests. */
+    fun onlyLater(last: LiveLocation) = copy(fix = fix?.copy(time = last.fix?.time ?: fix.time)) == last
 }
 
 /**
  * The process's single [AndroidLocationSource], shared by the map marker, the Sky view and the
  * recording service. Runs on the main looper. It registers only while someone needs location
- * and the user granted precise access, with the reviewed 5 s / 3 m request intent.
+ * and the user granted precise access, with the reviewed 5 s request intent.
  */
 class LocationHub(
     private val context: Context,
@@ -127,7 +130,11 @@ class LocationHub(
         val rejection = displayPolicy.reject(fix, c.now(), _live.value.fix)
         // Imprecise or accuracy-less fixes still show, with their uncertainty; untrustworthy ones do not.
         val shown = rejection == null || rejection == FixRejection.POOR_ACCURACY || rejection == FixRejection.MISSING_ACCURACY
-        _live.update { if (shown) it.copy(fix = fix, rejection = rejection) else it.copy(rejection = rejection) }
+        _live.update {
+            // While one rests only the time is new, so the map has nothing to draw again.
+            val still = if (it.rejection == rejection) it.fix?.let(fix::restingAt) else null
+            if (shown) it.copy(fix = still ?: fix, rejection = rejection) else it.copy(rejection = rejection)
+        }
         recordingSink?.invoke(fix)
     }
 

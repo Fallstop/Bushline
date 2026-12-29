@@ -5,10 +5,13 @@ import java.io.File
 import java.util.UUID
 import nz.bushline.shared.tracking.*
 
-/** What became of one fix. [status] is null for an accepted fix on a walk with no route to match against. */
+/**
+ * What became of one fix. [status] is null for an accepted fix on a walk with no route to match against. One that is
+ * [resting] only says that one is still where the last was recorded.
+ */
 data class FixOutcome(val status: ProjectionStatus?, val accepted: ProgressCandidate? = null, val rejection: FixRejection? = null,
-                      val offRouteMetres: Double? = null) {
-    val recorded get() = status != ProjectionStatus.REJECTED_FIX
+                      val offRouteMetres: Double? = null, val resting: Boolean = false) {
+    val recorded get() = status != ProjectionStatus.REJECTED_FIX && !resting
 }
 
 /**
@@ -34,6 +37,7 @@ class RouteSessionRecorder private constructor(
     /** Sees every record as it is appended, on the caller's thread; it must not call back into the recorder. */
     var onAppend: (SessionRecord) -> Unit = {}
     private var previous: PositionFix? = null
+    /** The last one recorded in this run, as of the latest that found one still there. */
     private var lastInRun: PositionFix? = null
     private var closed = false
     private var gapOpen = false
@@ -42,18 +46,29 @@ class RouteSessionRecorder private constructor(
     /** Capture when attaching a source; late callbacks from an earlier run cannot enter a resumed run. */
     @Synchronized fun callbackToken(): Long = generation
 
-    /** Null when the fix was ignored: paused, stopped, closed or from an earlier run. */
+    /** Null when the fix was ignored: paused, stopped, closed, from an earlier run, or a poor one of where one is anyway. */
     @Synchronized fun accept(fix: PositionFix, token: Long): FixOutcome? {
         if (closed || state != SessionState.ACTIVE || token != generation) return null
         val now = clock.now()
         val rejection = fixPolicy.reject(fix, now, previous)
         if (rejection != null) {
+            // If no better one follows, that is a loss like any silence.
+            if ((rejection == FixRejection.POOR_ACCURACY || rejection == FixRejection.MISSING_ACCURACY) &&
+                lastInRun?.let(fix::restingAt) != null) return null
             if (rejection != FixRejection.OUT_OF_ORDER) markGap(GapReason.REJECTED_FIX)
             return FixOutcome(ProjectionStatus.REJECTED_FIX, rejection = rejection)
         }
         lastInRun?.let {
+            val still = fix.restingAt(it)
             if (it.time.bootId != fix.time.bootId) markGap(GapReason.REBOOT)
             else if (fix.time.elapsedNanos - it.time.elapsedNanos > fixPolicy.maxAgeNanos) markGap(GapReason.LOST_FIX)
+            else if (still != null) {
+                // Keeps the match along the route from growing old.
+                progress?.update(still, now)
+                previous = still
+                lastInRun = still
+                return FixOutcome(null, resting = true)
+            }
             // Split the recorded line but keep the last trusted projection. A single jump
             // must not silently move the walker to another branch of the followed route.
             else if (fixPolicy.jump(it, fix)) write(RecordKind.GAP, GapReason.POSITION_JUMP)

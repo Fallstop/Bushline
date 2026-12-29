@@ -28,7 +28,7 @@ The default matching policy uses a corridor of 30 m plus reported accuracy, a 20
 ## Android position and heading
 
 - `LocationHub` shares requests between the visible map, the satellite page and the recorder. It needs precise location. The map can use the fused provider. Tapping Locate follows the position at high accuracy. Panning the map releases the camera and allows balanced power. Recording and satellite diagnostics request GNSS. Only the satellite page requests satellite status.
-- `AndroidLocationSource` requests 5 s and 3 m between fixes by default. Actual delivery depends on the provider and OS. A registered listener can still be waiting for its first usable position. Satellite counts describe the last status callback, independent of the last position.
+- `AndroidLocationSource` requests a fix every 5 s, with no least distance: with one, Android says nothing while you rest, and a rest looks like a lost position. Actual delivery depends on the provider and OS. A registered listener can still be waiting for its first usable position. Satellite counts describe the last status callback, independent of the last position.
 - `FixPolicy` checks boot identity, elapsed time, ordering and reported precision. By default it rejects mocks, missing accuracy, estimates over 50 m and positions older than 30 s. Wall time is metadata. The display can show a poor estimate with uncertainty even when it cannot be recorded.
 - A move faster than 15 m/s after allowing for both accuracy radii starts a new run with a `POSITION_JUMP` record. The previous trusted progress anchor survives. A spike and the return to the trail must not create a fictitious round trip.
 - `AndroidOrientationSource` reads the rotation vector and accounts for display rotation. `TrueNorth` adds Android's geomagnetic declination at the position or map centre to align magnetic heading with the map. Heading accuracy and the course reported by GPS are separate readings.
@@ -38,6 +38,8 @@ The default matching policy uses a corridor of 30 m plus reported accuracy, a 20
 `TrackingService` owns an active session. `SessionStore` serializes commands on a dedicated dispatcher. It captures the callback token when attaching each sensor run. Pausing or stopping invalidates the token so late callbacks are ignored. The paused service can resume from the notification without holding the recording location request. A stopped session is final.
 
 `RouteSessionRecorder` writes a private UUID-named `.btrack` file under `noBackupFilesDir/recordings`. A walk without a planned route omits the section and the progress policy. An accepted fix can still have no matched progress. Quality failures and prolonged silence create explicit gaps. An out-of-order callback alone leaves the run intact.
+
+A fix within 3 m of the last recorded one is a rest. It shows that positions still come, so the run, the match along the route and the status stay as they are, and it is neither written nor measured. In the journal a rest is only a longer time between two positions of one run. The map holds its dot in the same way.
 
 Each journal frame has a big-endian 32-bit byte count, a payload of at most 4 MiB and a big-endian CRC32 of that payload. Sequence numbers start at zero. Payloads may be mixed.
 
@@ -55,4 +57,20 @@ State changes, gaps and oversized records sync immediately. Other writes are gro
 
 Run the host tests with `./gradlew :shared:allTests :androidApp:testDebugUnitTest`. The Android instrumented suites include `TrackingServiceTest`, `LiveChromeTest` and opt-in `ProgressPerformanceTest` and `RecordingPerformanceTest`. The latter use synthetic observations without reading the phone's physical position.
 
-Host tests cover geometry, uncertainty, jumps, stale fixes, mixed journals, incomplete writes, corruption and locking. Emulator checks cover starting, pausing, movement, recovery after process death and returning to the Library. These checks do not establish battery life, screen-off delivery on every phone, field accuracy, magnetometer reliability or survival of a sudden power loss.
+Host tests cover geometry, uncertainty, jumps, rests, stale fixes, mixed journals, incomplete writes, corruption and locking. Emulator checks cover starting, pausing, movement, recovery after process death and returning to the Library. These checks do not establish battery life, screen-off delivery on every phone, field accuracy, magnetometer reliability or survival of a sudden power loss.
+
+## What a rest costs, 2026-12-30
+
+Counted as [the recording's notification](app-performance.md#what-the-app-does-while-nothing-is-asked-of-it-2026-12-29) was: an Android 16 emulator, the shrunk `benchmark` build, main `a4915b26` against the change, screen off, a position fed once a second, walking at 1.2 m/s and then resting within 1.5 m of one place. Two rounds in turns, a minute each; a rest has two windows a round. The host's load was 3 to 18.
+
+| Recording, screen off, a minute | Walking, before | Walking, after | Resting, before | Resting, after |
+| --- | --- | --- | --- | --- |
+| Wake-ups of all the app's threads | 92, 95 | 100, 103 | 14, 20 while the loss was noted, then 4 | 53 to 65 |
+| of these its main thread | 24 | 24 | 6, 7, then 0 | 21 to 25 |
+| CPU of the app | 10, 29 ms | 10 ms | 0 | 10 to 30 ms |
+| Journal | 1.5 to 1.7 kB | 1.5 kB | 321 B for the false gap, then 0 | 0 |
+| Notifications posted | 0 | 0 | 1, then 0 | 0 |
+
+A rest costs about half of what walking does. The GPS does the same work either way: Android asks it for a fix every 5 s and applies a least distance only before it hands one to the app. Asking for one position when silence has lasted could save most of the 50 wake-ups, but it needs a timer, and those stand still while the phone sleeps. With the map in front a rest draws no more than the tick every two seconds did before: 31 and 33 frames a minute.
+
+The false loss came 35 s into every rest. A true one, with the GPS service stopped, is still found 35 s after the last position, and one with location turned off at once. A rest of nearly six minutes, more than one of them in forced Doze, stayed one run. None of it has been read on a phone.

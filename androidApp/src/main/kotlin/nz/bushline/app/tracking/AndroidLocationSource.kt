@@ -17,10 +17,9 @@ import nz.bushline.shared.tracking.*
  * [gnssOnly] keeps to the GPS provider, as recording and satellite views need. Otherwise the fused
  * provider answers too, so the map can show where you are indoors within a second or two.
  */
-data class LocationRequestIntent(val intervalMillis: Long = 5_000, val minDistanceMetres: Float = 3f,
-                                 val diagnostics: Boolean = false, val gnssOnly: Boolean = true,
-                                 val preciseMap: Boolean = false) {
-    init { require(intervalMillis > 0 && minDistanceMetres.isFinite() && minDistanceMetres >= 0) }
+data class LocationRequestIntent(val intervalMillis: Long = 5_000, val diagnostics: Boolean = false,
+                                 val gnssOnly: Boolean = true, val preciseMap: Boolean = false) {
+    init { require(intervalMillis > 0) }
 }
 enum class LocationSourceState { STOPPED, REQUESTING, PERMISSION_REQUIRED, HARDWARE_UNAVAILABLE, PROVIDER_DISABLED, ERROR }
 
@@ -74,8 +73,8 @@ class AndroidLocationSource(
             listener = callbacks
             val quality = if (provider == LocationManager.GPS_PROVIDER || intent.preciseMap)
                 LocationRequest.QUALITY_HIGH_ACCURACY else LocationRequest.QUALITY_BALANCED_POWER_ACCURACY
-            val request = LocationRequest.Builder(intent.intervalMillis).setQuality(quality)
-                .setMinUpdateDistanceMeters(intent.minDistanceMetres).build()
+            // With a least distance Android would say nothing while one rests, just as when the position is lost.
+            val request = LocationRequest.Builder(intent.intervalMillis).setQuality(quality).build()
             manager.requestLocationUpdates(provider, request, { command -> handler.post(command) }, callbacks)
             // A recent position is shown at once; the display policy drops it if it is too old.
             if (provider == LocationManager.FUSED_PROVIDER) manager.getLastKnownLocation(provider)?.let { last ->

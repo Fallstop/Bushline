@@ -57,6 +57,9 @@ data class RecordingUi(
 ) {
     val following get() = section != null
     val lengthMetres get() = section?.let { it.endMetres - it.startMetres } ?: 0.0
+
+    /** Whether nothing but the time of the last position has changed since [last], as while one rests. */
+    fun onlyLater(last: RecordingUi) = copy(lastFix = lastFix?.copy(time = last.lastFix?.time ?: lastFix.time)) == last
 }
 
 /** What [SessionStore.startPrepared] starts. [nameAt] names a routeless walk from its first position, if it can. */
@@ -202,15 +205,14 @@ class SessionStore(
         val result = guarded { r.accept(fix, token) } ?: return@launch
         _state.update { ui ->
             ui ?: return@update null
-            if (!result.recorded) ui.copy(rejection = result.rejection)
+            if (result.resting) ui.copy(lastFix = ui.lastFix?.copy(time = fix.time), rejection = null)
+            else if (!result.recorded) ui.copy(rejection = result.rejection)
             else ui.copy(status = result.status, lastFix = fix, rejection = null, fixCount = ui.fixCount + 1,
                 lastAccepted = result.accepted ?: ui.lastAccepted, lastGap = null, awaitingFix = false,
                 offRouteMetres = result.offRouteMetres).withTrail()
         }
-        if (result.recorded) {
-            scheduleLossCheck(fix)
-            nameAt?.let { name -> nameAt = null; name(fix.point)?.let { retitle(r, it) } }
-        }
+        if (result.rejection == null) scheduleLossCheck(fix)
+        if (result.recorded) nameAt?.let { name -> nameAt = null; name(fix.point)?.let { retitle(r, it) } }
     }
 
     /** The walk under way so far, with its times: runs that a gap or a pause ends. */
@@ -248,7 +250,7 @@ class SessionStore(
         _state.update { it?.copy(lastGap = reason) }
     }
 
-    /** Silence is not reported by the platform; record the loss once no fix has arrived in time. */
+    /** Silence is not reported by the platform; record the loss once no fix has arrived in time. At rest they go on arriving. */
     private fun scheduleLossCheck(fix: PositionFix) {
         lossCheck?.cancel()
         lossCheck = scope.launch {
