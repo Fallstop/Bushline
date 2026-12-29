@@ -68,9 +68,21 @@ jobs:
         working-directory: tooling/maps
 
   android:
-    name: Android build, unit tests and lint
+    name: Android ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    # Side by side, as the releases share little with the tests: with the app changed, 6 minutes instead of 10 (medians of five runs).
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: build, unit tests and lint
+          - name: release for GitHub
+            channel: github
+            task: assembleRelease
+          - name: release for Google Play
+            channel: play
+            task: bundleRelease
     steps:
       - uses: actions/checkout@v7
 
@@ -127,21 +139,22 @@ jobs:
         run: tooling/topo/build.sh
 
       - name: Shared tests (JVM + Android host)
+        if: ${{ !matrix.channel }}
         run: ./gradlew :shared:allTests --console=plain
 
       - name: App unit tests, lint and debug APK
+        if: ${{ !matrix.channel }}
         run: ./gradlew :androidApp:testDebugUnitTest :androidApp:lintDebug :androidApp:assembleDebug --console=plain
 
       # Proves R8 and resource shrinking still build, with the updater and without it; CI has no signing key, so the APK and AAB are unsigned.
       - name: Minified release (unsigned)
-        run: |
-          ./gradlew :androidApp:assembleRelease -Pbushline.channel=github -Pbushline.allowUnsignedRelease=true --console=plain
-          ./gradlew :androidApp:bundleRelease -Pbushline.channel=play -Pbushline.allowUnsignedRelease=true --console=plain
+        if: matrix.channel
+        run: ./gradlew :androidApp:${{ matrix.task }} -Pbushline.channel=${{ matrix.channel }} -Pbushline.allowUnsignedRelease=true --console=plain
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: bushline-debug
+          name: bushline-${{ matrix.channel || 'debug' }}
           path: |
             androidApp/build/outputs/apk/debug/*.apk
             androidApp/build/outputs/mapping/release/mapping.txt
@@ -187,7 +200,7 @@ jobs:
           tileserver/scripts/docker-smoke.sh bushline-tiles:test
 
   blood:
-    name: Topo renderer, map builders and walking network
+    name: Topo renderer and walking network
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -233,5 +246,26 @@ jobs:
       - name: The app's Topo library in a Java virtual machine
         run: app/jvm/run.sh
 
-      - name: The map builders themselves
-        run: ../tools/build.sh
+  builders:
+    name: The map builders' programs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Blood compiler from an earlier run
+        uses: actions/cache@v6
+        with:
+          path: build/blood
+          key: blood-${{ runner.os }}-${{ hashFiles('tooling/blood.sh') }}
+
+      - name: Blood packages from an earlier run
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/blood/v1/pkgs
+          key: blood-packages-${{ runner.os }}-${{ hashFiles('toporender/blood/package.lock') }}
+
+      - name: Clang, zstd and the Vulkan loader
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends clang libzstd-dev libvulkan-dev
+
+      - run: toporender/tools/build.sh
