@@ -1,27 +1,14 @@
 namespace watch
 
-// Packs a tile of classes, lossless, for pebble/common/c/tile.c to read. A pixel is guessed from the six drawn before it.
-// Each distinct guess costs one binary decision, and a pixel that none of them match is spelt out in four. Every decision
-// has a context, whose chance adapts within the tile and feeds a range coder.
+// Packs a tile of classes, lossless, for pebble/common/c/tile.c to read. Every decision of `Walk` has a context, whose
+// chance adapts within the tile and feeds a range coder.
 
-/// Pixels along a side.
-pub const TILE: u64 = 128
-priv const PIXELS: u64 = TILE * TILE
-/// Contexts of the guesses. Those for spelling follow, by the pixel to the left.
-priv const GUESSES: u64 = 384 * 4
-priv const CONTEXTS: u64 = GUESSES + 256
 priv const RATE: u32 = 5
-
-priv const START: [u16; 1792] = coder_start()
-
-priv fn coder_start() -> [u16; 1792] {
-    let start: [u16; 1792] = [0; 1792]
-    for i in 0..CONTEXTS { start[i] = PRIORS[i].to_u16() << 8 | 128 }
-    start
-}
 
 /// Codes one tile after another.
 pub struct Coder {
+    /// The chances that every tile starts from.
+    priv start: [u16; 1792]
     /// The chance of a 1 in each context, of 65536.
     priv chances: [u16; 1792]
     priv low: u64
@@ -30,54 +17,35 @@ pub struct Coder {
     /// Bytes of 0xff after `held` that a carry may still change.
     priv pending: u64
     priv first: bool
+    priv walk: Walk
     pub out: Vec<u8>
 }
 
-pub fn Coder.new() -> Coder {
-    Coder { chances: START, low: 0, range: std.u32.MAX, held: 0, pending: 0, first: true, out: Vec.with_capacity(PIXELS) }
-}
+/// Starts from the chances that are part of the format.
+pub fn Coder.new() -> Coder { Coder.of(PRIORS) }
 
-/// The pixels around the next one: left, up, up-left, up-right, two left and two up.
-@derive(Copy)
-priv struct Near { w: u8, n: u8, nw: u8, ne: u8, ww: u8, nn: u8 }
-
-/// Rows above the tile are paper. Off either side it is the row above's end pixel.
-@inline priv fn near_at(px: [u8], x: u64, y: u64) -> Near {
-    let at = y * TILE + x
-    let up = if y > 0 { at - TILE } else { 0 }
-    let end: u8 = if y > 0 { px[up - x] } else { PAPER }
-    Near {
-        w: if x > 0 { px[at - 1] } else { end }
-        n: if y > 0 { px[up] } else { PAPER }
-        nw: if y == 0 { PAPER } else if x > 0 { px[up - 1] } else { end }
-        ne: if y == 0 { PAPER } else if x + 1 < TILE { px[up + 1] } else { px[up] }
-        ww: if x > 1 { px[at - 2] } else { end }
-        nn: if y > 1 { px[up - TILE] } else { PAPER }
+/// Starts from other chances, of 256: only for a new version of the format.
+pub fn Coder.of(chances: [u8; 1792]) -> Coder {
+    let start: [u16; 1792] = [0; 1792]
+    for i in 0..CONTEXTS { start[i] = chances[i].to_u16() << 8 | 128 }
+    Coder {
+        start, chances: start, low: 0, range: std.u32.MAX, held: 0, pending: 0, first: true, walk: Walk.new(), out: Vec.with_capacity(TILE * TILE)
     }
-}
-
-/// Which of the six are alike, as a number under 384.
-@inline priv fn near_shape(p: Near) -> u64 {
-    let n: u64 = if p.n == p.w { 0 } else { 1 }
-    let nw: u64 = if p.nw == p.w { 0 } else if p.nw == p.n { 1 } else { 2 }
-    let ne: u64 = if p.ne == p.w { 0 } else if p.ne == p.n { 1 } else if p.ne == p.nw { 2 } else { 3 }
-    let ww: u64 = if p.ww == p.w { 0 } else if p.ww == p.n { 1 } else if p.ww == p.nw { 2 } else { 3 }
-    let nn: u64 = if p.nn == p.w { 0 } else if p.nn == p.n { 1 } else if p.nn == p.ne { 2 } else { 3 }
-    n + 2 * nw + 6 * ne + 24 * ww + 96 * nn
 }
 
 /// Code `px` into `out`, in place of the last tile.
 pub fn Coder.encode(mut c: Coder, px: [u8]) requires px.len() == 16384 {
-    c.chances = START
+    c.chances = c.start
     c.low = 0
     c.range = std.u32.MAX
     c.held = 0
     c.pending = 0
     c.first = true
     c.out.clear()
-    for y in 0..TILE {
-        for x in 0..TILE { coder_pixel(mut c, near_at(px, x, y), px[y * TILE + x]) }
-    }
+    let walk = Walk { framed: [] }
+    std.mem.swap(mut walk, mut c.walk)
+    walk.tile(px, mut c)
+    std.mem.swap(mut walk, mut c.walk)
     for _ in 0..5 { coder_shift(mut c) }
     // The decoder reads zeros past the end.
     let kept = c.out.len()
@@ -85,41 +53,37 @@ pub fn Coder.encode(mut c: Coder, px: [u8]) requires px.len() == 16384 {
     c.out.truncate(kept)
 }
 
-@inline priv fn coder_pixel(mut c: Coder, near: Near, want: u8) {
-    let shape = near_shape(near) * 4
-    let seen: u32 = 0
-    let asked: u64 = 0
-    for guess in [near.w, near.n, near.ne, near.nw, near.ww, near.nn] {
-        let bit: u32 = 1 << guess.to_u32()
-        if seen & bit != 0 { continue }
-        seen |= bit
-        coder_bit(mut c, shape + std.num.min(asked, 3), guess == want)
-        if guess == want { return }
-        asked += 1
+impl Decisions for Coder {
+    @inline @overflow(wrap) fn take(mut d: Coder, context: u64, one: bool) {
+        let p = d.chances[context].to_u32()
+        // Of 4096, and never certain.
+        let split = (d.range >> 12) * std.num.clamp(p >> 4, 1, 4095)
+        if one {
+            d.range = split
+            d.chances[context] = (p + ((65535 - p) >> RATE)).to_u16()
+        } else {
+            d.low += split.to_u64()
+            d.range -= split
+            d.chances[context] = (p - (p >> RATE)).to_u16()
+        }
+        while d.range < 1 << 24 {
+            d.range <<= 8
+            coder_shift(mut d)
+        }
     }
-    let node: u64 = 1
-    for k in 0..4 {
-        let one = want >> (3 - k.to_u8()) & 1 == 1
-        coder_bit(mut c, GUESSES + near.w.to_u64() * 16 + node, one)
-        node = node * 2 + if one { 1 } else { 0 }
-    }
-}
 
-@inline @overflow(wrap) priv fn coder_bit(mut c: Coder, context: u64, one: bool) {
-    let p = c.chances[context].to_u32()
-    // Of 4096, and never certain.
-    let split = (c.range >> 12) * std.num.clamp(p >> 4, 1, 4095)
-    if one {
-        c.range = split
-        c.chances[context] = (p + ((65535 - p) >> RATE)).to_u16()
-    } else {
-        c.low += split.to_u64()
-        c.range -= split
-        c.chances[context] = (p - (p >> RATE)).to_u16()
-    }
-    while c.range < 1 << 24 {
-        c.range <<= 8
-        coder_shift(mut c)
+    @inline @overflow(wrap) fn take_quiet(mut d: Coder, n: u64) {
+        let (p, range) = (d.chances[0].to_u32(), d.range)
+        for _ in 0..n {
+            range = (range >> 12) * std.num.clamp(p >> 4, 1, 4095)
+            p += (65535 - p) >> RATE
+            while range < 1 << 24 {
+                range <<= 8
+                coder_shift(mut d)
+            }
+        }
+        d.chances[0] = p.to_u16()
+        d.range = range
     }
 }
 
