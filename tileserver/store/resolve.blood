@@ -112,7 +112,11 @@ priv fn Store.tile(mut s: Store, ask: Ask, layer: view str, spot: Spot, given: G
         .Nowhere => .Ready(ask.no_tile(mime)),
         .Below { leaf, compression } => .Wait(.Leaf { file, tag: source.archive, place: leaf, compression }),
         .At { place } => {
-            if s.tags.find(source.archive, place) is .Some(tag) {
+            let known: Option<Tag> = match given {
+                .Hashed { archive, place: read, tag } if archive == source.archive && read == place => .Some(tag),
+                _ => s.tags.find(source.archive, place),
+            }
+            if known is .Some(tag) {
                 let a = ask.data(tag, mime, .Immutable, place.length, .File { file, at: place.at })
                 a.packed = packed && a.status == 200
                 return .Ready(a)

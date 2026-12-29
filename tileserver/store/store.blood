@@ -45,6 +45,8 @@ pub enum Given {
     Nothing
     /// The bytes were read a moment ago: read them without asking whether they are cached.
     Warmed
+    /// The same of a tile, and its tag, which the table need not have: another tile may take its place, or there is no table.
+    Hashed { archive: Tag, place: Section, tag: Tag }
     /// There is no such object or live file.
     Missing
     Failed { why: str }
@@ -141,8 +143,9 @@ pub fn Store.take(mut s: Store, move done: Done, now: i64) -> Given needs { std.
         },
         .Warm => .Warmed,
         .Tile { tag } => {
-            if need is .Tile { archive, place, .. } { s.tags.keep(archive, place, tag) }
-            .Warmed
+            let .Tile { archive, place, .. } = need else { return .Nothing }
+            s.tags.keep(archive, place, tag)
+            .Hashed { archive, place, tag }
         },
         .Page { bytes, tag } => {
             if need is .Page { page, .. } && s.pages.keep(page, s.shelf.add(move bytes, tag)) is .Some(gone) { s.shelf.let_go(gone) }

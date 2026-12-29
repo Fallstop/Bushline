@@ -203,7 +203,7 @@ priv fn Server.answer(mut s: Server, i: u64, given: Given) -> bool needs { std.s
     s.conns[i].sent = 0
     answer.head(Staying.of(after, asked.old), s.calendar.date, mut s.conns[i].tx)
     s.conns[i].rest = answer.rest(asked.ask.verb)
-    s.conns[i].warmed = given is .Warmed
+    s.conns[i].warmed = given is .Hashed { .. }
     s.hold_part(s.conns[i].rest)
     s.conns[i].phase = .Sending
     if !(asked.ask.verb is .Get) { return true }
