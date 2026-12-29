@@ -106,7 +106,7 @@
     18,
     6,
     2,
-    115,
+    114,
     2
    ]
   },
@@ -187,6 +187,97 @@
    "runs": [
     [
      14831,
+     "off the network"
+    ]
+   ],
+   "points": [
+    2
+   ]
+  },
+  {
+   "name": "to a track that joins nothing, with a way close by",
+   "from": [
+    1229541,
+    5038633
+   ],
+   "to": [
+    1228391,
+    5034203
+   ],
+   "followed": true,
+   "km": 5.76,
+   "runs": [
+    [
+     6,
+     "off the network"
+    ],
+    [
+     1785,
+     "foot track, Lake Sylvan Track"
+    ],
+    [
+     520,
+     "foot track, Lake Sylvan Track"
+    ],
+    [
+     927,
+     "metalled road"
+    ],
+    [
+     1969,
+     "metalled road, Routeburn Road"
+    ],
+    [
+     551,
+     "off the network"
+    ]
+   ],
+   "points": [
+    2,
+    73,
+    25,
+    12,
+    34,
+    2
+   ]
+  },
+  {
+   "name": "to a track that joins nothing",
+   "from": [
+    1498792,
+    5237160
+   ],
+   "to": [
+    1495441,
+    5241467
+   ],
+   "followed": false,
+   "km": 5.46,
+   "runs": [
+    [
+     5457,
+     "off the network"
+    ]
+   ],
+   "points": [
+    2
+   ]
+  },
+  {
+   "name": "over Cook Strait",
+   "from": [
+    1748700,
+    5427900
+   ],
+   "to": [
+    1690000,
+    5430000
+   ],
+   "followed": false,
+   "km": 58.74,
+   "runs": [
+    [
+     58738,
      "off the network"
     ]
    ],

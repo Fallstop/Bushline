@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { beforeEach, test } from 'node:test';
 import { fromBase64 } from '../common/phone/bytes.ts';
 import type { EN } from '../common/phone/geo.ts';
-import { lineOf, Network, type Run } from '../common/phone/network.ts';
+import { KIND, lineOf, Network, type Run } from '../common/phone/network.ts';
 import { lengthOf } from '../common/phone/route.ts';
 
 // Real tiles, and what toporender's `topo route` says of the same walks.
@@ -25,7 +25,10 @@ test('walks match the router of toporender', async () => {
     assert.equal(walk.followed, followed, name);
     assert.equal((walk.metres / 1000).toFixed(2), km.toFixed(2), name);
     assert.deepEqual(walk.runs.map((run) => Math.round(run.metres)), runs.map((run) => run[0]), name);
-    walk.runs.forEach((run, i) => assert.ok(run.name ? runs[i][1].includes(run.name) : runs[i][1] === 'off the network', runs[i][1]));
+    walk.runs.forEach((run, i) => {
+      assert.ok(run.name ? runs[i][1].includes(run.name) : !runs[i][1].includes(','), runs[i][1]);
+      assert.equal(run.kind === KIND.offNetwork, runs[i][1] === 'off the network');
+    });
     assert.deepEqual(walk.runs.map((run) => run.points.length), points, name);
   }
 });
@@ -37,6 +40,17 @@ test('the tiles at both ends are asked for together, and only once', async () =>
   assert.equal(reads.length, 2);
   assert.ok(Math.abs((await first).metres - (await second).metres) < 0.01);
   assert.equal(reads.length, 2);
+});
+
+test('a goal that no way leads to is known without looking far', async () => {
+  const read = async (name: string) => {
+    const network = await Network.open(reader, '/n'), { from, to } = golden.walks.find((walk) => walk.name === name)!;
+    reads.length = 0;
+    await network.routeBetween(from, to);
+    return reads.length;
+  };
+  assert.equal(await read('to a track that joins nothing'), 1);
+  assert.equal(await read('over Cook Strait'), 0);
 });
 
 test('a tile that cannot be read fails the walk, and is asked for again next time', async () => {

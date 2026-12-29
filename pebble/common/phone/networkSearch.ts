@@ -1,7 +1,7 @@
 import type { EN } from './geo.ts';
 import { endId, junctionOf, startId, tileOf, type Attributes, type NetworkFile, type Tile } from './networkFile.ts';
 
-// A* over the walking network, with the profile of toporender/blood/net/{class,snap,search}.blood.
+// A* over the walking network, after toporender/blood/net/{class,snap,search,around}.blood.
 // The two must agree: a route on the watch is the route the website and the app draw.
 
 /** `Run.kind`. */
@@ -22,6 +22,8 @@ const NEAR_M = 250;
 const FAR_M = 2000;
 const MOST_ENTRIES = 8;
 const MOST_JUNCTIONS = 150000;
+/** Junctions after which the goal's piece of the network counts as a large one. */
+const MOST_AROUND = 2000;
 
 export interface Run { kind: number; flags: number; name: string; metres: number; points: EN[] }
 export interface Walk { followed: boolean; metres: number; runs: Run[] }
@@ -39,6 +41,8 @@ const rate = (tile: Tile, edge: number) => costOf(tile.kinds[tile.attributes[edg
 /** The walk between two NZTM points. Yields the tiles it cannot go on without, until `tiles` holds them. */
 export function* search(file: NetworkFile, tiles: Map<number, Tile>, from: EN, to: EN): Generator<number[], Walk, void> {
   const q = file.quantum;
+  // Nothing but ferries crosses Cook Strait.
+  if (inNorthIsland(from) !== inNorthIsland(to)) return assemble(q, from, to, null);
   const a: EN = [from[0] / q, from[1] / q], b: EN = [to[0] / q, to[1] / q];
 
   function* need(wanted: number[]): Generator<number[], void, void> {
@@ -84,6 +88,7 @@ export function* search(file: NetworkFile, tiles: Map<number, Tile>, from: EN, t
       goal(startId(to.tile, to.edge), to, false);
       goal(endId(to.tile, to.edge), to, true);
     }
+    const around = new Around(goals.keys());
     if (ends.length) for (const entry of starts) {
       const { tile, edge } = entry, each = rate(tile, edge), length = tile.metres[edge];
       const along = forward(entry);
@@ -97,9 +102,10 @@ export function* search(file: NetworkFile, tiles: Map<number, Tile>, from: EN, t
     }
 
     while (open.size && open.least < best && settled < MOST_JUNCTIONS) {
-      const state = open.top;
-      yield* need([tileOf(state.id)]);
-      const tile = tiles.get(tileOf(state.id))!, junction = junctionOf(state.id);
+      const state = open.top, index = tileOf(state.id);
+      if (!tiles.has(index) && around.cutOff(tiles, states)) break;
+      yield* need([index]);
+      const tile = tiles.get(index)!, junction = junctionOf(state.id);
       open.pop();
       if (state.done || states.get(state.id) !== state) continue;
       state.done = true;
@@ -121,6 +127,57 @@ export function* search(file: NetworkFile, tiles: Map<number, Tile>, from: EN, t
   }
   return assemble(q, from, to, finish);
 }
+
+/**
+ * The network followed outwards from the goal over the tiles held, to learn whether the goal is on a piece that joins
+ * nothing. Without that, a search looks at everything within reach of the start before it knows.
+ */
+class Around {
+  /** Junctions still to be looked at. Those left lie in tiles that are not held. */
+  private todo: number[];
+  private readonly seen: Set<number>;
+  /** The start is on the same piece, or the piece is a large one. */
+  private done = false;
+
+  constructor(goals: Iterable<number>) {
+    this.seen = new Set(goals);
+    this.todo = Array.from(this.seen);
+  }
+
+  /** Whether no way leads to the goal, as far as the tiles held can tell. */
+  cutOff(tiles: Map<number, Tile>, reached: Map<number, State>): boolean {
+    if (this.done) return false;
+    const { seen, todo } = this, outside: number[] = [];
+    while (todo.length) {
+      const id = todo.pop()!, tile = tiles.get(tileOf(id)), junction = junctionOf(id);
+      if (reached.has(id) || seen.size > MOST_AROUND) {
+        this.done = true;
+        return false;
+      }
+      if (!tile) {
+        outside.push(id);
+        continue;
+      }
+      for (let i = tile.endsAt[junction]; i < tile.endsAt[junction + 1]; i++) {
+        const edge = tile.ends[i] >> 1;
+        if (rate(tile, edge) === Infinity) continue;
+        const next = tile.ends[i] & 1 ? startId(tile, edge) : endId(tile, edge);
+        if (!seen.has(next)) {
+          seen.add(next);
+          todo.push(next);
+        }
+      }
+    }
+    this.todo = outside;
+    return !outside.length;
+  }
+}
+
+/** By the side of a line through Cook Strait, from the north-west to the narrows and on to the south-east. */
+const inNorthIsland = ([east, north]: EN): boolean => {
+  const south = 5435600 - north;
+  return east > 1727300 + south * (south > 0 ? 0.55 : 0.45);
+};
 
 /** Metres along the edge from the end with the lower id, so both tiles' copies of an edge agree. */
 const forward = ({ tile, edge, along, reversed }: Entry) => reversed ? tile.metres[edge] - along : along;
@@ -176,7 +233,7 @@ function assemble(q: number, from: EN, to: EN, finish: Finish | null): Walk {
     } else runs.push({ kind, flags, name, metres, points });
   };
   const link = (a: EN, b: EN) => {
-    if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) >= 0.5) add(KIND.offNetwork, 0, '', [a, b]);
+    if (apart(a[0], a[1], b[0], b[1]) >= 0.5) add(KIND.offNetwork, 0, '', [a, b]);
   };
   const edge = (tile: Tile, e: number, start: number, end: number) => {
     const { kind, flags, name } = tile.kinds[tile.attributes[e]];
@@ -221,7 +278,8 @@ function stretch(tile: Tile, edge: number, from: number, to: number, q: number):
     if (run < low || start > high || !length) continue;
     const at = (f: number): EN => [(x + dx * f) * q, (y + dy * f) * q];
     if (!points.length) points.push(at(clamp((low - start) / length)));
-    points.push(at(clamp((Math.min(high, run) - start) / length)));
+    const next = at(clamp((Math.min(high, run) - start) / length)), last = points[points.length - 1];
+    if (next[0] !== last[0] || next[1] !== last[1]) points.push(next);
   }
   return from > to ? points.reverse() : points;
 }
