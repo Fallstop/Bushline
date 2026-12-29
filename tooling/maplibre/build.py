@@ -122,10 +122,11 @@ cpu_family = 'aarch64'
 cpu = 'aarch64'
 endian = 'little'
 """)
-    if not (build / "build.ninja").exists():
-        run("meson", "setup", build, source, "--cross-file", cross, "--buildtype=release",
-            "--default-library=static", f"--prefix={prefix}", "--libdir=lib", "-Denable_tools=false",
-            "-Denable_examples=false", "-Denable_tests=false", "-Denable_asm=true")
+    # Every time, as the build calls the meson that configured it, and uv deletes that one after each run.
+    again = ["--reconfigure"] if (build / "build.ninja").exists() else []
+    run("meson", "setup", *again, build, source, "--cross-file", cross, "--buildtype=release",
+        "--default-library=static", f"--prefix={prefix}", "--libdir=lib", "-Denable_tools=false",
+        "-Denable_examples=false", "-Denable_tests=false", "-Denable_asm=true")
     run("ninja", "-C", build, f"-j{jobs}")
     run("meson", "install", "-C", build, "--no-rebuild")
     return prefix
