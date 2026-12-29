@@ -44,6 +44,7 @@ public final class AppTest {
         packs.watch();
         ways.way();
         ways.odd();
+        frames(Files.readAllBytes(files.resolve("plain")), Files.readAllBytes(files.resolve("frame")));
         together(packs, ways);
         if (wrong > 0) System.exit(1);
         System.out.println("The app's calls are answered.");
@@ -51,7 +52,7 @@ public final class AppTest {
 
     /** Natives.java has what the Kotlin does. A method that only one of them has would fail in the app alone. */
     private static void declarations(Path kotlin) throws IOException {
-        for (Class<?> of : List.of(TopoNative.class, NetNative.class, WatchNative.class, TopoSink.class)) {
+        for (Class<?> of : List.of(TopoNative.class, NetNative.class, WatchNative.class, ZstdNative.class, TopoSink.class)) {
             boolean sink = of == TopoSink.class;
             String text = Files.readString(kotlin.resolve((sink ? "TopoNative" : of.getSimpleName()) + ".kt"));
             if (sink) text = text.substring(text.indexOf("interface TopoSink {"), text.indexOf("\n}", text.indexOf("interface TopoSink {")));
@@ -122,6 +123,18 @@ public final class AppTest {
             TopoNative.retry(gone);
         }
         return new WeakReference<>(sink);
+    }
+
+    /** A frame fills an array of just its length, and no other. */
+    private static void frames(byte[] plain, byte[] frame) {
+        byte[] out = new byte[plain.length];
+        same("a frame", ZstdNative.unpack(frame, out) && Arrays.equals(out, plain), true);
+        for (int size : new int[] {0, 1, plain.length - 1, plain.length + 1}) same("a frame of another length", ZstdNative.unpack(frame, new byte[size]), false);
+        byte[] bad = frame.clone();
+        bad[bad.length / 2] ^= 0x55;
+        for (byte[] other : new byte[][] {null, {}, {1, 2, 3}, plain, Arrays.copyOf(frame, frame.length - 1), bad}) same("no frame", ZstdNative.unpack(other, out), false);
+        same("no array", ZstdNative.unpack(frame, null), false);
+        same("the frame again", ZstdNative.unpack(frame, out) && Arrays.equals(out, plain), true);
     }
 
     /** The pack of files.blood: tiles 0/200/675 and 0/201/675, 8 km wide from longitude 173 east, and 1/100/337 over them. */

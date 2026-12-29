@@ -33,6 +33,7 @@ class DatasetsTest {
         val d = Dataset.parse(descriptor("[${file()},${file("huts")}]"), "doc", c)
         assertEquals(listOf("tracks", "huts"), d.files.map { it.id })
         assertEquals("/v1/o/$h.geojson.gz", d.file("tracks")!!.url)
+        assertEquals("/v1/o/$c.geojson.zst", d.file("tracks")!!.zstdUrl)
         assertEquals(Blob(c, 90), d.file("huts")!!.content)
         assertEquals(setOf("doc-tracks"), d.sourceIds)
         assertEquals(c, d.revision)
