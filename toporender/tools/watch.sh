@@ -31,16 +31,20 @@ python() { uv run --project ../tooling/maps --locked python "$@"; }
 
 mkdir -p "$build" "$packs"
 work=$(mktemp -d "$build/work.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+# The heights may still be at work when something else fails.
+trap 'wait; rm -rf "$work"' EXIT
 
 tools/build.sh topo-watch
 if [[ $draw == 1 ]]; then
   mkdir "$work/places" "$work/heights"
+  # Nothing else needs the heights, and they take about as long as all the rest.
+  python ../tooling/maps/watch_heights.py "$work/heights" >"$work/heights.log" &
+  heights=$!
   python ../tooling/maps/watch_places.py "$work/places" --workers "$threads" >"$work/places.log"
-  python ../tooling/maps/watch_heights.py "$work/heights" >"$work/heights.log"
   map=$work/map.tpk
   BLOOD_THREADS=$threads nice ./out/bin/topo-watch build \
     --date "$(date +%F)" --places "$work/places/places.json" -o "$map"
+  wait "$heights"
 else
   map=$packs/$(grep -o 'nz-watch-map-[^"]*\.tpk' "$packs/watch.json")
 fi
