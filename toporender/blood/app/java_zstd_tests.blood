@@ -1,0 +1,52 @@
+namespace app
+
+/// Text that packs well, in frames of many blocks and with matches from far back.
+priv fn unpack_sample(bytes: u64) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(bytes + 32)
+    let i: u64 = 0
+    while out.len() < bytes {
+        out.push_str("{\"id\":${i * i % 9973},\"at\":${i / 7}}")
+        i += 1
+    }
+    out.view_of()[..bytes].to_vec()
+}
+
+priv fn unpacked(frame: [u8], size: u64) -> Vec<u8> fails { std.compress.zstd.Error } {
+    let out: Vec<u8> = []
+    unpack_frame(frame, size) { part => out.push_bytes(part) }?
+    out
+}
+
+test "a frame unpacks to what went in" {
+    for size in [0u64, 1, 22, 131_072, 131_073, 1_000_000] {
+        let plain = unpack_sample(size)
+        assert unpacked(std.compress.zstd.compress(plain), size)? == plain
+    }
+}
+
+test "a frame that holds more or less than was said is refused, and no byte too many is handed on" {
+    let plain = unpack_sample(300_000)
+    let unsized = std.compress.zstd.Encoder.new()
+    let streamed: Vec<u8> = []
+    unsized.push(plain, mut streamed)
+    unsized.finish(mut streamed)?
+    for frame in [std.compress.zstd.compress(plain), streamed] {
+        assert unpacked(frame, 300_000)? == plain
+        for size in [0u64, 1, 299_999, 300_001] {
+            let given: u64 = 0
+            let done = try unpack_frame(frame, size) { part => given += part.len() }
+            assert done is .Err(_)
+            assert given <= size
+        }
+    }
+}
+
+test "a frame that is cut short or damaged is refused" {
+    let frame = std.compress.zstd.compress(unpack_sample(300_000))
+    for len in [0u64, 3, 10, frame.len() / 2, frame.len() - 1] { assert (try unpacked(frame[..len], 300_000)) is .Err(_) }
+    for at in [0u64, frame.len() / 2, frame.len() - 1] {
+        let bad = frame.clone()
+        bad[at] ^= 0x55
+        assert (try unpacked(bad, 300_000)) is .Err(_)
+    }
+}

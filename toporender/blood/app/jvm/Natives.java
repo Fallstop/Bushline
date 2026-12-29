@@ -34,6 +34,10 @@ final class NetNative {
     static native void close(long handle);
 }
 
+final class ZstdNative {
+    static native boolean unpack(byte[] frame, byte[] out);
+}
+
 final class WatchNative {
     static native long openKit(byte[] head);
     static native boolean begin(long kit, int level);

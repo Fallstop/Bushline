@@ -1,0 +1,31 @@
+namespace app
+
+// `nz.bushline.app.topo.ZstdNative`: Android has no zstd of its own.
+
+/// The window that a frame may ask for, which is also as much as the web allows (RFC 9659).
+priv const UNPACK_WINDOW: u64 = 8 << 20
+
+/// Fill `out` from a zstd frame. False, with some of `out` perhaps filled, unless the frame is whole and holds exactly as many
+/// bytes. They go to Java as they come, so what this needs besides is the window and not a second copy.
+@export("Java_nz_bushline_app_topo_ZstdNative_unpack")
+pub fn java_unpack(env: u64, _object: u64, frame: u64, out: u64) -> u8 {
+    provide { std.Unsafe } { provide { JavaHere } {
+        let e = Env { raw: env }
+        if out == 0 { return JNI_FALSE }
+        let .Some(bytes) = e.bytes(frame) else { return JNI_FALSE }
+        let (at, kept) = (0u64, true)
+        let done = try unpack_frame(bytes, e.len(out)) { part =>
+            kept = kept && e.write_bytes(out, at, part)
+            at += part.len()
+        }
+        if done is .Err(why) { Log.write(.Warn, "a frame does not unpack: $why") }
+        java_bool(done.is_ok() && kept)
+    } }
+}
+
+/// Hand on what a frame holds, part by part, if that is `size` bytes in all. What is handed on is never more.
+priv fn unpack_frame(frame: [u8], size: u64, to: |[u8]| -> ()) fails { std.compress.zstd.Error } {
+    let decoder = std.compress.zstd.Decoder.with_options(std.compress.zstd.DecodeOptions.strict_window(size, UNPACK_WINDOW))
+    decoder.drain_with(frame, 0, to)?
+    if decoder.finish_with(to)? != size { fail .Truncated }
+}

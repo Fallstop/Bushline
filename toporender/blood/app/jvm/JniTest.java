@@ -43,7 +43,7 @@ public final class JniTest {
         traps();
         threads();
         if (wrong > 0) System.exit(1);
-        for (String name : new String[] {"pack", "network"}) Files.write(Path.of(args[1], name), file(name));
+        for (String name : new String[] {"pack", "network", "plain", "frame"}) Files.write(Path.of(args[1], name), file(name));
         System.out.println("The library and Java understand each other.");
     }
 

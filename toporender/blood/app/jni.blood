@@ -131,6 +131,12 @@ pub fn Env.read_bytes(e: Env, array: u64, mut out: [u8]) -> bool needs { std.Uns
     !e.threw()
 }
 
+/// Write `data` into a `byte[]` from `at` on, where it has room.
+pub fn Env.write_bytes(e: Env, array: u64, at: u64, data: [u8]) -> bool needs { std.Unsafe, Jni } {
+    Jni.set_bytes(jni_at(e.raw, 208), e.raw, array, at.to_i32(), data.len().to_i32(), data)
+    !e.threw()
+}
+
 /// A copy of a `byte[]`. Null is nothing.
 pub fn Env.bytes(e: Env, array: u64) -> Option<Vec<u8>> needs { std.Unsafe, Jni } {
     if array == 0 { return .None }

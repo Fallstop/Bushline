@@ -1,8 +1,8 @@
 namespace app.jvm
 
-// A pack and a walking network small enough to know every answer.
+// A pack and a walking network small enough to know every answer, and a long text with its frame.
 
-/// The file `AppTest` asks about: "pack", "network", or null for another name.
+/// The file `AppTest` asks about: "pack", "network", "plain", "frame", or null for another name.
 @export("Java_JniTest_file")
 pub fn jvm_file(env: u64, _class: u64, name: u64) -> u64 {
     provide { std.Unsafe } { provide { app.Jni } {
@@ -10,9 +10,18 @@ pub fn jvm_file(env: u64, _class: u64, name: u64) -> u64 {
         match e.text(name) {
             .Some("pack") => e.new_bytes(small_pack())
             .Some("network") => match try small_network() { .Ok(file) => e.new_bytes(file), .Err(_) => 0 }
+            .Some("plain") => e.new_bytes(long_text())
+            .Some("frame") => e.new_bytes(std.compress.zstd.compress(long_text()))
             _ => 0
         }
     } }
+}
+
+/// 3 MB, of which a frame is many blocks.
+priv fn long_text() -> std.bytes.Bytes {
+    let text = std.bytes.Bytes.new()
+    for i in 0u64..100_000 { text.push_str("{\"id\":${i * i % 9973},\"name\":\"Hut $i\"}\n") }
+    text
 }
 
 /// A foot track of 2 km from the north-west of Nelson's ground, over two tiles, and a road off its end.
