@@ -17,7 +17,6 @@ import shutil
 import sys
 from pathlib import Path
 
-import dataset_zstd
 import doc_guide_alerts as alerts_
 import doc_guide_fetch as fetch
 import doc_guide_parse as pages
@@ -261,6 +260,7 @@ def sources(lock):
 
 
 def write_dataset(lock, out_dir):
+    import dataset_zstd  # Here, so that the daily alerts refresh, which imports this module, needs no package.
     config = {"id": "doc-guide", "name": "DOC hut, campsite and walk guide", "snapshotDate": lock["snapshot"],
               "attribution": lock["attribution"], "sources": sources(lock),
               "files": [{"id": key, "path": str(out_dir / o["file"])} for key, o in lock["outputs"].items()]}
