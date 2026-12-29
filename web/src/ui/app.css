@@ -224,3 +224,8 @@ details.more summary svg { transform: rotate(90deg); transition: transform 150ms
   flex: none; color: var(--ink2); font: 500 14px/16px var(--condensed);
 }
 .country-heading button:hover { color: var(--marker-ink); }
+
+.app-hint { display: flex; align-items: center; margin-top: 10px; border-radius: 14px; background: var(--tint); }
+.app-hint a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 12px; color: var(--ink); font: 600 14px/18px var(--sans); text-decoration: none; }
+.app-hint img { border-radius: 9px; background: var(--sheet); }
+.app-hint button { width: 48px; height: 48px; flex: none; display: grid; place-items: center; color: var(--ink3); }
