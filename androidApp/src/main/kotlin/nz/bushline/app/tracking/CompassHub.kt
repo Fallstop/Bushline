@@ -12,6 +12,7 @@ import nz.bushline.shared.tracking.OrientationSnapshot
 import nz.bushline.shared.tracking.ScreenRotation
 import nz.bushline.shared.tracking.TrackingClock
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 data class LiveCompass(val state: OrientationState = OrientationState.STOPPED, val reading: OrientationSnapshot? = null)
 
@@ -39,13 +40,9 @@ class CompassHub(private val context: Context, private val clockFactory: () -> T
             .also { source = it }
     }
 
-    /** Small changes are dropped so the bezel does not redraw at the full sensor rate. */
     private fun onReading(r: OrientationSnapshot?) {
         val last = _live.value.reading
-        if (r != null && last != null && r.accuracy == last.accuracy && r.screenRotation == last.screenRotation &&
-            abs(delta(r.magneticHeadingDegrees, last.magneticHeadingDegrees)) < 1.0 &&
-            r.time.elapsedNanos - last.time.elapsedNanos < 1_000_000_000L) return
-        _live.value = _live.value.copy(reading = r)
+        if (r == null || last == null || shows(last, r)) _live.value = _live.value.copy(reading = r)
     }
 
     private val displays = context.getSystemService(DisplayManager::class.java)
@@ -64,5 +61,17 @@ class CompassHub(private val context: Context, private val clockFactory: () -> T
     companion object {
         const val SAMPLING_MICROS = 200_000
         fun delta(a: Double, b: Double): Double = ((a - b + 540) % 360) - 180
+
+        /**
+         * Whether [next] shows as something else than [last]: a turn of a degree at once, a smaller one or a new
+         * margin of error within the second. So a phone that lies still redraws nothing.
+         */
+        internal fun shows(last: OrientationSnapshot, next: OrientationSnapshot): Boolean {
+            if (next.accuracy != last.accuracy || next.screenRotation != last.screenRotation) return true
+            val turn = abs(delta(next.magneticHeadingDegrees, last.magneticHeadingDegrees))
+            if (turn >= 1.0) return true
+            return next.time.elapsedNanos - last.time.elapsedNanos >= 1_000_000_000L &&
+                (turn >= 0.2 || next.estimatedHeadingErrorDegrees?.roundToInt() != last.estimatedHeadingErrorDegrees?.roundToInt())
+        }
     }
 }

@@ -93,7 +93,7 @@ Contributors (MB as stored):
 | res + resources.arsc | 0.27 | 0.65 | 0.18 |
 | Notices | 0.04 | 0.05 | 0.04 |
 
-- R8 cuts dex by 90 %. Keeping MapLibre's Java surface whole cost 0.57 MB of dex, measured before the merges ([release.md](release.md)).
+- R8 cuts dex by 90 %. Only the MapLibre classes that its C++ names are kept whole ([release.md](release.md)); keeping all of its Java surface, as builds up to 12 did, cost another 0.47 MB of dex.
 - The two bundled demo packs, which W3's `t3/retire-pack` removes, are 13.9 MB of every APK and 13.6 MB of the AAB. Once they are gone, the arm64 download should be about 7 MB. That figure is computed, not measured. *Measured on `t3/retire-pack` after it removed them: 7,304,766 B for arm64 (unsigned AAB, same bundletool spec); see [offline-areas.md](offline-areas.md#demo-pack-retirement-2026-11-03-branch-t3retire-pack-from-main-3a9c39f).*
 - The size history on this branch:
   - Before any ABI filter: release APK 68.0 MB (four ABIs), debug APK 100.3 MB.
@@ -101,6 +101,7 @@ Contributors (MB as stored):
   - Dropping 32-bit ARM as well removed its 9.61 MB `libmaplibre.so` from each APK. The 54.6 MB and 45.4 MB APK sizes straddle the W2 and W3 merges, so they do not differ by exactly that.
   - 2026-12-29, unsigned, with the vector Topo library in Blood alone: release APK 37.4 MB to 30.2 MB (37,418,161 to 30,159,908 B), AAB 32.9 MB to 30.0 MB (32,903,705 to 30,031,548 B). For arm64-v8a the library went from 2,395,944 to 1,725,224 B; the x86_64 one, 6,571,688 B, is gone, as Blood 0.0.25 does not compile for Android on x86_64.
   - With arm64-v8a libraries alone, the same day: release APK 18.3 MB (18,258,609 B), AAB 19.4 MB (19,444,713 B), both unsigned.
+  - With only the MapLibre classes that its C++ names kept whole, the same day: release APK 17.7 MB (17,734,529 B), AAB 19.2 MB (19,154,092 B), both unsigned.
 
 ## Emulator (secondary)
 
@@ -171,6 +172,8 @@ Gone or not reproduced since the first session:
 - `map.AlidadeStyle.localRasterUrl` DiskRead (1).
 
 No violation came from W4's own new code. Notices are read on `Dispatchers.IO`.
+
+2026-12-29, launch alone, 20 s with everything stored: the loading of `libmaplibre.so` (10 reads, one library load) and two untagged sockets. The reads of `MapHost` and `LayerFiles` above are gone.
 
 ## Polish and performance (W9), 2026-11-04
 

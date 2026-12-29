@@ -2,6 +2,7 @@ import java.net.URI
 import java.util.Properties
 import com.mikepenz.aboutlibraries.plugin.StrictMode
 import java.util.regex.Pattern
+import java.util.zip.ZipFile
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -139,6 +140,27 @@ android {
 
 if (updates) androidComponents.onVariants { it.sources.manifests.addStaticManifestFile("src/updates/AndroidManifest.xml") }
 
+// MapLibre's C++ looks Java classes and their members up by names that are compiled into the library, so the classes
+// named there stay whole and R8 may shrink the rest of the SDK (docs/release.md).
+val mapLibre = if (nativeAvif) "nz.bushline.native:maplibre-android:13.7.1-bushline.5" else libs.maplibre.android.get().toString()
+val mapLibreKeepRules = tasks.register("mapLibreKeepRules") {
+    val aar: FileCollection = configurations.detachedConfiguration(dependencies.create("$mapLibre@aar"))
+    val rules = layout.buildDirectory.file("generated/mapLibreKeepRules/keep.pro")
+    inputs.files(aar)
+    outputs.file(rules)
+    doLast {
+        val library = ZipFile(aar.singleFile).use { zip ->
+            zip.getInputStream(zip.getEntry("jni/arm64-v8a/libmaplibre.so")).readBytes().toString(Charsets.ISO_8859_1)
+        }
+        val names = Regex("""org/maplibre/android/[\w/$]+""").findAll(library).map { it.value.replace('/', '.') }.toSortedSet()
+        check("org.maplibre.android.maps.NativeMapView" in names) { "No Java class names in libmaplibre.so" }
+        rules.get().asFile.writeText(names.joinToString("\n", postfix = "\n") { "-keep class $it { *; }" })
+    }
+}
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    if (variant.isMinifyEnabled) variant.proguardFiles.add(layout.file(mapLibreKeepRules.map { it.outputs.files.singleFile }))
+}
+
 // Instrumentation is a separate R8 graph. Preserve just the host ABI its bytecode references.
 // The test-only host rules also cover overrides in subclasses absent from this graph.
 if (android.testBuildType == "benchmark") {
@@ -236,8 +258,7 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     implementation(libs.compose.ui.tooling.preview)
-    if (nativeAvif) implementation("nz.bushline.native:maplibre-android:13.7.1-bushline.5")
-    else implementation(libs.maplibre.android)
+    implementation(mapLibre)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.telephoto.zoomable)

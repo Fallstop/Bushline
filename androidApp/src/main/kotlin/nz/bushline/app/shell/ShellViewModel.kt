@@ -507,8 +507,10 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         combine(graph.compass.live, _state.map { it.headingUp }.distinctUntilChanged()) { c, on -> c.takeIf { on } }
             .collect { c ->
                 val at = graph.location.live.value.fix?.point ?: _state.value.camera?.target
-                val h = nz.bushline.app.tracking.TrueNorth.of(c?.reading, at) ?: return@collect
-                if (last.isNaN() || kotlin.math.abs(((h.degrees - last + 540) % 360) - 180) >= 0.2) {
+                val h = nz.bushline.app.tracking.TrueNorth.of(c?.reading, at)
+                // Turning it off sends the map back to north, so the same heading must turn it again.
+                if (h == null) last = Double.NaN
+                else if (last.isNaN() || kotlin.math.abs(((h.degrees - last + 540) % 360) - 180) >= 0.2) {
                     last = h.degrees
                     command(MapCommand.Rotate(h.degrees))
                 }

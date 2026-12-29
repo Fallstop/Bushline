@@ -1,6 +1,6 @@
 # App performance pass, 2026-11-24
 
-The November runs below predate the current planner, local storage and renderer. See the [December measurements](field-performance.md) for the current phone and emulator checks.
+The November runs below predate the current planner, local storage and renderer. See the [December measurements](field-performance.md) for the current phone and emulator checks, and [what the app does at rest](#what-the-app-does-while-nothing-is-asked-of-it-2026-12-29) for the latest counts.
 
 Measured on the older-phone target, a OnePlus 6T (ONEPLUS A6013, Snapdragon 845 / Adreno 630, Android 13,
 1080 x 2340 at 60 Hz), over USB, charging from a 500 mA port, thermal status 0. Every number here is from
@@ -234,6 +234,71 @@ reaching the battery while panning: the first battery difference of the pass lar
 The cold-start "start" column is the older-library build; the library does not bear on the launch
 costs that changed (garbage, parsing and the driver's compiler).
 
+## What the app does while nothing is asked of it, 2026-12-29
+
+Counted on an emulator (Android 16, x86_64, API 36, the arm64 libraries translated, software Vulkan), the shrunk
+`benchmark` build, main `f2853622` against the changes below, builds in turns, and counted again later the same day on a
+new emulator. The host had other work (load 4 to 55), so only counts and CPU time are given here, no elapsed time.
+Positions were fed once a second along a line at 1.2 m/s. None of it has been read on a phone yet.
+
+**The recording's notification.** With the screen off the app itself costs little: 12 fixes, about 120 wake-ups of
+all its threads, 12 syncs of the journal and 20 to 40 ms of CPU a minute, no wake lock, no alarm, one location
+request (GPS, 5 s and 3 m). But every ten metres it posted its notification again, and that is work for the
+system and for whatever else listens to notifications. Now only a new status is posted while the screen is off
+(off route, no recent position, location off, paused), and the distance follows as the screen comes on.
+
+| Recording, screen off, a minute | Before (7 windows of 60 or 90 s) | After (4 windows) |
+| --- | --- | --- |
+| Notifications posted | 6.7 to 8 | 0 |
+| CPU of SystemUI | 100 to 273 ms | 13 to 47 ms |
+| Wake-ups of the app's main thread | 53 to 59 | 23 to 30 |
+
+So SystemUI alone used several times what the app did. The system server's share could not be told from the rest of
+its work (280 to 633 ms before, 200 to 593 ms after). A second after the screen comes on the distance is right. Past the
+first kilometre the words change every 50 m, so there the saving is a fifth of this.
+
+**A phone lying still.** The compass published a reading every second even when it said the same, and each one drew
+the interface again. A reading is now published when it shows as something else: a turn of a degree at once, one of
+0.2° or a new margin of error within the second.
+
+| In front, nothing touched, a minute | Before | After |
+| --- | --- | --- |
+| Frames of the interface | 61 to 65 | 0 to 3 |
+| Wake-ups of its render thread | 124 to 126 | under 9 |
+| CPU of the process | 580 to 1,330 ms | 70 to 250 ms, and once 1,100 ms soon after an install |
+
+The sensor itself still wakes the main thread for each reading, about 20 times a second on the emulator, which gives its
+rotation vector no slower although the app asks for 5. A phone in the hand still turns the tape and the map: a jump of 40°
+and a turn of 0.3° a second were both followed.
+
+**R8 and MapLibre.** The build kept all of MapLibre's Java because its C++ finds classes by name. The names are in
+the library, so the build now reads them from there and keeps those 78 classes ([release.md](release.md)): the APK
+goes from 18,262,729 to 17,755,145 B (2.8%), its dex from 5,017,004 to 4,551,588 B.
+
+**Counted, and nothing to gain:**
+
+- **A launch with everything stored** makes five requests and receives 784 bytes: the release pointer, the network
+  pointer, and three that have not changed. The first launch fetches 24.5 MB on Wi-Fi, 17.6 MB of it the walking
+  network, which is fetched whole there on purpose.
+- **Under Topo the vector tiles are still fetched**, 63 tiles and 0.9 MB in two sessions against 21 MB of Topo, as
+  the land and water behind Topo while it loads.
+- **The screen made again** (24 times in 75 s, by a fresh task) leaves the app's memory level: MapLibre 19 to 25 MB,
+  the interface 9 to 10 MB, the rest 10 MB. On an emulator the native heap still grows by 4.7 MB a time. That is
+  its graphics driver, which keeps a buffer for each render thread that ever was
+  (`QemuPipeStream::allocBuffer` in `vulkan.ranchu.so`); no phone has that library.
+- **In the background without a recording** the app used 0 and 20 ms of CPU in a minute, with 74 and 79 wake-ups of
+  all its threads, 6 and 7 of them the main one's. Four losses of the network there brought no request.
+- **Reads on the main thread at launch** (StrictMode, debug build): only the loading of `libmaplibre.so`. On the
+  older phone that is over 71 to 84 ms after the process starts, as said above.
+- **Setting the two Topo packs** happens on the main thread just before `map.ready`. The library needs 0.7 and
+  1.1 ms for it on a desktop. The 60 to 180 ms that an emulator shows are its translator.
+
+**Tried and left out: a baseline profile of the app's own code.** The APK carries only its libraries' rules (9.2 KB).
+A trial with every class and method of the app added (`HSPLnz/bushline/**->**(**)**`, 10.3 KB) did not start faster.
+Cold starts, five each, one after the other, load 11 to 15, main thread's CPU over the first 7 s: as installed 670 to
+750 ms, compiled with the libraries' rules 610 to 720 ms, with the app's too 620 to 670 ms
+(three starts; 660 to 720 ms in the round before).
+
 ## Measured and left
 
 - **MapLibre's shader compiler at launch: tried and removed.** The first shader MapLibre compiles also
@@ -251,28 +316,24 @@ costs that changed (garbage, parsing and the driver's compiler).
 - **MapLibre's own pipelines** are compiled by the driver at each launch too (about 105 ms of the render
   thread, `ShaderProgram::getPipeline`). Keeping them needs a pipeline cache inside the fork's C++, with
   its own lifetime to manage, for time that is no longer on the path to the map showing. Left.
-- **`release.decode`**, now about 260 ms off the main thread at launch, and the 125 MB one collection
-  still frees: the stored release is one JSON tree holding each layer's descriptor and cell index as
-  strings, parsed again inside, and each offline area's manifest carries a copy of it as one more string.
-  Tile requests wait for it, but the style and Topo do not. Left; a byte reader like DOC's would take it.
+- **`release.decode`** was about 260 ms off the main thread here, and most of the 125 MB one collection freed.
+  Since 13 December the stored release and its cell indices are read as bytes (`StoredCatalogue`,
+  `PublishedCells`). Reading the national release of 29 December (2.45 MB) now allocates 16 to 21 MB on a JVM, the file and
+  the loading of classes included, and 13 MB once they are loaded. About 5 MB of it are the JSON trees of the layers'
+  descriptors, which other code reads. The one collection of a launch frees about 19 MB on an emulator.
 - **Aerial** holds 60 frames a second on this phone too: three pan sessions at zoom 15 presented 2,117
   to 2,222 frames with p99 16.7 ms and two or three gaps over 25 ms each, PSS 316 to 366 MB. Its render
   thread costs more than Topo's now does (12.2 to 12.8 s a session against 9.0 s), spread across
   MapLibre's per-frame work on every layer and source (render tree 26%, tweakers 12%, drawing 16%), with
   no one cost to take. The fork's second upstream change (fill layers rebuilding vertex attributes each
   frame, about 5% of the thread) comes with the next MapLibre release.
-- **Native memory after zooming in and back out: found, not fixed, and not from this pass.** Going to
-  zoom 15 and back to zoom 12 and then panning leaves the native heap holding 150 to 185 MB allocated
-  (`dumpsys meminfo`, Heap Alloc; PSS 190 to 210 MB) on main's Topo source since `56aa9f8`, with or
-  without tonight's changes, against 91 MB with the older library, whose build predates that commit. A
-  launch straight at zoom 12 followed by one loop of twelve drags holds 99 MB on both. The layer reports the
-  same tile and cell budgets either way, so what stays is on the CPU side. It arrives on the way back
-  out (101 to 123 MB allocated at zoom 15, 155 to 165 MB on return to zoom 12) and is the same with
-  drawing ahead turned off (`noahead`), so it is not the cells drawn ahead. A test build that dropped
-  prepared tiles no longer wanted from the view's upload queue held the same 151 MB, so it is not
-  those either. It needs a heap profile of the layer.
+- **Native memory after zooming in and back out** was 150 to 185 MB allocated with the Topo library of that
+  time, against 91 MB with the one before it. The library in Blood does not do it: on an emulator, zoom 12, twelve
+  drags, in to 15 and back out three times with twelve drags after each, 90 MB allocated at the start, 71 to
+  74 MB zoomed in, 86 to 102 MB back at zoom 12, and 77 MB after 20 s of rest. A second run, in an app already used for a
+  while: 107 MB at the start, 88 to 114 MB on the way, 92 MB after the rest. To be read once on a phone.
 - **A still map** draws no frames. Fifteen seconds at rest cost about 0.1 s of CPU, nearly all of it the
-  compass.
+  compass, before a reading that shows nothing new stopped drawing the interface.
 - **Late frames in a first session.** Three 38 s pan sessions run straight after an install and launch
   (one on the build before the ground was remembered, two after) had one or two frames 67 to 100 ms late.
   They were not in the layer, whose own longest frame in those seconds was under 6 ms, and a profile of
