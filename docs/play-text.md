@@ -19,7 +19,7 @@ Version 0.2.0. Offline Topo50, Topo250, OpenStreetMap, aerial and satellite maps
 
 ## Foreground service, location
 
-Use case: navigation.
+Use case: navigation. Video: the website's `/walk-recording.mp4` (`web/public/`).
 
 ```text
 Bushline uses a location foreground service when the user records a walk or follows a route, including with the screen off. The service starts only when the user starts a walk. While it runs, a notification stays visible with Pause and End controls. The service stops when the user ends the walk.
