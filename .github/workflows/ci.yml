@@ -50,12 +50,14 @@ jobs:
       - name: Clang and wasm-ld
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends clang-22 lld-22
 
-      - name: Topo renderer's browser module and its tests
+      - name: The browser modules of the Topo renderer and the zstd decoder, and their tests
         working-directory: toporender/blood
         run: |
           PATH="$(../../tooling/blood.sh):$PATH"
           sh web/build.sh
           node --test 'web/tests/*.test.mjs'
+          sh web/unpack/build.sh ../../web/src/topo/pkg
+          node --test ../../web/test/datasets.test.ts
 
   maps:
     name: Map builders and file formats
