@@ -13,7 +13,61 @@ Everything here reads the store and never writes to it. A benchmarked binary run
 
 Machine: AMD Ryzen 9 5900X (12 cores / 24 threads), 62 GiB RAM, NVMe with btrfs. Server and load generator share the machine over loopback, with no proxy or TLS, and the server writes its info-level request log to a file. Other work runs on the machine too, so builds take turns pass by pass, and each table says what the load average was. Absolute throughput here is bounded by the load generator and loopback copying as much as by the server; a real deployment is bounded by its uplink long before these request rates.
 
-## The server in Blood against the one in Rust
+## What cold reads and the workers cost
+
+Measured on 2026-12-29 too, after the comparison below: the same machine, store and list of 47,049 requests, 16,000 of them with 1 connection. "Rust" is `3889b8b`, "first" is the first server in Blood (`1e5826bc`), "now" is the one this section describes; both in Blood are the programs out of their images. The three took turns pass by pass at `nice` 5. Each figure is the median of the passes, and every pass is in `tileserver/benchmarks/2026-12-29-shared-tags.json`. Memory is PSS, which counts what processes share once.
+
+Rust → first → now:
+
+| Condition | Passes | Load average | Server CPU per request | p50 | p99 | p99.9 | Memory |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| The mix, warm, 16 connections | 7 | 18–24 | 155 → 84 → 54 µs | 0.318 → 0.282 → 0.193 ms | 3.86 → 2.58 → 1.11 ms | 7.49 → 5.11 → 2.96 ms | 70 → 90 → 56 MiB |
+| Warm, 1 connection | 7 | 13–16 | 79 → 43 → 35 µs | 0.064 → 0.045 → 0.040 ms | 0.32 → 0.27 → 0.21 ms | 0.44 → 0.38 → 0.32 ms | 46 → 66 → 43 MiB |
+| Warm, 64 connections | 5 | 13–14 | 152 → 65 → 39 µs | 0.871 → 0.885 → 0.678 ms | 2.56 → 2.78 → 1.67 ms | 3.86 → 3.57 → 2.27 ms | 107 → 74 → 52 MiB |
+| Cold, 16 connections | 16 | 23–39 | 190 → 136 → 113 µs | 0.341 → 0.364 → 0.259 ms | 2.23 → 2.38 → 1.91 ms | 6.83 → 7.19 → 7.06 ms | 64 → 89 → 56 MiB |
+| Cold tiles, 128 connections | 5 | 25–35 | 348 → 209 → 158 µs | 4.061 → 4.154 → 2.623 ms | 16.80 → 16.53 → 13.99 ms | 48.60 → 23.06 → 24.00 ms | 140 → 90 → 57 MiB |
+| Small vector tiles, 8 connections | 7 | 14 | 63 → 45 → 28 µs | 0.091 → 0.089 → 0.061 ms | 0.20 → 0.23 → 0.16 ms | 0.29 → 0.32 → 0.25 ms | 48 → 79 → 57 MiB |
+| Small vector tiles, 8 streams of one h2c connection | 5 | 20 | 72 → 21 → 14 µs | 0.168 → 0.136 → 0.114 ms | 0.41 → 0.42 → 0.25 ms | 0.80 → 7.18 → 0.39 ms | 48 → 68 → 51 MiB |
+
+The median cold read is now faster than from the server in Rust, and one in a hundred too. One in a thousand still takes about 7 ms from all three: that is several large tiles waiting for the disk together.
+
+**Who notices.** Nobody who comes through the tunnel: a tile takes about 36 ms there ([below](#through-the-tunnel-and-rollout)), and less than 1% of that has been the server's part for long. What is saved is processor time and memory of the machine that serves. The one thing a person waits less for is publishing.
+
+What a profile (`perf`, `strace`, `/proc/<pid>/schedstat`) of the first server showed, and what was done about it, the largest first:
+
+1. **Each worker opened every archive for itself, on another thread.** With 512 open archives in each of four workers and 3,160 in the list, a pass opened some 14,400 archives, where the server in Rust with its one process opened 3,260. Each opening went to a thread that waits for the disk and back, although the kernel nearly always had all of it in memory. The thread that answers now does it itself if the kernel can without waiting (`openat2` with `RESOLVE_CACHED`, `preadv2` with `RWF_NOWAIT`). Tiles at 16 connections, new servers, archives in the page cache: 92 → 78 µs of CPU, p50 0.250 → 0.172 ms.
+2. **Each worker hashed every tile for itself.** SHA-256 was more than half of the CPU time outside the kernel. The tags are now in one table that the workers share. The mix, warm: 47 → 41 µs, p50 0.171 → 0.158 ms, 89 → 51 MiB.
+3. **A tile that was not in memory was read twice and hashed on the thread that answers**, which had no time left in a cold pass. The thread that waits for the disk now hashes what it reads, and the tile goes out with `sendfile`. Cold tiles at 16 connections: p99 2.17 → 1.74 ms, the same CPU time.
+4. **The head of an answer went out as a packet of its own.** With `MSG_MORE` it shares one with the start of the file: 68 → 63 µs on the mix, p50 0.288 → 0.245 ms at a load average of 37 to 40.
+5. **Buffers of the threads that wait for the disk** were made for the largest pieces they ever read. Pages are now warmed 64 KiB at a time instead of 256: 68 → 56 MiB after cold passes, and downloads of 48 MB with the archives dropped from the page cache are no slower (four connections, medians of five passes: 11.1 → 10.6 ms at a load average of 20).
+
+**Memory after much use**, by the memory cgroup (anonymous and shared pages), at rest, after 47,049 warm requests, and after as many again at 128 connections: Rust 33, 59 and 99 MiB; first 28, 83 and 83 MiB; now 28, 53 and 54 MiB, of which the table of tags is 5. After cold requests the last two are 87 and 88 → 59 and 61 MiB.
+
+**At 128 connections** neither photos nor JSON are slower than from the server in Rust. Seven passes, Rust, first and now: photos 114, 66 and 29 µs of CPU, p50 1.66, 1.54 and 0.68 ms (8,000 requests, load average 10); JSON 74, 42 and 44 µs, p50 1.52, 1.35 and 1.43 ms (16,000 requests, load average 7), so JSON gained nothing.
+
+**Publishing.** A new release spent its time waiting for the disk to confirm one file after another. Eight are now hashed, written and synced at the same time. Two rounds in turns, real inputs, seconds of wall time, first → now; the objects are the same bytes:
+
+| Input | A new store | Again, all of it there |
+| --- | --- | --- |
+| OpenStreetMap, 314 MB split into 1,836 cells | 26.7 and 28.5 → 5.2 and 5.7 | 1.3 and 1.3 → 0.5 and 0.7 |
+| Topo50, 547 cells given one by one, 2.9 GB | 13.1 and 15.5 → 2.4 and 3.1 | 6.5 and 8.6 → 1.0 and 1.4 |
+| 4,036 photos, 99 MB, and the satellite layer | 50.5 and 53.9 → 10.8 and 12.3 | 1.2 and 2.1 → 0.4 and 0.5 |
+
+The CPU time for a new store stays about the same, 6 to 11 s. The peak of memory grows by some 5 to 20 MiB, to at most 71 MiB. Cells given one by one are now all checked before the first of them is written.
+
+**Starting and size.** From exec to the first `200` on `/v1/release` it still takes about 45 ms at a load average of 30 (15 starts, twice, medians: 43 and 51 → 47 and 50 ms; Rust 114 ms). The program in the image is 2,551,944 → 2,625,672 bytes, the image 3.87 → 3.97 MB, 1.3 MB to pull.
+
+Tried, or looked at, and left:
+
+- *Reading ahead before advising the kernel.* The first version of number 1 told the kernel that reads are random only after the first read. Even a read that does not wait starts the kernel's readahead, and cold p99 rose from 1.71 to 2.51 ms. The advice now comes first.
+- *Asking the kernel for the whole of a cold tile* (`POSIX_FADV_WILLNEED`) before reading it in pieces of 64 KiB. Cold tiles at 16 connections, 11 passes twice: p99 1.56 → 1.41 and 1.69 → 1.57 ms, but the median cold download of 48 MB took 16.4 ms instead of 11.3. Pieces of 256 KiB gave p99 1.45 ms for 12 MiB more memory.
+- *At most 1 or 4 new connections for a worker at a time*, so that they spread evenly: 128 connections that arrive together spread the same with 1, 4 and 64. A port for each worker (`SO_REUSEPORT`) would let a second server start on the same port unnoticed.
+- *Knowing beforehand what is cold.* A read that would have to wait costs the thread that answers 0.02 to 0.04 ms before it says so. Remembering which archives are cold would save that, for more code than it is worth.
+- *The log.* A line for each request costs 5 to 6 µs, now a tenth of a warm tile. It goes out in one write for each turn of the loop; collecting it for longer would lose lines when a worker dies.
+- *A table of tags with two places for each tile.* About one tile in ten of this scattered list loses its place to another, which costs at most 2 µs a request on average.
+- *One check of the release pointer for each turn of the loop* instead of each request would save about 1 µs.
+
+## The first server in Blood against the one in Rust
 
 Measured on 2026-12-29, Linux 7.3.9. "Before" is the last server in Rust (`3889b8b`, static musl build as in its image), "after" is the first in Blood, the program out of its image. The store was release `2026.12-nz18` with one retained release: 5 layers, 3 datasets, 9,066 archives, 304 GiB. The list has 47,049 requests (42,890 `200`, 4,159 `204`) of 82 KB on average. Both ran at `nice` 10, seven passes each, five in the last row. Raw results are in `tileserver/benchmarks/2026-12-29-*.json`, where the builds are labelled `3889b8b` and `blood`. Every figure is the median of the passes, before → after:
 
@@ -29,7 +83,7 @@ Measured on 2026-12-29, Linux 7.3.9. "Before" is the last server in Rust (`3889b
 
 The generator takes most of the machine at these rates, so CPU per request says more about the server than requests per second. RSS is the sum over the processes, and pages of the program they share are counted in each.
 
-**Cold reads are slower.** With the archives dropped from the page cache and the server just started, the median request takes 0.04 ms longer and one in a thousand twice as long, for a third less CPU. Most of the slow ones are the first request of a connection. Reading an archive's header, its directory and the tile in one turn of a disk thread instead of three was tried and gained nothing.
+**Cold reads were slower.** With the archives dropped from the page cache and the server just started, the median request takes 0.04 ms longer and one in a thousand twice as long, for a third less CPU. Most of the slow ones are the first request of a connection. Reading an archive's header, its directory and the tile in one turn of a disk thread instead of three was tried and gained nothing. The reason was found afterwards, and the median cold read is now faster than from the server in Rust: see [above](#what-cold-reads-and-the-workers-cost).
 
 **Archive downloads.** Eight 48 MB aerial cells, four connections, seven passes at a load average of 16: 5,885 → 11,576 MB/s and 31 → 6.7 ms of server CPU per download from the page cache, 2,919 → 4,476 MB/s and 56 → 30 ms with the archives dropped from it. Bodies now go out with `sendfile`.
 

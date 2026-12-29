@@ -3,7 +3,7 @@ namespace tiles
 /// Put the archives of a layer into the store and its two files into `dir`, the folder of the release that is being
 /// made. Answers what the release says of the layer.
 pub fn LayerConfig.publish(c: LayerConfig, store: str, release: str, dir: str) -> FileRecord
-    needs { std.sys.Fs } fails { BadArchive, StoreError, std.sys.IoError } {
+    needs { std.sys.Fs, std.tasks.Tasks } fails { BadArchive, StoreError, std.sys.IoError } {
     ensure(c.tile_size > 0 && !c.sources.is_empty(), "missing tile size/sources")?
     ensure(c.input.is_empty() != (c.cells is .None), "set exactly one of input and cells")?
     let parts = c.parts(store)?

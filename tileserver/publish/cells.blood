@@ -16,7 +16,7 @@ pub struct Parts {
 }
 
 /// Put the archives of a layer into the store, made from its one archive or from one it has for each cell.
-pub fn LayerConfig.parts(c: LayerConfig, store: str) -> Parts needs { std.sys.Fs } fails { BadArchive, StoreError, std.sys.IoError } {
+pub fn LayerConfig.parts(c: LayerConfig, store: str) -> Parts needs { std.sys.Fs, std.tasks.Tasks } fails { BadArchive, StoreError, std.sys.IoError } {
     let parts = if c.cells is .Some(list) { cells_given(c, list, store)? } else { cells_split(c, store)? }
     parts.cells.sort_by({ a, b => std.Ord.cmp((a.x, a.y), (b.x, b.y)) })
     parts
@@ -41,7 +41,7 @@ priv fn cells_record(cell: (u32, u32), a: ArchiveRecord, sources: Vec<str>) -> C
 }
 
 /// Split one archive into its cells and an overview, which has the zooms above them.
-priv fn cells_split(c: LayerConfig, store: str) -> Parts needs { std.sys.Fs } fails { BadArchive, StoreError, std.sys.IoError } {
+priv fn cells_split(c: LayerConfig, store: str) -> Parts needs { std.sys.Fs, std.tasks.Tasks } fails { BadArchive, StoreError, std.sys.IoError } {
     let input = Input.open(c.input)?
     defer input.close()
     let h = input.header
@@ -52,8 +52,15 @@ priv fn cells_split(c: LayerConfig, store: str) -> Parts needs { std.sys.Fs } fa
         if cells_around(tile, c.cell_zoom) is .Some(cell) { within.push_entry(cell, tile) } else { above.push(tile) }
     }
     let sources = c.source_ids()?
+    let groups = within.into_entries()
+    let put = std.tasks.for_n_bounded(groups.len(), FILES_AT_ONCE, { n =>
+        try { Option.Some(input.put(store, groups[n].1)?) } catch { BadArchive { .. } | StoreError { .. } | std.sys.IoError { .. } => .None }
+    })
     let cells: Vec<CellRecord> = []
-    for (cell, tiles) in within.into_entries() { cells.push(cells_record(cell, input.put(store, tiles)?, sources)) }
+    for n in 0..groups.len() {
+        // What did not succeed is done again, by itself, and says why.
+        cells.push(cells_record(groups[n].0, put[n] ?? input.put(store, groups[n].1)?, sources))
+    }
     let overview: Option<ArchiveRecord> = if above.is_empty() { .None } else { .Some(input.put(store, above)?) }
     Parts {
         format: input.format, compression: input.compression, min_zoom: h.min_zoom, max_zoom: h.max_zoom, bounds: h.bounds, overview, cells,
@@ -62,7 +69,7 @@ priv fn cells_split(c: LayerConfig, store: str) -> Parts needs { std.sys.Fs } fa
 }
 
 /// Take the archives a file names, one for each cell and perhaps one for the overview.
-priv fn cells_given(c: LayerConfig, list: str, store: str) -> Parts needs { std.sys.Fs } fails { BadArchive, StoreError, std.sys.IoError } {
+priv fn cells_given(c: LayerConfig, list: str, store: str) -> Parts needs { std.sys.Fs, std.tasks.Tasks } fails { BadArchive, StoreError, std.sys.IoError } {
     let given: CellsConfig = read_config("cells manifest", list)?
     ensure(!given.cells.is_empty(), "cells manifest has no cells")?
     ensure(c.cell_zoom <= 31, "invalid cellZoom")?
@@ -87,9 +94,14 @@ priv fn cells_given(c: LayerConfig, list: str, store: str) -> Parts needs { std.
             parts.bounds[i] = std.num.min(parts.bounds[i], input.header.bounds[i])
             parts.bounds[i + 2] = std.num.max(parts.bounds[i + 2], input.header.bounds[i + 2])
         }
-        let record = cells_record(cell, input.put(store, tiles)?, g.source_ids)
         ensure(taken.insert(cell), "duplicate cell $name")?
-        parts.cells.push(record)
+    }
+    let put = std.tasks.for_n_bounded(given.cells.len(), FILES_AT_ONCE, { n =>
+        try { Option.Some(cells_copy(given.cells[n].path, store)?) } catch { BadArchive { .. } | StoreError { .. } | std.sys.IoError { .. } => .None }
+    })
+    for n in 0..given.cells.len() {
+        let g = given.cells[n]
+        parts.cells.push(cells_record((g.x, g.y), put[n] ?? cells_copy(g.path, store)?, g.source_ids))
     }
     let .Some(path) = given.overview else { return parts }
     let input = cells_open("overview", path)?
@@ -103,6 +115,12 @@ priv fn cells_given(c: LayerConfig, list: str, store: str) -> Parts needs { std.
     parts
 }
 
+priv fn cells_copy(path: str, store: str) -> ArchiveRecord needs { std.sys.Fs } fails { BadArchive, StoreError, std.sys.IoError } {
+    let input = cells_open("cell", path)?
+    defer input.close()
+    input.put(store, input.tiles()?)?
+}
+
 priv fn cells_open(role: str, path: str) -> Input needs { std.sys.Fs } fails { StoreError } {
     Input.open(path) catch {
         BadArchive { what } => fail StoreError { what: "$role $path", cause: what },
@@ -112,7 +130,8 @@ priv fn cells_open(role: str, path: str) -> Input needs { std.sys.Fs } fails { S
 
 /// The tiles of an archive that is to be one more part of the layer. It has to be like the parts before it.
 priv fn Parts.take(mut p: Parts, input: Input) -> Vec<Entry> needs { std.sys.Fs } fails { BadArchive, StoreError, std.sys.IoError } {
-    if p.cells.is_empty() {
+    let none_yet = p.max_zoom < p.min_zoom
+    if none_yet {
         p.format = input.format
         p.compression = input.compression
         p.vector_layers = input.vector_layers.clone()

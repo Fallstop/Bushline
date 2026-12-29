@@ -18,7 +18,7 @@ priv fn dataset_order(release: str, dir: str, datasets: Vec<str>) -> Assembly {
 }
 
 test "a dataset is published packed, with what clients check it by" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let dir = std.os.temp_dir("/tmp", "tiles")?
         defer { std.sys.Fs.remove_tree(dir) ?? () }
         let _ = fixture_layers(dir)?
@@ -51,7 +51,7 @@ test "a dataset is published packed, with what clients check it by" {
 }
 
 test "datasets with a mistake in them stop the release" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let dir = std.os.temp_dir("/tmp", "tiles")?
         defer { std.sys.Fs.remove_tree(dir) ?? () }
         let _ = fixture_layers(dir)?
@@ -93,7 +93,7 @@ priv fn photo_file(dir: str, bytes: str) -> str needs { std.sys.Fs } fails { std
 priv fn with_links(hashes: str) -> str { swap(TRACKS, "A track", "/v1/o/${hashes.replace(" ", ".avif /v1/o/")}.avif") }
 
 test "photos are published with their list" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let dir = std.os.temp_dir("/tmp", "tiles")?
         defer { std.sys.Fs.remove_tree(dir) ?? () }
         let _ = fixture_layers(dir)?
@@ -111,7 +111,7 @@ test "photos are published with their list" {
 }
 
 test "photos have to be the ones the dataset links to" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let dir = std.os.temp_dir("/tmp", "tiles")?
         defer { std.sys.Fs.remove_tree(dir) ?? () }
         let _ = fixture_layers(dir)?

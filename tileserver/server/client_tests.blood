@@ -20,7 +20,7 @@ pub fn Running.start(dir: str, recheck: i64 = RECHECK_NS) -> Running
     // The leash is a connection of the test with itself.
     let leash = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None) catch { e => { std.sys.Net.close_quiet(move listener); fail e } }
     let held = std.sys.Net.accept(listener) catch { e => { std.sys.Net.close_quiet(move listener); std.sys.Net.close_quiet(move leash); fail e } }
-    let how = Service { store: dir.clone(), loud: .Nothing, ends: [held.borrow().raw_fd()], recheck }
+    let how = Service { store: dir.clone(), loud: .Nothing, ends: [held.borrow().raw_fd()], recheck, tags: TileTags.new() }
     let started = Started { listener: move listener, how: move how }
     match move std.sys.Thread.spawn(move started, std.sys.Thread.Options {}, { move s => s.serve() }) {
         .Ok(thread) => Running { thread: move thread, leash: move leash, held: move held, port },

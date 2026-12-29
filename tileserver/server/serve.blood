@@ -60,12 +60,13 @@ pub struct Service {
     pub ends: Vec<i32>
     /// How long the store's metadata is taken to be unchanged.
     pub recheck: i64 = RECHECK_NS
+    pub tags: TileTags = TileTags {}
 }
 
 /// Answer what comes in on `listener`.
 pub fn serve(listener: std.os.Fd, how: Service)
     needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Threads, std.sys.Stdio, Kernel } fails { std.sys.IoError } {
-    let s = Server { store: Store.new(how.store, how.recheck), poller: std.sys.Poll.open()?, log: Log { loud: how.loud } }
+    let s = Server { store: Store.new(how.store, how.tags, how.recheck), poller: std.sys.Poll.open()?, log: Log { loud: how.loud } }
     defer { std.sys.Poll.close(mut s.poller) ?? () }
     let waker = s.poller.waker(WAKE)?
     defer waker.release()
@@ -195,6 +196,17 @@ pub fn Server.watch(mut s: Server, i: u64, reads: bool, writes: bool) needs { st
     if reads { interest = interest.with(.Readable) }
     if writes { interest = interest.with(.Writable) }
     std.sys.Poll.modify(mut s.poller, s.conns[i].raw, server_token(i.to_u32(), s.conns[i].turn), interest) ?? ()
+}
+
+/// What the job for `need` gives, when that takes no waiting for the disk. Otherwise `who` is resumed with it.
+pub fn Server.obtain(mut s: Server, need: Need, who: Waiter) -> Option<Given> needs { std.sys.Fs, Kernel } {
+    if !s.waiting.contains(need) {
+        let job = s.store.job(need)
+        if job.at_once(mut s.store.scratch) is .Some(done) { return .Some(s.store.take(move done, s.now)) }
+        s.orders.push(move job)
+    }
+    s.waiting.push_entry(need, who)
+    .None
 }
 
 /// Resume `who` when the job for `need` is done.

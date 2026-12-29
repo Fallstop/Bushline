@@ -1,7 +1,7 @@
 namespace tiles
 
 test "every tile of a layer is in the one archive for it, and the same tiles make the same objects" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let dir = std.os.temp_dir("/tmp", "tiles")?
         defer { std.sys.Fs.remove_tree(dir) ?? () }
         let configs = fixture_layers("$dir/in")?
@@ -36,7 +36,7 @@ priv fn cells_list(dir: str, name: str, text: str) -> str needs { std.sys.Fs } f
 }
 
 test "cells given one by one make the objects one archive does, and keep their own sources" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let dir = std.os.temp_dir("/tmp", "tiles")?
         defer { std.sys.Fs.remove_tree(dir) ?? () }
         let _ = fixture_layers("$dir/in")?
@@ -84,11 +84,15 @@ test "cells given one by one make the objects one archive does, and keep their o
         let both = fixture_layer(dir, "png", "\"input\":\"$dir/in/picture.pmtiles\",\"cells\":\"$dir/png-cells.json\"")?
         assert fixture_says("$dir/b", fixture_order("four", [both])) == "set exactly one of input and cells"
         assert Snapshot.current("$dir/b")?.0.releases == ["three"]
+
+        std.sys.Fs.write_atomic((Named { kind: .Archive, tag: made[2] }).path("$dir/b"), "damaged")?
+        let good = "{\"cells\":[$first,$second]}"
+        assert fixture_says("$dir/b", fixture_order("four", [cells_list(dir, "png", good)?])) == "existing object corrupt"
     }
 }
 
 test "an object with other bytes than its name says stops the release" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let dir = std.os.temp_dir("/tmp", "tiles")?
         defer { std.sys.Fs.remove_tree(dir) ?? () }
         let configs = fixture_layers("$dir/in")?
