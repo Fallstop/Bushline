@@ -18,9 +18,9 @@ RepoType: git
 Repo: https://github.com/Fallstop/Bushline.git
 
 Builds:
-  - versionName: 0.1.0
-    versionCode: 10014
-    commit: ee153e39aa52a1dd4311d0d12f6e8df2584a2980
+  - versionName: 0.2.0
+    versionCode: 20001
+    commit: 0e108f1ac03f4ee818463f02b6d62a0ef014c22e
     timeout: 14400
     subdir: androidApp
     sudo:
@@ -42,8 +42,6 @@ Builds:
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[\d.]+-build\.\d+$
-VercodeOperation:
-  - 10000 + %c
-UpdateCheckData: gradle.properties|bushline\.build=(\d+)|.|bushline\.version=([\d.]+)
-CurrentVersion: 0.1.0
-CurrentVersionCode: 10014
+UpdateCheckData: gradle.properties|bushline\.versionCode=(\d+)|.|bushline\.version=([\d.]+)
+CurrentVersion: 0.2.0
+CurrentVersionCode: 20001
