@@ -199,6 +199,51 @@ jobs:
           docker build -f tileserver/Dockerfile -t bushline-tiles:test .
           tileserver/scripts/docker-smoke.sh bushline-tiles:test
 
+      - name: Keep the checked image for publishing
+        if: github.event_name == 'push'
+        run: docker save bushline-tiles:test | gzip > bushline-tiles.tar.gz
+
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push'
+        with:
+          name: tileserver-image
+          path: bushline-tiles.tar.gz
+          retention-days: 1
+
+  # The live server follows the `main` tag, so this is a deployment. Apart from the job above
+  # so that only this one, which runs no code of the repository, may write packages.
+  tileserver-image:
+    name: Publish the tile server
+    needs: tileserver
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: tileserver-image
+
+      # Named by what it is built from, so a push that changes none of that restarts nothing,
+      # and one that takes a change back gives the server its earlier image again.
+      - name: Push it, unless these sources have been published
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bushline-tiles
+          inputs="$(git rev-parse HEAD:tileserver HEAD:tooling/blood.sh HEAD:toporender/blood/workspace.blood | sha256sum | cut -c1-16)"
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          if ! docker manifest inspect "$image:src-$inputs" > /dev/null 2>&1; then
+            docker load -i bushline-tiles.tar.gz
+            docker tag bushline-tiles:test "$image:src-$inputs"
+            docker push "$image:src-$inputs"
+          fi
+          docker buildx imagetools create -t "$image:main" -t "$image:${GITHUB_SHA::8}" "$image:src-$inputs"
+
   blood:
     name: Topo renderer and walking network
     runs-on: ubuntu-latest
