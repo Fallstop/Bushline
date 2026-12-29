@@ -27,10 +27,12 @@ priv fn PlainDecoder.next(mut d: PlainDecoder) -> u32 {
     if d.at <= d.bytes.len() { d.bytes[d.at - 1].to_u32() } else { 0 }
 }
 
-priv fn plain_decode(bytes: [u8]) -> Vec<u8> {
-    let d = PlainDecoder { chances: START, code: 0, range: std.u32.MAX, bytes: bytes.to_vec(), at: 0 }
+priv fn plain_decode(bytes: [u8]) -> Vec<u8> { plain_decode_from(Coder.new().start, bytes) }
+
+priv fn plain_decode_from(start: [u16; 1792], bytes: [u8]) -> Vec<u8> {
+    let d = PlainDecoder { chances: start, code: 0, range: std.u32.MAX, bytes: bytes.to_vec(), at: 0 }
     for _ in 0..4 { d.code = d.code << 8 | d.next() }
-    let px: Vec<u8> = Vec.filled(PIXELS, 0u8)
+    let px: Vec<u8> = Vec.filled(TILE * TILE, 0u8)
     for y in 0..TILE {
         for x in 0..TILE {
             let near = near_at(px, x, y)
@@ -55,24 +57,28 @@ priv fn plain_decode(bytes: [u8]) -> Vec<u8> {
 
 test "paper alone comes to a few bytes, and what is coded comes back" {
     let coder = Coder.new()
-    let paper: Vec<u8> = Vec.filled(PIXELS, 0u8)
+    let paper: Vec<u8> = Vec.filled(TILE * TILE, 0u8)
     coder.encode(paper)
     assert coder.out.len() < 16
     assert plain_decode(coder.out) == paper
 }
 
-test "noise and stripes come back" {
-    let (coder, rng) = (Coder.new(), std.rand.seeded(5))
-    for calm in [1u64, 9, 200] {
-        let px: Vec<u8> = []
-        let last: u8 = 0
-        for _ in 0..PIXELS {
-            if rng.below(calm) == 0 { last = rng.below(16).to_u8() }
-            px.push(last)
+test "tiles of every sort come back, from any chances" {
+    let rng = std.rand.seeded(3)
+    let coders = [Coder.new(), Coder.of([128; 1792]), Coder.of(any_chances(mut rng, [0, 255])), Coder.of(any_chances(mut rng, [3, 77, 128, 250]))]
+    for coder in mut coders {
+        for px in some_tiles() {
+            coder.encode(px)
+            assert coder.out.is_empty() || coder.out[coder.out.len() - 1] != 0
+            assert plain_decode_from(coder.start, coder.out) == px
         }
-        coder.encode(px)
-        assert plain_decode(coder.out) == px
     }
+}
+
+priv fn any_chances(mut rng: std.rand.Rng, of: [u8]) -> [u8; 1792] {
+    let out: [u8; 1792] = [0; 1792]
+    for i in 0..CONTEXTS { out[i] = of[rng.below(of.len())] }
+    out
 }
 
 /// The watches out there hold a decoder and chances of their own, so these bytes must never change.
