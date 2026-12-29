@@ -1,0 +1,32 @@
+namespace tiles
+
+// Dataset files as zstd. `tooling/maps/dataset_zstd.py` packs them beforehand and here they are only checked: the compressor of
+// the standard library is made to be quick, and what it makes of them is half as large again.
+
+/// The largest window of a frame that browsers take (RFC 9659).
+priv const ZSTD_WINDOW: u64 = 8 * 1024 * 1024
+
+/// Put `<path>.zst` into the store, whose bytes have to be `content` packed. Clients can do without it, so when there is none
+/// that is only said.
+pub fn DatasetInput.publish_zstd(f: DatasetInput, store: str, content: [u8])
+    needs { std.sys.Fs, std.sys.Stdio } fails { StoreError, std.sys.IoError } {
+    let given: Option<Vec<u8>> = try { .Some(std.sys.Fs.read("${f.path}.zst")?) } catch { std.sys.IoError { kind: .NotFound, .. } => .None, _ => ? }
+    if given is .Some(packed) && zstd_fault(packed, content) is .Some(why) { fail StoreError { what: "dataset file ${f.path}.zst $why" } }
+    let place = (Named { kind: .Zstd, tag: Tag.of(content) }).path(store)
+    if zstd_fault(std.sys.Fs.read(place) ?? [], content) is .None { return }
+    if given is .Some(packed) { return save_file(place, packed)? }
+    // A damaged one would be served.
+    if std.sys.Fs.exists(place)? { std.sys.Fs.remove(place)? }
+    std.sys.Stdio.eprintln("Warning: there is no ${f.path}.zst, so clients will fetch the larger gzip form. To add it once this release is made:\n    uv run --project tooling/maps --locked python tooling/maps/dataset_zstd.py store $store")
+}
+
+/// What keeps `packed` from being served as the zstd form of `content`, if anything does.
+priv fn zstd_fault(packed: [u8], content: [u8]) -> Option<str> {
+    let (frame, length) = std.compress.zstd.scan_frame(packed) catch { e => return .Some("is not zstd: $e") }
+    if length != packed.len() { return .Some("has more than one frame") }
+    if frame.window > ZSTD_WINDOW { return .Some("needs a window of ${frame.window} bytes, more than browsers allow") }
+    if frame.dict_id != 0 { return .Some("needs a dictionary") }
+    if frame.content_size != .Some(content.len()) { return .Some("does not say that ${content.len()} bytes are in it") }
+    let found = std.compress.zstd.decompress(packed, content.len()) catch { e => return .Some("does not unpack: $e") }
+    if found.view_of() == content { .None } else { .Some("holds something else than the file it is named after") }
+}

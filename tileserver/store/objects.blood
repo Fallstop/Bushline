@@ -4,20 +4,31 @@ namespace tiles
 /// A client gets 503 for it and the log the reason; on the command line it is printed.
 pub struct StoreError { pub what: str, pub cause: str = "" }
 
-/// A whole file served under the hash of its bytes, each kind from its own folder of the store.
+/// A whole file served under the hash of its bytes.
 @derive(Copy, Eq, Hash, Show)
-pub enum Kind { Archive, Dataset, Photo }
+pub enum Kind {
+    Archive
+    /// A file of a dataset, as gzip.
+    Dataset
+    /// The same file as zstd, which is smaller. Its name is the hash of what is in it, as it may be packed again into other
+    /// bytes, and no release names it, so the store need not have it.
+    Zstd
+    Photo
+}
 
-pub fn Kind.suffix(k: Kind) -> str { match k { .Archive => ".pmtiles", .Dataset => ".geojson.gz", .Photo => ".avif" } }
-pub fn Kind.dir(k: Kind) -> str { match k { .Archive => "objects", .Dataset => "dataset-objects", .Photo => "media-objects" } }
-pub fn Kind.mime(k: Kind) -> Mime { match k { .Archive => .Pmtiles, .Dataset => .Gzip, .Photo => .Avif } }
+pub const KINDS: [Kind; 4] = [Kind.Archive, Kind.Dataset, Kind.Zstd, Kind.Photo]
+
+pub fn Kind.suffix(k: Kind) -> str { match k { .Archive => ".pmtiles", .Dataset => ".geojson.gz", .Zstd => ".geojson.zst", .Photo => ".avif" } }
+/// The folder of the store it is in.
+pub fn Kind.dir(k: Kind) -> str { match k { .Archive => "objects", .Dataset | .Zstd => "dataset-objects", .Photo => "media-objects" } }
+pub fn Kind.mime(k: Kind) -> Mime { match k { .Archive => .Pmtiles, .Dataset => .Gzip, .Zstd => .Zstd, .Photo => .Avif } }
 
 @derive(Copy, Eq, Hash, Show)
 pub struct Named { pub kind: Kind, pub tag: Tag }
 
 /// The kind and hash an object's file name states, if it is one.
 pub fn Named.of(name: view str) -> Option<Named> {
-    for kind in [Kind.Archive, Kind.Dataset, Kind.Photo] {
+    for kind in KINDS {
         let suffix = kind.suffix()
         if name.len() == 64 + suffix.len() && name.ends_with(suffix) {
             return if Tag.named(name[..64]) is .Some(tag) { .Some(Named { kind, tag }) } else { .None }

@@ -36,6 +36,8 @@ pub struct Snapshot {
     pub layers: Map<str, Layer> = Map.new()
     /// Every object a release names, and its size.
     pub objects: Map<Named, u64> = Map.new()
+    /// What the files of the datasets have in them. The store may have each as zstd too.
+    pub contents: Set<Tag> = Set.new()
     /// The files all this was read from, and the version of each.
     pub sources: Vec<(str, Stamp)> = []
 }
@@ -60,6 +62,11 @@ pub fn Layer.source(l: Layer, z: u8, x: u32, y: u32) -> Option<Source> {
         l.cell(x >> up, y >> up)
     }
     if found is .Some(s) && z <= s.max_zoom { found } else { .None }
+}
+
+/// Whether a release needs the object, or it is another form of one.
+pub fn Snapshot.needs_object(s: Snapshot, name: Named) -> bool {
+    if name.kind is .Zstd { s.contents.contains(name.tag) } else { s.objects.contains(name) }
 }
 
 /// Whether every file is still the version the snapshot was read from.

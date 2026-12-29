@@ -43,7 +43,7 @@ docker compose -f tileserver/compose.yaml up --build
 
 The image is built from the root of a checkout, because `tooling/` brings the compiler; `tileserver/Dockerfile.dockerignore` keeps everything else out. The smoke test has the image assemble a tiny release and then checks it run the way Compose runs it. With `BUSHLINE_DATA_DIR` set it checks the image over that store instead, which it only reads.
 
-Compose mounts data read-only and binds the published port to loopback. The container runs as UID/GID 65534, with a read-only root filesystem and no capabilities. Ensure directory traversal and file-read permissions permit that UID. The image is the statically linked program alone on `scratch` (4.0 MB, 1.3 MB to pull), so there is no shell to `docker exec`. `BUSHLINE_LISTEN` is a numeric address or `localhost`; other names are not looked up. `serve` stops on SIGTERM as well as SIGINT, closing idle connections and giving requests in flight eight seconds to finish before it exits regardless. Connections have `TCP_NODELAY`: with Nagle's algorithm, one small HTTP/2 response in a hundred waited 40 ms for the client's delayed ACK. The server is for Linux only.
+Compose mounts data read-only and binds the published port to loopback. The container runs as UID/GID 65534, with a read-only root filesystem and no capabilities. Ensure directory traversal and file-read permissions permit that UID. The image is the statically linked program alone on `scratch` (4.1 MB, 1.4 MB to pull), so there is no shell to `docker exec`. `BUSHLINE_LISTEN` is a numeric address or `localhost`; other names are not looked up. `serve` stops on SIGTERM as well as SIGINT, closing idle connections and giving requests in flight eight seconds to finish before it exits regardless. Connections have `TCP_NODELAY`: with Nagle's algorithm, one small HTTP/2 response in a hundred waited 40 ms for the client's delayed ACK. The server is for Linux only.
 
 `compose.yaml` also carries the static file server for `/topo/` (vector Topo packs and the walking network, with their JSON pointers) behind the `topo` profile, configured by `tileserver/Caddyfile`: content-named `.tpk` and `.tnk` files are immutable and read by range, and every `.json` pointer is `no-cache`. It also runs as UID/GID 65534, so the pack directory must be readable by that user. A reverse proxy routes `/topo/` to it and everything else to `tiles`.
 
@@ -76,6 +76,7 @@ releases/<release>/layers/<layer>/cells.json
 releases/<release>/datasets/<dataset>.json
 releases/<release>/datasets/<dataset>.media.json
 dataset-objects/<lowercase-sha256>.geojson.gz
+dataset-objects/<lowercase-sha256-of-the-content>.geojson.zst
 media-objects/<lowercase-sha256>.avif
 live/doc-alerts.json
 ```
@@ -83,6 +84,8 @@ live/doc-alerts.json
 `live/` holds data that changes without a release ([tile-api.md](tile-api.md#live-data)). The DOC alerts refresh (`tooling/maps/doc-guide-refresh.sh`) is its only writer and replaces the file by rename; `assemble` and `gc` never touch it, and the serving process still needs only read access. A missing file is a `404`, an invalid or oversized one a `503`, and each version is read once and kept by its inode, size and times.
 
 Dataset objects and media objects have their own directories so a `gc` built before them, which only scans `objects/`, can never delete them. A `.media.json` file is the server-side index of a dataset's photos ([tile-api.md](tile-api.md#dataset-media)); it is pinned by the descriptor and never served.
+
+The `.geojson.zst` files are the only ones that no release names and that may be missing: clients then get a `404` and fetch the gzip form. Their name is the hash of what is in them. The server opens one when it is asked for, hashes it then for its ETag and keeps it open like other objects, so a file that is added, replaced by a rename or removed counts from the next request on, without a restart or a new release. A `gc` built before them removes them all; the `store` command [below](#assemble-configuration) brings them back.
 
 `current.json` contains the exact `/v1/release` JSON bytes. A release's immutable `release.json` preserves its original publication record. Only the current pointer's `retained` list determines access to older releases; older pointers' own retained lists are not followed recursively. Object access uses the union of references from that set of releases. Unlisted files remain inaccessible even if they exist on disk.
 
@@ -147,7 +150,20 @@ Instead of `input`, a config may give `"cells": "/path/to/manifest.json"` (exact
 
 Repeat `--dataset /path/to/dataset.json` to publish datasets with the release ([tile-api.md](tile-api.md#datasets)). The config rejects unknown fields: `{"id", "name", "snapshotDate", "attribution", "sources", "files": [{"id", "path"}], "media": {"dir"}}`, where the optional `media.dir` holds the AVIF objects the files link to, each named by its SHA-256. Assemble parses each GeoJSON file (a FeatureCollection with unique string feature IDs, at most 64 MiB), gzips it at the best level with a zero timestamp so identical input gives an identical object, and checks the descriptor against the client's rules. `tooling/maps/doc_national.py` writes the DOC config; see [doc-national.md](doc-national.md).
 
-`bushline-tiles gc` lists objects, dataset objects and media objects that no current or retained release references; `gc --delete` removes them. It refuses to run within 10 minutes of a `current.json` change so in-flight reads of the previous pointer can drain. The folders of releases that are neither current nor retained go too, so a release cannot be retained again after that.
+Beside each `path`, assemble looks for `<path>.zst`, the [zstd form](tile-api.md#the-same-file-as-zstd). It refuses one that is not a single fitting frame or holds anything but that very file, and warns when there is none and the store has none either. The builders of the datasets write these files with `tooling/maps/dataset_zstd.py`, which takes some 90 s of processor time for all of them and uses [python-zstandard](https://github.com/indygreg/python-zstandard) (BSD-3-Clause, with libzstd under the same licence). By hand:
+
+```sh
+# Beside files that are to be published
+uv run --project tooling/maps --locked python tooling/maps/dataset_zstd.py beside path/to/file.geojson
+# Into a store that is published already, for the current and the retained releases
+uv run --project tooling/maps --locked python tooling/maps/dataset_zstd.py store "$BUSHLINE_DATA_DIR"
+```
+
+The second command holds the writer's lock and only adds files, each under its name once it is complete, synced and read back. It leaves everything else in the store as it is, so clients keep every address and cache, and it does nothing when no file is missing. If one that is there is damaged it says so and fails: remove that file and run it again.
+
+The eight files of `2026.12-nz18` are 5,965,948 bytes as gzip and 3,892,611 as zstd. Plain level 19 gives 3,916,125 in a seventh of the time.
+
+`bushline-tiles gc` lists objects, dataset objects (in zstd too) and media objects that no current or retained release references; `gc --delete` removes them. It refuses to run within 10 minutes of a `current.json` change so in-flight reads of the previous pointer can drain. The folders of releases that are neither current nor retained go too, so a release cannot be retained again after that.
 
 Before publishing, cross-check a store with the app's own parsers: `BUSHLINE_RELEASE_STORE=<data dir> [BUSHLINE_RELEASE=<id>] ./gradlew :shared:jvmTest --tests '*ReleaseStoreTest'`. It verifies every layer JSON and cell index hash and size, parses them with the shared tile API rules, and checks every referenced object's size and SHA-256.
 

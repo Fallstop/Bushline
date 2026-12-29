@@ -175,6 +175,34 @@ test "the files and photos of a dataset" {
         assert part.status == 206 && part.body.view_of() == o.body.view_of()[10..]
         assert r.ask("GET", url, "Range: bytes=99999-\r\n")?.status == 416
 
+        // The store has no zstd form of it, which is no fault, until somebody adds one.
+        let smaller = Named { kind: .Zstd, tag: Tag.of(tracks) }
+        for _ in 0..2 { assert r.status(smaller.url())? == 404 }
+        for level in ["one", "another"] {
+            // What is in the file is for the client to check. The tag is that of the file, also when it is replaced.
+            let bytes = std.compress.zstd.compress(level)
+            std.sys.Fs.write_atomic(smaller.path(dir), bytes)?
+            let z = r.ask("GET", smaller.url(), "Accept-Encoding: gzip, zstd\r\n")?
+            assert z.status == 200 && z.body == bytes && z.says("etag") == etag_of(bytes) && z.says("content-length") == "${bytes.len()}"
+            assert z.says("content-type") == "application/zstd" && z.says("accept-ranges") == "bytes" && z.says("cache-control") == KEPT
+            assert !z.has("content-encoding") && !z.has("vary")
+            assert r.ask("GET", smaller.url(), "If-None-Match: ${etag_of(bytes)}\r\n")?.status == 304
+            assert r.ask("GET", smaller.url(), "If-Match: ${smaller.tag.quoted()}\r\n")?.status == 412
+            let rest = r.ask("GET", smaller.url(), "Range: bytes=5-\r\nIf-Range: ${etag_of(bytes)}\r\n")?
+            assert rest.status == 206 && rest.body.view_of() == bytes[5..] && rest.says("content-range") == "bytes 5-${bytes.len() - 1}/${bytes.len()}"
+            assert r.ask("GET", smaller.url(), "Range: bytes=5-\r\nIf-Range: ${smaller.tag.quoted()}\r\n")?.status == 200
+            assert r.ask("GET", smaller.url(), "Range: bytes=999-\r\n")?.status == 416
+            assert r.ask("HEAD", smaller.url(), "")?.says("content-length") == "${bytes.len()}"
+        }
+        std.sys.Fs.remove(smaller.path(dir))?
+        assert r.status(smaller.url())? == 404
+        // One of data that no release has is not served, nor is the hash of the gzip form a name for it.
+        for tag in [Tag.of("stray"), listed.files[0].sha256] {
+            let stray = Named { kind: .Zstd, tag }
+            std.sys.Fs.write_atomic(stray.path(dir), std.compress.zstd.compress("stray"))?
+            assert r.status(stray.url())? == 404
+        }
+
         let hash = Tag.of(AVIF).hash()
         let photo = r.get("/v1/o/$hash.avif")?
         assert photo.status == 200 && photo.body.view_of() == AVIF && photo.says("content-type") == "image/avif" && photo.says("accept-ranges") == "bytes"

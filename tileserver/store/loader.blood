@@ -101,7 +101,10 @@ priv fn Loader.dataset(mut l: Loader, release: str, dir: str, record: FileRecord
     let bytes = l.verified("$dir/datasets/$id.json", record.sha256, record.bytes, RECORD_LIMIT)?
     let d = check_dataset(bytes)?
     ensure(d.id == id, "dataset ID mismatch")?
-    for f in d.files { l.keep(Named { kind: .Dataset, tag: f.sha256 }, f.bytes, "conflicting dataset object size")? }
+    for f in d.files {
+        l.keep(Named { kind: .Dataset, tag: f.sha256 }, f.bytes, "conflicting dataset object size")?
+        let _ = l.out.contents.insert(f.content.sha256)
+    }
     if d.media is .Some(m) {
         let listed = l.verified("$dir/datasets/$id.media.json", m.index.sha256, m.index.bytes, INDEX_LIMIT)?
         for p in check_photos(listed, m)? { l.keep(Named { kind: .Photo, tag: p.tag }, p.bytes, "conflicting media object size")? }

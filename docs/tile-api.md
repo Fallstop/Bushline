@@ -24,6 +24,7 @@ All paths are under one origin. Only `GET` and `HEAD`; anything else returns `40
 | `/v1/i/{sha256}/{page}` | Addresses, lengths and digests for up to 64 tiles of that archive | immutable |
 | `/v1/r/{release}/datasets/{dataset}.json` | Dataset descriptor | immutable |
 | `/v1/o/{sha256}.geojson.gz` | One dataset file | immutable |
+| `/v1/o/{content sha256}.geojson.zst` | The same file as zstd, if the server has it | immutable |
 | `/v1/live/doc-alerts.json` | DOC's current alerts, outside releases ([Live data](#live-data)) | `no-cache`, strong ETag; `304` on `If-None-Match` |
 
 Immutable means `Cache-Control: public, max-age=31536000, immutable, no-transform` and a strong ETag. Release and layer IDs match `[a-z0-9][a-z0-9._-]{0,63}`. Releases that are neither current nor retained return `404`.
@@ -212,6 +213,16 @@ Added 2026-11-03. A dataset is reference data that a client downloads whole and 
 
 `/v1/o/{sha256}.geojson.gz` follows the archive contract (strong ETag, `Accept-Ranges`, `206`/`416`, `If-Range`, `If-Match`/`If-None-Match`, no `Content-Encoding`), with `Content-Type: application/gzip`. The gzip bytes are the object; the server never decodes them, so proxies cannot transparently decompress them and ranges stay byte-exact. Only objects referenced by a dataset of the current or a retained release are served; others return `404`.
 
+#### The same file as zstd
+
+Added 2026-12-29. `/v1/o/{content sha256}.geojson.zst` is a file of a dataset in zstd, a third smaller than the gzip form. The extension is additive: no descriptor or release names it, and the gzip form stays.
+
+- The hash in the address is that of the **unpacked** bytes, `files[].content.sha256`. The strong ETag is `"sha256-<hash of the bytes sent>"` and so another hash: the same content may be packed again into other bytes.
+- `Content-Type: application/zstd`. For the rest it follows the contract of the gzip form: immutable caching, `Accept-Ranges`, `206`/`416`, `If-Range`, `If-Match`/`If-None-Match`, and no `Content-Encoding`, so no proxy unpacks it.
+- `404` when no dataset of the current or a retained release has that content, and also when the server has no such file, which is a normal state. A client asks for this form first and takes `files[].url` after a `404`. Any other failure is a failure, and no reason to download both.
+- The body is one zstd frame that states its content size, without a dictionary or skippable frames, and needs a window of at most 8 MiB ([RFC 9659](https://www.rfc-editor.org/rfc/rfc9659)).
+- A client unpacks no more than `content.bytes` and uses the result only if its size and SHA-256 are those of `content`. It has nothing else to check the packed bytes against.
+
 ### Dataset media
 
 Added 2026-11-24. A dataset may carry media: small immutable images that its features link to, such as the hut photos of the `doc-guide` dataset. The extension is additive. The descriptor gains an optional `media` value, which clients built before it ignore.
@@ -271,7 +282,7 @@ Error responses have no body and `Cache-Control: no-store`. A server whose store
 - Resolve tiles offline-first: an installed cell or overview for the same layer and tile wins over the network, preferring the requested release, then the newest installed release. Live tiles go through a bounded, evictable HTTP cache that is separate from installed offline areas.
 - MapLibre must receive decompressed MVT bytes on both the network and the installed path.
 - Persist the last verified release and layer metadata so a cold offline start can build the map.
-- Verify each dataset descriptor against the pointer's record with the rest of the release metadata. A dataset that fails to fetch, verify or parse is skipped rather than failing the release, so layers keep updating. Verify a dataset object's SHA-256 and size, then its decompressed `content` SHA-256 and size, before using it. Keep the last fully installed dataset so a cold offline start has it; a newer release's dataset replaces it only once all its files verify.
+- Verify each dataset descriptor against the pointer's record with the rest of the release metadata. A dataset that fails to fetch, verify or parse is skipped rather than failing the release, so layers keep updating. Verify a dataset object's SHA-256 and size, then its decompressed `content` SHA-256 and size, before using it; of the zstd form there is only the latter to verify. Keep the last fully installed dataset so a cold offline start has it; a newer release's dataset replaces it only once all its files verify.
 
 ## Origins
 

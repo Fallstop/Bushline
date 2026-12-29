@@ -4,7 +4,8 @@ namespace tiles
 
 /// Put the files and photos of a dataset into the store and its own file into `dir`, the folder of the release that is
 /// being made. Answers what the release says of the dataset.
-pub fn DatasetConfig.publish(c: DatasetConfig, store: str, release: str, dir: str) -> FileRecord needs { std.sys.Fs, std.tasks.Tasks } fails { StoreError, std.sys.IoError } {
+pub fn DatasetConfig.publish(c: DatasetConfig, store: str, release: str, dir: str) -> FileRecord
+    needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { StoreError, std.sys.IoError } {
     ensure(valid_id(c.id), "invalid dataset ID ${c.id}")?
     // `<dataset>.media.json` is the media index of another one.
     ensure(!c.id.ends_with(".media"), "dataset IDs may not end in .media")?
@@ -33,7 +34,8 @@ pub fn DatasetConfig.publish(c: DatasetConfig, store: str, release: str, dir: st
 }
 
 /// Put a file into the store, packed. The photos it links to are added to `photos`.
-priv fn DatasetInput.publish(f: DatasetInput, store: str, mut photos: Set<Tag>) -> DatasetObject needs { std.sys.Fs } fails { StoreError, std.sys.IoError } {
+priv fn DatasetInput.publish(f: DatasetInput, store: str, mut photos: Set<Tag>) -> DatasetObject
+    needs { std.sys.Fs, std.sys.Stdio } fails { StoreError, std.sys.IoError } {
     let what = "dataset file ${f.path}"
     let (content, _) = read_stamped(f.path, CONTENT_LIMIT) catch {
         std.sys.IoError { kind, .. } => fail StoreError { what, cause: "$kind" },
@@ -50,6 +52,7 @@ priv fn DatasetInput.publish(f: DatasetInput, store: str, mut photos: Set<Tag>) 
     if (try file_tag(object.path(store))) != .Ok(object.tag) {
         save_file(object.path(store), packed)?
     }
+    f.publish_zstd(store, content)?
     DatasetObject {
         bytes: packed.len(), compression: "gzip", content: Sealed { bytes: content.len(), sha256: Tag.of(content) }, features,
         format: "geojson", id: f.id.clone(), sha256: object.tag, url: object.url(),

@@ -15,12 +15,14 @@ test "paths that name something" {
     let .Object { name } = Route.of("/v1/o/$hash.geojson.gz") else { fail std.NotFound {} }
     assert name.kind == .Dataset
     assert name.path("s") == "s/dataset-objects/$hash.geojson.gz"
+    let .Object { name: smaller } = Route.of("/v1/o/$hash.geojson.zst") else { fail std.NotFound {} }
+    assert smaller == Named { kind: .Zstd, tag: name.tag } && smaller.path("s") == "s/dataset-objects/$hash.geojson.zst"
 }
 
 test "paths that name nothing" {
     let paths: Vec<str> = [
         "", "/", "healthz", "/healthz/", "/v1", "/v1/", "/v1/release/", "/v2/release", "/v1/live/", "/v1/live/a/b",
-        "/v1/o/abc.pmtiles", "/v1/r//layers/b.json", "/v1/r/A/layers/b.json", "/v1/r/a/layers/.json",
+        "/v1/o/abc.pmtiles", "/v1/o/abc.geojson.zst", "/v1/o/${"a".repeat(64)}.zst", "/v1/r//layers/b.json", "/v1/r/A/layers/b.json", "/v1/r/a/layers/.json",
         "/v1/r/a/layers/b", "/v1/r/a/layers/b/other.json", "/v1/r/a/t/b/1/2/0", "/v1/r/a/t/b/1/0/2",
         "/v1/r/a/t/b/32/0/0", "/v1/r/a/t/b/+1/0/0", "/v1/r/a/t/b/1/0/", "/v1/r/a/t/b/1/0/0/", "/v1/r/a/t/b/1/0/0.mvt",
         "/v1/r/a/t/b/9/0/99999999999999999999",
