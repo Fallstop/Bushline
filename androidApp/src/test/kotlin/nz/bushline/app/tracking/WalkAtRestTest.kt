@@ -128,4 +128,21 @@ class WalkAtRestTest {
         r.close()
         assertEquals(listOf(RecordKind.START, RecordKind.FIX, RecordKind.FIX, RecordKind.STOP), records(r.file).map { it.kind })
     }
+
+    @Test fun aLongRestBesideARouteIsMatchedAgainOnTheWayBack() {
+        val line = SectionDefinition("doc:T", "r", "part-1", (0..4).map { TrackVertex(-41.0, 173.0 + it * 0.001) }, 0.0, 330.0)
+        val r = RouteSessionRecorder.start(dir, TrackSection(line), clock)
+        val token = r.callbackToken()
+        fun status(lon: Double, lat: Double = -41.0): ProjectionStatus? {
+            clock.seconds += 5
+            return r.accept(fix(lon).copy(latitude = lat), token)!!.status
+        }
+        assertEquals(ProjectionStatus.MATCHED, status(173.001))
+        assertEquals(ProjectionStatus.OFF_ROUTE, status(173.001, -40.9994))
+        repeat(120) { assertNull("still at rest", status(173.00101, -40.9994)) }
+        assertEquals(ProjectionStatus.MATCHED, status(173.001))
+        r.stop()
+        r.close()
+        assertTrue(records(r.file).none { it.kind == RecordKind.GAP })
+    }
 }
