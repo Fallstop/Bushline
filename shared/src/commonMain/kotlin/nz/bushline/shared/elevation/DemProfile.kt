@@ -10,6 +10,7 @@ import nz.bushline.shared.route.ElevationProfile
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * How a route's positions met the DEM: by the identity assumption of [NationalDemPolicy], never a
@@ -100,20 +101,26 @@ class DemProfile internal constructor(
         for (i in 0 until size) if (covered(i)) { if (lo.isNaN() || height[i] < lo) lo = height[i]; if (hi.isNaN() || height[i] > hi) hi = height[i] }
         minMetres = lo.takeUnless { it.isNaN() }?.toDouble(); maxMetres = hi.takeUnless { it.isNaN() }?.toDouble()
         complete = (0 until size).all { heightAt(it) != null } && (1 until size).all { partStart(it) || supportedFromPrevious(it) }
-        val (up, down) = climb(0.0, length)
+        val (up, down) = climb(0.0)
         ascentMetres = up; descentMetres = down
     }
 
-    /** Climb and descent from [from] to [to], over covered stretches only, in steps over the hysteresis. */
-    fun climb(from: Double, to: Double): Pair<Double, Double> {
+    /**
+     * Climb and descent from [from] to the end, over covered stretches only. The steps are those of the whole line,
+     * less what has been climbed of the one under way, so this never exceeds the whole and only falls along the line.
+     */
+    fun climb(from: Double): Pair<Double, Double> {
         var up = 0.0; var down = 0.0
-        var ref = Double.NaN
+        var ref = Double.NaN; var lowest = 0.0; var highest = 0.0
         for (i in 1 until size) {
-            if (distance[i] <= from || distance[i - 1] >= to) continue
             if (partStart(i) || !supportedFromPrevious(i)) { ref = Double.NaN; continue }
-            if (ref.isNaN()) ref = (if (distance[i - 1] < from) elevationAt(from) else null) ?: height[i - 1].toDouble()
-            val h = height[i].toDouble()
-            if (abs(h - ref) > HYSTERESIS) { if (h > ref) up += h - ref else down += ref - h; ref = h }
+            val before = height[i - 1].toDouble(); val h = height[i].toDouble()
+            if (ref.isNaN()) { ref = before; lowest = ref; highest = ref }
+            if (distance[i - 1] < from) {
+                val reached = if (distance[i] <= from) h else before + (h - before) * ((from - distance[i - 1]) / (distance[i] - distance[i - 1]))
+                lowest = min(lowest, reached); highest = max(highest, reached)
+            }
+            if (abs(h - ref) > HYSTERESIS) { if (h > ref) up += h - highest else down += lowest - h; ref = h; lowest = h; highest = h }
         }
         return up to down
     }

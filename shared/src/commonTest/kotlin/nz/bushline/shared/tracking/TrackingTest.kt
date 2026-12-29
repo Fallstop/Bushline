@@ -214,8 +214,92 @@ class TrackingTest {
         tracker.update(f, f.time)
         val jump = fix(900.0, seconds = 11)
         assertEquals(ProjectionStatus.DISCONTINUITY, tracker.update(jump, jump.time).status)
-        val late = fix(20.0, seconds = 150)
-        assertEquals(ProjectionStatus.DISCONTINUITY, tracker.update(late, late.time).status)
+        val atTheLimit = fix(900.0, seconds = 130)
+        assertEquals(ProjectionStatus.DISCONTINUITY, tracker.update(atTheLimit, atTheLimit.time).status)
+    }
+
+    /** Follows [track] to [leaveAt], keeps off it for [seconds] and returns the tracker with the time it is then. */
+    private fun detour(track: TrackSection, leaveAt: Pair<Double, Double>, away: Pair<Double, Double>, seconds: Long): Pair<SectionProgress, Long> {
+        val tracker = SectionProgress(track)
+        val start = fix(leaveAt.first, leaveAt.second)
+        assertEquals(ProjectionStatus.MATCHED, tracker.update(start, start.time).status)
+        for (s in 15..10 + seconds step 5) {
+            val f = fix(away.first, away.second, seconds = s)
+            assertEquals(ProjectionStatus.OFF_ROUTE, tracker.update(f, f.time).status)
+        }
+        return tracker to 10 + seconds
+    }
+    private fun SectionProgress.at(east: Double, north: Double, seconds: Long, accuracy: Double = 3.0) =
+        fix(east, north, seconds, accuracy).let { update(it, it.time) }
+
+    @Test fun aLongDetourIsMatchedAgainAsSoonAsTheLineIsInReach() {
+        val line = section(listOf(vertex(0.0), vertex(3000.0)))
+        for (seconds in listOf(60L, 115L, 125L, 180L, 3600L)) {
+            val (tracker, now) = detour(line, 500.0 to 0.0, 550.0 to 60.0, seconds)
+            val back = tracker.at(600.0, 20.0, now + 5)
+            assertEquals(ProjectionStatus.MATCHED, back.status, "after $seconds s")
+            assertEquals(2400.0, back.accepted!!.remainingMetres, 0.5)
+        }
+        // Farther on than he can have walked, so by some other way.
+        val (tracker, now) = detour(line, 100.0 to 0.0, 500.0 to 60.0, 180)
+        assertEquals(400.0, tracker.at(2600.0, 0.0, now + 5).accepted!!.remainingMetres, 0.5)
+    }
+
+    @Test fun comingBackAcrossTheReturnLegIsNotTakenForIt() {
+        // Out 2 km and back 20 m beside it. The walker left the way out and comes back over the return leg.
+        val track = section(listOf(vertex(0.0), vertex(2000.0), vertex(2000.0, 20.0), vertex(0.0, 20.0)))
+        val (tracker, start) = detour(track, 300.0 to 0.0, 330.0 to 90.0, 180)
+        var now = start
+        for (north in 51 downTo 0 step 3) {
+            now += 5
+            val result = tracker.at(350.0, north.toDouble(), now)
+            if (result.status == ProjectionStatus.MATCHED) assertEquals(350.0, result.accepted!!.originalDistanceMetres, 0.5, "$north m away")
+            else assertTrue(north > 6, "still ${result.status} at $north m")
+        }
+        // Near the turn he can have walked to either leg, so neither is taken until they are far enough apart.
+        val (near, later) = detour(track, 1900.0 to 0.0, 1900.0 to 90.0, 180)
+        for (north in listOf(34.0, 20.0, 0.0)) assertEquals(ProjectionStatus.DISCONTINUITY, near.at(1900.0, north, later + 5 + (34 - north.toLong())).status)
+    }
+
+    @Test fun aShortCutToTheReturnLegIsNotTakenForTheWayOut() {
+        // The return leg is 3.4 km along from the last match, too far to have been walked, but the walker stands on it.
+        val track = section(listOf(vertex(0.0), vertex(2000.0), vertex(2000.0, 20.0), vertex(0.0, 20.0)))
+        val (tracker, start) = detour(track, 300.0 to 0.0, 330.0 to 90.0, 180)
+        for ((i, east) in (350 downTo 100 step 5).withIndex())
+            assertEquals(ProjectionStatus.DISCONTINUITY, tracker.at(east.toDouble(), 20.0, start + 5 * (i + 1)).status, "$east m from the start")
+        // Match here starts afresh.
+        tracker.resetContinuity()
+        assertEquals(95.0, tracker.at(95.0, 20.0, start + 300).accepted!!.remainingMetres, 0.5)
+    }
+
+    @Test fun aLineOverItselfStaysAmbiguousUntilItLeavesItself() {
+        // A spur walked to its end and back on the way along.
+        val track = section(listOf(vertex(0.0), vertex(500.0), vertex(500.0, 300.0), vertex(500.0), vertex(1500.0)))
+        val (tracker, now) = detour(track, 500.0 to 295.0, 580.0 to 295.0, 180)
+        assertEquals(ProjectionStatus.AMBIGUOUS, tracker.at(500.0, 150.0, now + 30).status)
+        val on = tracker.at(600.0, 0.0, now + 200)
+        assertEquals(ProjectionStatus.MATCHED, on.status)
+        assertEquals(900.0, on.accepted!!.remainingMetres, 0.5)
+        // Twice round: no lap is ever guessed.
+        val lap = listOf(vertex(0.0), vertex(400.0), vertex(400.0, 400.0), vertex(0.0, 400.0))
+        val laps = SectionProgress(section(lap + lap + vertex(0.0)))
+        for (s in 10L..400L step 10) assertEquals(ProjectionStatus.AMBIGUOUS, laps.at(200.0, 0.0, s).status)
+    }
+
+    @Test fun oneStrayPositionDuringADetourOnlyDelaysTheMatch() {
+        val line = section(listOf(vertex(0.0), vertex(4000.0)))
+        val (tracker, now) = detour(line, 1000.0 to 0.0, 1050.0 to 60.0, 180)
+        assertEquals(ProjectionStatus.MATCHED, tracker.at(1700.0, 0.0, now + 5).status)
+        assertEquals(ProjectionStatus.OFF_ROUTE, tracker.at(1050.0, 60.0, now + 10).status)
+        assertEquals(ProjectionStatus.DISCONTINUITY, tracker.at(1060.0, 0.0, now + 15).status)
+        assertEquals(1070.0, tracker.at(1070.0, 0.0, now + 126).accepted!!.originalDistanceMetres, 0.5)
+    }
+
+    @Test fun aMatchFromBeforeARestartOfThePhoneIsNoAnchor() {
+        val tracker = SectionProgress(section(listOf(vertex(0.0), vertex(3000.0))))
+        tracker.at(100.0, 0.0, 500)
+        val after = fix(2000.0, seconds = 5).let { it.copy(time = it.time.copy(bootId = "next")) }
+        assertEquals(2000.0, tracker.update(after, after.time).accepted!!.originalDistanceMetres, 0.5)
     }
 
     @Test fun repeatsZeroLengthAndImmutableGeometry() {

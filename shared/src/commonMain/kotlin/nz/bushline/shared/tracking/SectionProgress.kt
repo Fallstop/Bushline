@@ -38,7 +38,11 @@ data class ProgressPolicy(
     }
 }
 
-/** Owned by one session; only unambiguous accepted matches advance the continuity anchor. */
+/**
+ * Owned by one session; only unambiguous accepted matches advance the continuity anchor. For
+ * [ProgressPolicy.maxContinuityNanos] a position farther along than can be walked is a jump. After that
+ * the line is searched afresh.
+ */
 class SectionProgress(
     private val section: TrackSection,
     private val fixPolicy: FixPolicy = FixPolicy(),
@@ -55,26 +59,33 @@ class SectionProgress(
         }
         lastFix = fix
         val accuracy = fix.horizontalAccuracyMetres!!
-        val candidates = search.minima(fix, policy.corridorMetres + accuracy, ::candidate).sortedBy { it.crossTrackMetres }
-        val nearby = candidates.filter { it.crossTrackMetres <= policy.corridorMetres + accuracy }
+        val reach = policy.corridorMetres + accuracy
+        val last = anchor?.takeIf { (old, _) -> old.time.bootId == fix.time.bootId }
+        val elapsed = last?.let { (old, _) -> fix.time.elapsedNanos - old.time.elapsedNanos } ?: 0L
+        val lapsed = elapsed > policy.maxContinuityNanos
+        // Coming back from the side, the first pass in reach need not be the one walked. See those behind it too.
+        val limit = if (lapsed) reach + policy.corridorMetres else reach
+        val candidates = search.minima(fix, limit, ::candidate).sortedBy { it.crossTrackMetres }
+        val nearby = candidates.filter { it.crossTrackMetres <= reach }
         if (nearby.isEmpty()) return ProgressResult(ProjectionStatus.OFF_ROUTE, candidates = candidates.take(1))
-        val previous = anchor
-        val plausible = if (previous == null) nearby else {
-            val (oldFix, oldProgress) = previous
-            val delta = fix.time.elapsedNanos - oldFix.time.elapsedNanos
-            if (oldFix.time.bootId != fix.time.bootId || delta <= 0 || delta > policy.maxContinuityNanos) {
-                return ProgressResult(ProjectionStatus.DISCONTINUITY, candidates = nearby)
-            }
-            val movement = policy.maxTravelSpeedMetresPerSecond * delta / 1e9 +
+        var plausible = if (last == null) candidates else {
+            val (oldFix, oldProgress) = last
+            val movement = policy.maxTravelSpeedMetresPerSecond * elapsed / 1e9 +
                 accuracy + oldFix.horizontalAccuracyMetres!!
-            nearby.filter { abs(it.originalDistanceMetres - oldProgress.originalDistanceMetres) <= movement }
+            candidates.filter { abs(it.originalDistanceMetres - oldProgress.originalDistanceMetres) <= movement }
         }
-        if (plausible.isEmpty()) return ProgressResult(ProjectionStatus.DISCONTINUITY, candidates = nearby)
-        val best = plausible.first()
+        // A lapsed match can still tell two passes apart, but it cannot rule out all of them.
+        if (lapsed && plausible.none { it.crossTrackMetres <= reach }) plausible = candidates
+        val best = plausible.firstOrNull() ?: return ProgressResult(ProjectionStatus.DISCONTINUITY, candidates = nearby)
+        fun branch(c: ProgressCandidate) = abs(c.originalDistanceMetres - best.originalDistanceMetres) > policy.branchSeparationMetres
         val alternatives = plausible.filter { it.crossTrackMetres <= best.crossTrackMetres + accuracy }
         // Only local minima remain: distant chainages can now represent genuinely different branches.
-        if (alternatives.any { abs(it.originalDistanceMetres - best.originalDistanceMetres) > policy.branchSeparationMetres }) {
-            return ProgressResult(ProjectionStatus.AMBIGUOUS, candidates = alternatives)
+        if (alternatives.any(::branch)) return ProgressResult(ProjectionStatus.AMBIGUOUS, candidates = alternatives)
+        // A wrong pass beside the right one would stay in reach and be matched on and on. Leave that choice to the walker.
+        // One ruled out above can still be the right one, reached by a short cut, unless it is clearly the farther.
+        if (lapsed && candidates.any { branch(it) &&
+                it.crossTrackMetres <= best.crossTrackMetres + if (it in plausible) policy.corridorMetres else accuracy }) {
+            return ProgressResult(ProjectionStatus.DISCONTINUITY, candidates = nearby)
         }
         anchor = fix to best
         return ProgressResult(ProjectionStatus.MATCHED, best, alternatives)

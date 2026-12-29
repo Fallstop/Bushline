@@ -73,7 +73,7 @@ The same raw tile has two uses. The chart keeps a gap at every missing height. S
 **Display.**
 - Totals: distance, climb, descent, highest and lowest.
 - Scrubbing moves a dot and updates the distance and height. After a 180 ms pause an obscured dot comes back into view at the same zoom and bearing. The compact live-follow chart never moves the camera. A new map gesture or camera command cancels a pending move.
-- Following shows your matched distance as a fix-blue mark on the section's profile (grey when not trusted), with "Terrain here" ("At last match" when the match is not trusted), "Climb left" and "Descent left", flagged "Terrain at approximate position".
+- Following shows your matched distance as a fix-blue mark on the section's profile (grey when not trusted), with "Terrain here" ("At last match" when the match is not trusted), "Climb left" and "Descent left" (what remains of the line's totals above, so never more than those), flagged "Terrain at approximate position".
 - With TalkBack the chart acts as a slider: adjusting it moves the mark.
 
 **Imported routes (W5) carry their own heights.** The terrain profile is primary. "File heights" is a switch, never a blend:
