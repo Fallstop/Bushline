@@ -104,6 +104,9 @@ class SheetController {
     fun anchor(d: Detent): Float? = drag.anchors.positionOf(d).takeUnless { it.isNaN() }
 }
 
+/** A page opened again while it still slides away is not laid out anew, so what it last measured is kept with it. */
+private class PageSize { var height = 0; var peek = 0 }
+
 private val LocalPeek = staticCompositionLocalOf<(Int) -> Unit> { {} }
 
 /** The part of a page shown at Peek; the sheet sizes its smallest detent to it. */
@@ -306,10 +309,17 @@ fun MapSheet(
                 label = "page",
             ) { (r, _) ->
                 val bottom = with(density) { navPx.toDp() } + 14.dp
+                val size = remember { PageSize() }
                 val page = Modifier.fillMaxWidth()
-                    .onSizeChanged { if (r == current) { contentRaw = it.height; measured = r } }
+                    .onSizeChanged { size.height = it.height; if (r == current) { contentRaw = it.height; measured = r } }
                     .padding(horizontal = 16.dp)
-                CompositionLocalProvider(LocalPeek provides { px -> if (r == current) peekRaw = px }) {
+                LaunchedEffect(r == current) {
+                    if (r != current || size.height == 0) return@LaunchedEffect
+                    if (size.peek > 0) peekRaw = size.peek
+                    contentRaw = size.height
+                    measured = r
+                }
+                CompositionLocalProvider(LocalPeek provides { px -> size.peek = px; if (r == current) peekRaw = px }) {
                     if (r is Route.Yours || r == Route.Plan) {
                         // LazyColumn must see finite constraints. Keep a Library list's scroll
                         // position when a detail page covers it and the user navigates back.

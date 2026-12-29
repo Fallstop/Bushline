@@ -21,6 +21,7 @@ class PlanEndTest {
         assertEquals("To Mueller Hut", to.endTitle())
         assertEquals("From dropped pin", PlanDraft().put(hut).endTitle())
         assertEquals("To your position", PlanDraft().put(hut, YOUR_POSITION).setArriving(true).endTitle())
+        assertEquals("From near Mueller Hut", PlanDraft().put(hut, "Near Mueller Hut").endTitle())
     }
 
     @Test fun onToTheNextPointGoesBeforeThePlace() {
@@ -46,10 +47,29 @@ class PlanEndTest {
         assertEquals(plan.points, again.points)
         assertEquals(plan.pointNames, again.pointNames)
         assertEquals("From Mueller Hut", from.put(road).undoEdit().endTitle())
-        // The switch can be turned after an Undo; what was undone then still goes back where it was.
-        assertEquals(listOf(hut, road), from.put(road).undoEdit().setArriving(true).redoEdit().points)
+        // Turning the switch is a new choice, so what was undone at the other end does not come back.
+        val turned = to.put(road).undoEdit().setArriving(false)
+        assertEquals("From Mueller Hut", turned.redoEdit().endTitle())
+        assertEquals(listOf(hut), turned.redoEdit().points)
+        assertEquals(listOf(road, hut), to.put(road).undoEdit().setArriving(true).redoEdit().points)
         // Reversed first, then taken back one by one.
         assertEquals("To Mueller Hut", to.put(road).reverseRoute().undoEdit().undoEdit().endTitle())
+    }
+
+    @Test fun aNameBeingTypedStaysWithItsPoint() {
+        val plan = to.copy(naming = 0).put(road)
+        assertEquals(1, plan.naming)
+        assertEquals(mapOf(1 to "Mueller Hut (DOC)"), plan.named("Mueller Hut (DOC)").pointNames)
+        assertNull(plan.named(null).naming)
+        assertEquals(0, plan.undoEdit().naming)
+        assertEquals(0, from.copy(naming = 0).put(road).naming)
+        assertEquals(0, plan.reverseRoute().naming)
+        assertEquals(1, plan.put(pass).naming)
+        // Its point is gone, and the name with it.
+        val gone = plan.removePoint(1)
+        assertNull(gone.naming)
+        assertEquals(gone, gone.named("Mueller Hut"))
+        assertEquals("To the hut", to.copy(naming = -1).put(road).named("To the hut").name)
     }
 
     @Test fun aPointLeftOnItsOwnStaysTheEndItWas() {
@@ -94,8 +114,19 @@ class PlanEndTest {
     @Test fun thePositionIsNotOfferedAsTheOtherEndOfItself() {
         assertTrue(from.isAt(LatLon(hut.lat + 0.00001, hut.lon)))
         assertFalse(from.isAt(road))
+        // At the hut, 55 m from where its point was moved onto the track.
+        assertTrue(from.isAt(LatLon(hut.lat + 0.0005, hut.lon)))
+        assertFalse(from.isAt(LatLon(hut.lat + 0.001, hut.lon)))
         // Moved onto the nearest track, and the walker has gone on since.
         assertTrue(PlanDraft().put(hut, YOUR_POSITION).isAt(pass))
+    }
+
+    @Test fun theOnlyPointIsNotItsOwnOtherEnd() {
+        assertTrue(from.isOnly(hut, null))
+        assertTrue(from.isOnly(LatLon(hut.lat + 0.0005, hut.lon), "Mueller Hut"))
+        assertFalse(from.isOnly(LatLon(hut.lat + 0.0005, hut.lon), "Old hut site"))
+        assertFalse(from.isOnly(road, "Mueller Hut"))
+        assertFalse(from.put(road).isOnly(hut, "Mueller Hut"))
     }
 
     @Test fun theSecondPointAsksForBothEndsToBeInSight() {
@@ -105,5 +136,6 @@ class PlanEndTest {
         assertEquals(listOf(hut.lat, road.lat, hut.lon, road.lon), listOf(fit.south, fit.north, fit.west, fit.east))
         assertNull(to.put(road).copy(initialFit = null).put(pass).initialFit)
         assertNull(from.copy(editing = PointEdit(0, PointEdit.Action.Move)).put(road).initialFit)
+        assertNull(PlanDraft(measuring = true, follow = false).put(hut).put(road).initialFit)
     }
 }

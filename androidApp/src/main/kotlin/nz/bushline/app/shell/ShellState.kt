@@ -57,6 +57,8 @@ data class PlanDraft(
     val baseUpdated: Long? = null,
     val pointNames: Map<Int, String> = emptyMap(),
     val editing: PointEdit? = null,
+    /** The point whose name is being typed, below 0 for the plan's own. It stays with its point when another goes in before it. */
+    val naming: Int? = null,
     /** The only point is where the plan ends, so the next one goes before it. Never set with two points or more. */
     val arriving: Boolean = false,
     /** The pages this drawing took the place of, lowest first. Closing it opens them again. */
@@ -174,7 +176,7 @@ data class ShellState(
         else -> copy(stack = listOf(Route.Home, Route.Plan) + stack.drop(1), plan = drawing)
     }
 
-    fun recordingHome(): ShellState = home().copy(interrupted = checkpoint?.copy(editing = null))
+    fun recordingHome(): ShellState = home().copy(interrupted = checkpoint?.copy(editing = null, naming = null))
 
     /**
      * What this screen does when a recording goes [from] one state [to] another, whichever button did it: here, in

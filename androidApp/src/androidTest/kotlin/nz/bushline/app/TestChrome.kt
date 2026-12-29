@@ -35,6 +35,7 @@ import org.junit.Assert.assertTrue
 /** What the chrome asked the app to do during a test. */
 class Captured {
     var state: ShellState? = null
+    var act: ShellActions? = null
     var inset = 0
     val routes = mutableListOf<SavedRoute>()
     var recordWalks = 0
@@ -53,6 +54,7 @@ fun ComposeContentTestRule.launchChrome(
         val actions = ShellActions({ state = it(state) }, { captured.commands += it }, {}, LiveActions(recordWalk = { captured.recordWalks++ },
             startFollowing = { section, _, _ -> captured.starts += section },
             yours = YoursActions(saveRoute = { r, _, done -> captured.routes += r; done(nz.bushline.app.library.RouteSave.SAVED) })))
+        captured.act = actions
         val density = Density(LocalDensity.current.density, fontScale)
         CompositionLocalProvider(LocalDensity provides density) { AlidadeTheme {
             Box(if (window != null) Modifier.size(window) else Modifier.fillMaxSize()) {

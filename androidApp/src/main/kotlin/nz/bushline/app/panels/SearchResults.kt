@@ -49,6 +49,7 @@ import nz.bushline.app.shell.ShellActions
 import nz.bushline.app.shell.ShellState
 import nz.bushline.app.shell.YOUR_POSITION
 import nz.bushline.app.shell.YourKind
+import nz.bushline.app.shell.isOnly
 import nz.bushline.app.shell.needsStart
 import nz.bushline.app.shell.track
 import nz.bushline.app.tracking.LocationAccess
@@ -68,18 +69,23 @@ fun ColumnScope.FindPointPage(state: ShellState, actions: ShellActions, live: Li
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     var query by rememberSaveable(lookup) { mutableStateOf(lookup.orEmpty()) }
+    var same by remember(query) { mutableStateOf(false) }
     if (plan != null) LaunchedEffect(Unit) { requester.requestFocus(); keyboard?.show() }
     PeekArea {
         Header(when { plan == null -> "Search"; plan.needsStart -> "Choose a start"; else -> "Add a point" }, null, nav)
         SearchField(query, { query = it }, onFocus = { actions.update { it.copy(detent = Detent.Full) } },
             onDone = { focus.clearFocus() }, modifier = Modifier.fillMaxWidth(), focus = requester, tag = "waypoint-search")
+        if (same) Text("Choose a different ${if (plan?.needsStart == true) "start" else "point"}.", style = Type.small.copy(color = Alidade.MarkerInk))
     }
     val centre = remember(plan?.session) { plan?.points?.lastOrNull() ?: state.camera?.target }
     SearchResults(query.trim(), centre, actions, live, done = { focus.clearFocus() }, onPick = if (plan == null) null else { at, name, hut ->
-        actions.update { it.back() }
-        actions.addPoint(at, name, hut)
-        // A second point is shown together with the first.
-        if (plan.points.size != 1 || plan.editing?.action == PointEdit.Action.Move) actions.command(MapCommand.CenterOn(at.lat, at.lon))
+        if (plan.isOnly(at, name)) same = true
+        else {
+            actions.update { it.back() }
+            actions.addPoint(at, name, hut)
+            // A second point is shown together with the first.
+            if (plan.points.size != 1 || plan.editing?.action == PointEdit.Action.Move) actions.command(MapCommand.CenterOn(at.lat, at.lon))
+        }
     })
 }
 

@@ -1,6 +1,7 @@
 package nz.bushline.app
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -18,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nz.bushline.app.shell.CameraReadout
 import nz.bushline.app.shell.Confirm
+import nz.bushline.app.shell.Detent
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.MapCommand
 import nz.bushline.app.shell.PlanDraft
@@ -122,11 +124,65 @@ class PlanFromPlaceTest {
         assertNull(c.state!!.plan)
     }
 
+    /** Pressed before the first page has slid away, which is then opened again as it stands. */
+    @Test fun closingThePlanAtOnceGivesThePlaceItsOwnHeight() {
+        val c = rule.launchChrome(open, doc = doc, window = narrow)
+        rule.waitForIdle()
+        fun top() = rule.onNodeWithTag("plate").fetchSemanticsNode().positionInRoot.y
+        val before = top()
+        rule.mainClock.autoAdvance = false
+        rule.onNode(hasText("Plan from here") and hasClickAction()).performClick()
+        rule.mainClock.advanceTimeBy(120)
+        assertEquals(Route.Plan, c.state!!.route)
+        rule.onNodeWithContentDescription("Close plan").performClick()
+        rule.mainClock.advanceTimeBy(2_000)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(open.stack, c.state!!.stack)
+        assertEquals(before, top(), 1f)
+        rule.onNode(hasText("Plan from here") and hasClickAction()).assertIsDisplayed()
+    }
+
+    @Test fun aNameTypedForThePlaceStaysItsOwnWhenTheStartGoesBeforeIt() {
+        val c = rule.launchChrome(open, located(road), doc, narrow)
+        press("Plan from here")
+        press("To")
+        c.act!!.update { it.copy(detent = Detent.Half) }
+        rule.onNodeWithContentDescription("More for point 1").performScrollTo().performClick()
+        press("Rename point")
+        rule.onNodeWithContentDescription("New name for point 1").performTextInput("Old ")
+        rule.runOnIdle { c.act!!.addPoint(road, "Road end", false) }
+        rule.onNodeWithText("Name for point 2").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Close plan").performClick()
+        rule.onNodeWithText("Discard this plan?").assertIsDisplayed()
+        press("Keep drawing")
+        assertEquals(listOf(road, hut), c.state!!.plan!!.points)
+        val names = c.state!!.plan!!.pointNames
+        assertEquals("Road end", names[0])
+        assertTrue(names[1], names[1]!!.contains("Old "))
+    }
+
+    @Test fun thePlaceItselfCannotBeTheOtherEnd() {
+        val c = rule.launchChrome(open, doc = doc, window = narrow)
+        press("Plan from here")
+        press("To")
+        rule.onNodeWithContentDescription("Find a point").performClick()
+        rule.onNodeWithTag("waypoint-search").performTextInput("Test Hut")
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Test Hut") and hasText("Here")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(hasText("Test Hut") and hasText("Here")).performClick()
+        rule.onNodeWithText("Choose a different start.").assertIsDisplayed()
+        assertEquals(Route.FindPoint, c.state!!.route)
+        assertEquals(listOf(hut), c.state!!.plan!!.points)
+    }
+
     @Test fun theFreshPositionIsOnePressAway() {
         val c = rule.launchChrome(open, located(road), doc, narrow)
         press("Plan from here")
         press("To")
         rule.assertTouchTargets()
+        // The sheet grows upwards, so the switch does not move from under a finger when a position arrives.
+        fun y(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().positionInRoot.y
+        assertTrue(y(rule.onNode(hasText(YOUR_POSITION) and hasClickAction())) < y(rule.onNodeWithTag("plan-end")))
         press(YOUR_POSITION)
         assertEquals(listOf(road, hut), c.state!!.plan!!.points)
         assertEquals(mapOf(0 to YOUR_POSITION, 1 to "Test Hut"), c.state!!.plan!!.pointNames)

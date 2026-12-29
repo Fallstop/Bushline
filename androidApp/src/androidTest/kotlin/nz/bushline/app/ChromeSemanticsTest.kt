@@ -91,6 +91,24 @@ class ChromeSemanticsTest {
         assertTrue(nz.bushline.app.shell.PlanDraft().follow)
     }
 
+    @Test fun closingAPageAtOnceGivesHomeItsOwnHeight() {
+        val c = launch(ShellState(camera = camera), window = DpSize(320.dp, 580.dp))
+        rule.waitForIdle()
+        fun top() = rule.onNodeWithTag("plate").fetchSemanticsNode().positionInRoot.y
+        val before = top()
+        rule.mainClock.autoAdvance = false
+        rule.onNode(hasText("Library") and hasClickAction()).performClick()
+        rule.mainClock.advanceTimeBy(120)
+        assertEquals(Route.Library, c.state!!.route)
+        rule.onNodeWithContentDescription("Close Library").performClick()
+        rule.mainClock.advanceTimeBy(2_000)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(Route.Home, c.state!!.route)
+        assertEquals(before, top(), 1f)
+        rule.onNode(hasText("Library") and hasClickAction()).assertIsDisplayed()
+    }
+
     @Test fun searchFindsDocTracksAndPastedCoordinates() {
         val c = launch()
         rule.onNodeWithTag("search").performTextInput("test")

@@ -47,11 +47,11 @@ import nz.bushline.app.shell.canInsertAfter
 import nz.bushline.app.shell.closeLoop
 import nz.bushline.app.shell.straightMeasure
 import nz.bushline.shared.offline.DrawnBoundary
+import nz.bushline.app.shell.named
 import nz.bushline.app.shell.redoEdit
 import nz.bushline.app.shell.rememberPreview
 import nz.bushline.app.shell.removePoint
 import nz.bushline.app.shell.renamePoint
-import nz.bushline.app.shell.renamePlan
 import nz.bushline.app.shell.setArriving
 import nz.bushline.app.shell.setFollow
 import nz.bushline.app.shell.setLegMode
@@ -92,7 +92,6 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
     val scope = rememberCoroutineScope()
     var saveFailed by remember(plan.session) { mutableStateOf(false) }
     var saveCopy by remember(plan.session, plan.routeId) { mutableStateOf(false) }
-    var naming by remember(plan.session) { mutableStateOf<Int?>(null) }
     var writing by remember(plan.session) { mutableStateOf(false) }
     val busy = actions.placing || !preview.ready || writing
 
@@ -139,8 +138,7 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
     }
 
     fun name(index: Int) {
-        actions.update { it.copy(detent = Detent.Peek, confirm = null) }
-        naming = index
+        actions.update { it.copy(plan = it.plan?.copy(naming = index), detent = Detent.Peek, confirm = null) }
     }
     fun pointChoices(i: Int) = buildList {
         add(MenuChoice(if (plan.pointNames.containsKey(i)) "Rename point" else "Name point", Icons.Edit) { name(i) })
@@ -179,8 +177,7 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
     val notes = remember(legs) { LegText.notes(legs, straightLegs = legs.any { it.mode == LegMode.STRAIGHT }) }
     SheetList(state.detent, heading = {
         PeekArea {
-            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                PlanSummary(plan, preview, existing, actions.placing, Modifier.weight(1f))
+            PlanHeading(stacked = plan.hasOneEnd && largeText(), summary = { PlanSummary(plan, preview, existing, actions.placing, it) }) {
                 if (edit == null && plan.undo.isNotEmpty() && !actions.placing)
                     RoundIcon(Icons.Undo, "Undo", { set { it.undoEdit() } }, plain = true)
                 if (edit?.action != PointEdit.Action.Select)
@@ -188,6 +185,11 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
                 RoundIcon(Icons.Close, when { edit != null -> "Cancel point edit"; plan.measuring -> "Stop measuring"; else -> "Close plan" },
                     { actions.update { it.backOrConfirm() } })
             }
+            // Above the switch, so what the next press is meant for stays put when a position arrives.
+            val here = live.location.fix?.takeIf(live::isFresh)?.point
+            if (here != null && plan.hasOneEnd && !actions.placing && plan.naming == null && state.interrupted == null && !plan.isAt(here))
+                ListRow(YOUR_POSITION, null, null, { actions.addPoint(here, YOUR_POSITION, false) },
+                    leading = { Mark(Icons.Locate, Alidade.Fix) }, divider = false)
             when {
                 state.interrupted != null && !plan.measuring -> {
                     Text("An earlier draft is still saved. Which plan do you want to keep?", style = Type.label)
@@ -198,21 +200,20 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
                         })
                     }
                 }
-                naming != null -> {
-                    val i = naming!!
-                    val label = if (i < 0) "route" else "point ${i + 1}"
-                    val suggested = if (i < 0) plan.name else plan.pointNames[i].orEmpty()
-                    Eyebrow(if (i < 0) "Route name" else "Name for $label")
-                    RenameField(suggested, subject = label) { title ->
-                        naming = null
-                        if (title != null) set { if (i < 0) it.renamePlan(title) else it.renamePoint(i, title) }
-                    }
-                }
                 state.confirm == Confirm.DiscardPlan -> {
                     Text("Discard this plan?", style = Type.label, modifier = Modifier.padding(top = 6.dp))
                     ActionRow {
                         ActionButton("Keep drawing", null, onClick = { actions.update { it.copy(confirm = null) } })
                         ActionButton("Discard", Icons.Trash, primary = true, onClick = { actions.update { it.copy(confirm = null).back() } })
+                    }
+                }
+                plan.naming != null -> {
+                    val i = plan.naming
+                    val label = if (i < 0) "route" else "point ${i + 1}"
+                    val suggested = if (i < 0) plan.name else plan.pointNames[i].orEmpty()
+                    Eyebrow(if (i < 0) "Route name" else "Name for $label")
+                    RenameField(suggested, subject = label) { title ->
+                        actions.update { s -> if (s.plan?.session != plan.session) s else s.copy(plan = s.plan.named(title)) }
                     }
                 }
                 edit?.action == PointEdit.Action.Select -> ActionRow {
@@ -227,22 +228,19 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
                 else -> ActionRow {
                     FollowSwitch(plan.follow, roads = preview.roads) { v -> set { it.setFollow(v) } }
                     Box(Modifier.weight(1f))
-                    if (plan.points.size >= 2 && !busy)
-                        ActionButton(when { saveCopy -> "Save a copy"; plan.measuring -> "Keep as route"; else -> "Save route" }, null, primary = true, onClick = ::save)
-                    else if (writing) Text("Saving…", style = Type.meta)
                     // On a narrow phone these go to the next line together.
-                    if (!actions.placing) Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (plan.hasOneEnd) InlineChoices(listOf(false, true), plan.arriving, { if (it) "To" else "From" }, Modifier.testTag("plan-end")) { to ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (plan.points.size >= 2 && !busy)
+                            ActionButton(when { saveCopy -> "Save a copy"; plan.measuring -> "Keep as route"; else -> "Save route" }, null,
+                                primary = true, onClick = ::save, modifier = Modifier.weight(1f, fill = false).padding(end = 4.dp))
+                        else if (writing) Text("Saving…", style = Type.meta)
+                        if (plan.hasOneEnd && !actions.placing) InlineChoices(listOf(false, true), plan.arriving, { if (it) "To" else "From" }, Modifier.testTag("plan-end")) { to ->
                             set { it.setArriving(to) }
                         }
-                        if (choices.isNotEmpty()) MoreMenu("route", choices)
+                        if (choices.isNotEmpty() && !actions.placing) MoreMenu("route", choices)
                     }
                 }
             }
-            val here = live.location.fix?.takeIf(live::isFresh)?.point
-            if (here != null && plan.hasOneEnd && !actions.placing && naming == null && state.interrupted == null && !plan.isAt(here))
-                ListRow(YOUR_POSITION, null, null, { actions.addPoint(here, YOUR_POSITION, false) },
-                    leading = { Mark(Icons.Locate, Alidade.Fix) }, divider = false)
             if (edit == null && state.confirm == null && !busy && plan.straightMeasure && plan.points.size >= 3) {
                 val loop = preview.loop
                 if (loop == null && plan.points.first() != plan.points.last()) {

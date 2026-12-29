@@ -32,7 +32,8 @@ private fun PlanDraft.applied(change: PlanChange, backwards: Boolean = false): P
     when (change) {
         PlanChange.Reverse -> return copy(points = points.reversed(), reversed = !reversed,
             pointNames = pointNames.mapKeys { points.lastIndex - it.key },
-            legModes = legModes.mapKeys { points.lastIndex - 1 - it.key }, editing = null)
+            legModes = legModes.mapKeys { points.lastIndex - 1 - it.key }, editing = null,
+            naming = naming?.let { if (it < 0) it else points.lastIndex - it })
         PlanChange.Toggle -> return copy(follow = !follow, editing = null)
         is PlanChange.LegMode -> {
             val mode = if (backwards) change.before else change.after
@@ -71,7 +72,12 @@ private fun PlanDraft.applied(change: PlanChange, backwards: Boolean = false): P
         // Of two points one is left, which stays the end that it was. Put back by Redo, it is as Undo left it.
         else -> if (old != null) i == 0 else arriving
     }
-    return copy(points = positions, pointNames = labels, legModes = modes, editing = null, arriving = end)
+    val typing = when {
+        naming == null || naming < i || shift == 0 -> naming
+        shift < 0 && naming == i -> null
+        else -> naming + shift
+    }
+    return copy(points = positions, pointNames = labels, legModes = modes, editing = null, naming = typing, arriving = end)
 }
 
 private fun PlanDraft.changed(change: PlanChange) =
@@ -115,7 +121,7 @@ fun PlanDraft.put(at: LatLon, name: String? = null): PlanDraft {
     // The first point of a new plan is its start, whatever the one before was.
     val plan = if (points.isEmpty()) copy(arriving = false) else this
     return plan.changed(PlanChange.Change(i, before, PlanChange.Point(at, name?.takeIf { it.isNotBlank() }), mode, plan.arriving))
-        .let { if (points.size == 1 && it.points.size == 2) it.copy(initialFit = BoundingBox.around(it.points)?.frame(it.points)) else it }
+        .let { if (!measuring && points.size == 1 && it.points.size == 2) it.copy(initialFit = BoundingBox.around(it.points)?.frame(it.points)) else it }
 }
 
 /** The next point is the other end of this one, so the page says which end it is. A measurement has neither. */
@@ -124,20 +130,28 @@ val PlanDraft.hasOneEnd: Boolean get() = points.size == 1 && !measuring && editi
 /** Nothing says yet where the plan starts. */
 val PlanDraft.needsStart: Boolean get() = points.isEmpty() || (arriving && editing == null)
 
-fun PlanDraft.setArriving(on: Boolean): PlanDraft = if (hasOneEnd) copy(arriving = on) else this
+/** What Undo took back belongs to the other end, so Redo ends here as after any edit. */
+fun PlanDraft.setArriving(on: Boolean): PlanDraft = if (hasOneEnd && on != arriving) copy(arriving = on, redo = emptyList()) else this
 
-/** "From Mueller Hut", or "To" it. */
-fun PlanDraft.endTitle(): String = (if (arriving) "To " else "From ") + when (val name = pointNames[0]) {
-    null -> "dropped pin"
-    YOUR_POSITION -> YOUR_POSITION.replaceFirstChar(Char::lowercase)
-    else -> name
+/** "From Mueller Hut", or "To" it. A saved pin's own name can be "Near Mueller Hut". */
+fun PlanDraft.endTitle(): String {
+    val name = pointNames[0] ?: "dropped pin"
+    val end = if (name == YOUR_POSITION || name.startsWith("Near ")) name.replaceFirstChar(Char::lowercase) else name
+    return (if (arriving) "To " else "From ") + end
 }
 
-/** The only point is where the phone is. One taken from there may have been moved onto a track, so its name counts too. */
-fun PlanDraft.isAt(position: LatLon): Boolean =
-    pointNames[0] == YOUR_POSITION || Geodesy.distance(points.single(), position) < HERE_METRES
+/**
+ * A hut's point may have been moved this far onto its track, and one placed there again lands on the same spot.
+ * The metre is for the network, which measures a little differently.
+ */
+private fun PlanDraft.isBeside(at: LatLon) = Geodesy.distance(points.single(), at) <= PlanMath.HUT_SNAP_METRES + 1
 
-private const val HERE_METRES = 5.0
+/** The only point is where the phone is. One taken from there stays that when the walker goes on, so its name counts too. */
+fun PlanDraft.isAt(position: LatLon): Boolean = pointNames[0] == YOUR_POSITION || isBeside(position)
+
+/** [at] is the only point once more, which cannot be the other end too. */
+fun PlanDraft.isOnly(at: LatLon, name: String?): Boolean =
+    hasOneEnd && (at == points.single() || (name != null && name == pointNames[0] && isBeside(at)))
 
 fun PlanDraft.reverseRoute(): PlanDraft =
     if (points.size < 2 || PlanMath.pinned(this).isNotEmpty()) this else changed(PlanChange.Reverse)
@@ -175,4 +189,10 @@ fun PlanDraft.renamePoint(i: Int, text: String?): PlanDraft {
 fun PlanDraft.renamePlan(text: String): PlanDraft {
     val title = text.trim().take(160)
     return if (name == title) this else changed(PlanChange.Title(name, title))
+}
+
+/** The typing has ended, with a [title] or without. Its point may be gone by then. */
+fun PlanDraft.named(title: String?): PlanDraft {
+    val i = naming ?: return this
+    return (if (title == null) this else if (i < 0) renamePlan(title) else renamePoint(i, title)).copy(naming = null)
 }

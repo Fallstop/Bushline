@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
@@ -38,6 +40,18 @@ import nz.bushline.shared.plan.Exchange
 import nz.bushline.shared.plan.LegMode
 import nz.bushline.shared.plan.RoutePlanner
 import nz.bushline.shared.plan.SavedRoute
+
+/** [stacked] gives large text the whole width: beside three buttons a long name would break inside its words. */
+@Composable
+internal fun PlanHeading(stacked: Boolean, summary: @Composable (Modifier) -> Unit, buttons: @Composable RowScope.() -> Unit) {
+    if (stacked) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, content = buttons)
+        summary(Modifier.fillMaxWidth())
+    } else Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+        summary(Modifier.weight(1f))
+        buttons()
+    }
+}
 
 /** What is being drawn, and what the next tap on the map does. */
 @Composable
