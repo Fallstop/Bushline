@@ -23,11 +23,11 @@ import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.MapCommand
 import nz.bushline.app.shell.PageNav
 import nz.bushline.app.shell.PeekArea
-import nz.bushline.app.shell.PlanDraft
 import nz.bushline.app.shell.PlanMath
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellState
 import nz.bushline.app.shell.ShellActions
+import nz.bushline.app.shell.planFrom
 import nz.bushline.app.shell.tracksOf
 import nz.bushline.app.shell.walkLine
 import nz.bushline.app.shell.walksOn
@@ -59,10 +59,7 @@ fun ColumnScope.DocWalkPage(id: String, state: ShellState, doc: DocSnapshot?, ac
     }
     val parts = lines.orEmpty()
     val context = LocalContext.current
-    val plan = {
-        actions.update { it.startPlan(PlanDraft()) }
-        actions.addPoint(at, ref.name, false)
-    }
+    val plan = { actions.planFrom(at, ref.name) }
     val share = {
         Sharing.text(context, ref.name, entry?.url?.let { "${ref.name}\n$it" } ?: Exchange.placeText(ref.name, at))
     }
@@ -80,7 +77,6 @@ fun ColumnScope.DocWalkPage(id: String, state: ShellState, doc: DocSnapshot?, ac
                 RoundIcon(Icons.Frame, "Show on map", { showWalk(ref, actions) })
                 MoreMenu(ref.name, showOnWatch(live, actions) { WatchShow.Wish.of(ref) } + listOf(
                     MenuChoice("Plan from here", Icons.Route, plan),
-                    MenuChoice("Plan to pin", Icons.Pin) { actions.update { it.open(Route.PlanTo(at, ref.name)) } },
                     MenuChoice("Share walk", Icons.Share, share),
                 ), plain = false)
             } else {

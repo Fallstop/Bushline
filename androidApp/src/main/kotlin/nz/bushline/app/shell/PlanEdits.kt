@@ -1,5 +1,7 @@
 package nz.bushline.app.shell
 
+import nz.bushline.shared.geo.BoundingBox
+import nz.bushline.shared.geo.Geodesy
 import nz.bushline.shared.geo.LatLon
 
 /** A tapped number selects its point. Moving or inserting then consumes one map tap or search result. */
@@ -10,8 +12,9 @@ data class PointEdit(val index: Int, val action: Action = Action.Select) {
 /** History contains only changed waypoints, never the route geometry or a chain of old drafts. */
 sealed interface PlanChange {
     data class Point(val at: LatLon, val name: String?)
-    /** A removed or inserted point carries the approach leg with it (the first leg at point 0). */
-    data class Change(val index: Int, val before: Point?, val after: Point?, val approach: Boolean? = null) : PlanChange
+    /** A removed or inserted point carries the approach leg with it (the first leg at point 0), and which end a point on its own was. */
+    data class Change(val index: Int, val before: Point?, val after: Point?, val approach: Boolean? = null,
+                      val arriving: Boolean = false) : PlanChange
     data class LegMode(val index: Int, val before: Boolean?, val after: Boolean?) : PlanChange
     data class Title(val before: String, val after: String) : PlanChange
     data object Toggle : PlanChange
@@ -19,6 +22,9 @@ sealed interface PlanChange {
 }
 
 private const val HISTORY = 64
+
+/** What a point taken from the phone's position is called. */
+const val YOUR_POSITION = "Your position"
 
 private fun PlanDraft.pointAt(i: Int) = points.getOrNull(i)?.let { PlanChange.Point(it, pointNames[i]) }
 
@@ -58,7 +64,14 @@ private fun PlanDraft.applied(change: PlanChange, backwards: Boolean = false): P
         }
         if (shift > 0 && change.approach != null) put(approach, change.approach)
     }
-    return copy(points = positions, pointNames = labels, legModes = modes, editing = null)
+    val end = when {
+        positions.size > 1 -> false
+        positions.isEmpty() || shift == 0 -> arriving
+        backwards -> change.arriving
+        // Of two points one is left, which stays the end that it was. Put back by Redo, it is as Undo left it.
+        else -> if (old != null) i == 0 else arriving
+    }
+    return copy(points = positions, pointNames = labels, legModes = modes, editing = null, arriving = end)
 }
 
 private fun PlanDraft.changed(change: PlanChange) =
@@ -77,7 +90,7 @@ fun PlanDraft.redoEdit(): PlanDraft {
 fun PlanDraft.removePoint(i: Int): PlanDraft {
     val before = pointAt(i) ?: return this
     if (i in PlanMath.pinned(this)) return this
-    return changed(PlanChange.Change(i, before, null, legModes[(i - 1).coerceAtLeast(0)]))
+    return changed(PlanChange.Change(i, before, null, legModes[(i - 1).coerceAtLeast(0)], arriving))
 }
 
 /** A new point must never split the geometry or a break between segments from a GPX file. */
@@ -92,15 +105,39 @@ fun PlanDraft.put(at: LatLon, name: String? = null): PlanDraft {
     val i = when (edit?.action) {
         PointEdit.Action.Move -> edit.index.takeIf { it in points.indices && it !in PlanMath.pinned(this) } ?: return this
         PointEdit.Action.InsertAfter -> if (canInsertAfter(edit.index)) edit.index + 1 else return this
-        else -> points.size
+        else -> if (arriving) 0 else points.size
     }
     val before = if (edit?.action == PointEdit.Action.Move) pointAt(i) else null
     if (before?.at == at || points.getOrNull(i - 1) == at || points.getOrNull(if (before != null) i + 1 else i) == at)
         return copy(editing = null)
     // Splitting an explicit leg gives the same setting to both halves.
     val mode = if (before == null) legModes[i - 1] else null
-    return changed(PlanChange.Change(i, before, PlanChange.Point(at, name?.takeIf { it.isNotBlank() }), mode))
+    // The first point of a new plan is its start, whatever the one before was.
+    val plan = if (points.isEmpty()) copy(arriving = false) else this
+    return plan.changed(PlanChange.Change(i, before, PlanChange.Point(at, name?.takeIf { it.isNotBlank() }), mode, plan.arriving))
+        .let { if (points.size == 1 && it.points.size == 2) it.copy(initialFit = BoundingBox.around(it.points)?.frame(it.points)) else it }
 }
+
+/** The next point is the other end of this one, so the page says which end it is. A measurement has neither. */
+val PlanDraft.hasOneEnd: Boolean get() = points.size == 1 && !measuring && editing == null
+
+/** Nothing says yet where the plan starts. */
+val PlanDraft.needsStart: Boolean get() = points.isEmpty() || (arriving && editing == null)
+
+fun PlanDraft.setArriving(on: Boolean): PlanDraft = if (hasOneEnd) copy(arriving = on) else this
+
+/** "From Mueller Hut", or "To" it. */
+fun PlanDraft.endTitle(): String = (if (arriving) "To " else "From ") + when (val name = pointNames[0]) {
+    null -> "dropped pin"
+    YOUR_POSITION -> YOUR_POSITION.replaceFirstChar(Char::lowercase)
+    else -> name
+}
+
+/** The only point is where the phone is. One taken from there may have been moved onto a track, so its name counts too. */
+fun PlanDraft.isAt(position: LatLon): Boolean =
+    pointNames[0] == YOUR_POSITION || Geodesy.distance(points.single(), position) < HERE_METRES
+
+private const val HERE_METRES = 5.0
 
 fun PlanDraft.reverseRoute(): PlanDraft =
     if (points.size < 2 || PlanMath.pinned(this).isNotEmpty()) this else changed(PlanChange.Reverse)

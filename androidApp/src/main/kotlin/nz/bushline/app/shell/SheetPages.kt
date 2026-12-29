@@ -24,7 +24,6 @@ import nz.bushline.app.panels.PlacePage
 import nz.bushline.app.panels.EditPlacePage
 import nz.bushline.app.panels.PlanPage
 import nz.bushline.app.panels.PlanProfilePage
-import nz.bushline.app.panels.PlanToPage
 import nz.bushline.app.panels.PositionPage
 import nz.bushline.app.panels.ExportPage
 import nz.bushline.app.panels.SavedRoutePage
@@ -51,7 +50,6 @@ fun ColumnScope.SheetPages(route: Route, state: ShellState, actions: ShellAction
         Route.FindPoint -> FindPointPage(state, actions, live, nav)
         is Route.Lookup -> FindPointPage(state, actions, live, nav, route.query)
         is Route.SharedDoc -> SharedDocPage(route.link, actions, live, nav)
-        is Route.PlanTo -> PlanToPage(route, actions, live, nav)
         Route.Plan -> PlanPage(state, doc, actions, live)
         Route.PlanProfile -> PlanProfilePage(state, doc, actions, live, nav)
         Route.Library -> LibraryPage(actions, live, nav)

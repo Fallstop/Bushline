@@ -13,6 +13,7 @@ import nz.bushline.shared.plan.Pt
 import nz.bushline.shared.plan.RunKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UserOverlaysTest {
@@ -24,6 +25,13 @@ class UserOverlaysTest {
         .filter { it["geometry"]!!.jsonObject["type"]!!.jsonPrimitive.content == "LineString" }
         .map { f -> f["properties"]!!.jsonObject.let { it["mode"]!!.jsonPrimitive.content to (it["closed"]?.jsonPrimitive?.content == "true") } to
             f["geometry"]!!.jsonObject["coordinates"]!!.jsonArray.size }
+
+    @Test fun theOnlyPointIsMarkedAsTheStartUnlessThePlanEndsThere() {
+        val none = emptyList<nz.bushline.shared.plan.Leg>()
+        assertTrue("\"role\":\"start\"" in drawing.draw(none, listOf(a)))
+        assertTrue("\"role\":\"via\"" in drawing.draw(none, listOf(a), arriving = true))
+        assertTrue("\"role\":\"start\"" in drawing.draw(none, listOf(a)))
+    }
 
     @Test fun aNetworkLegIsDrawnStrokeByStrokeAndOffTheLinesDashed() {
         val leg = NetworkLeg.of(a, d, followed = true, pieces = listOf(

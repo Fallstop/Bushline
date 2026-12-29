@@ -43,11 +43,13 @@ import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.MapCommand
 import nz.bushline.app.shell.PageNav
 import nz.bushline.app.shell.PeekArea
+import nz.bushline.app.shell.PointEdit
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellActions
 import nz.bushline.app.shell.ShellState
+import nz.bushline.app.shell.YOUR_POSITION
 import nz.bushline.app.shell.YourKind
-import nz.bushline.app.shell.chooseStart
+import nz.bushline.app.shell.needsStart
 import nz.bushline.app.shell.track
 import nz.bushline.app.tracking.LocationAccess
 import nz.bushline.app.theme.Alidade
@@ -68,38 +70,25 @@ fun ColumnScope.FindPointPage(state: ShellState, actions: ShellActions, live: Li
     var query by rememberSaveable(lookup) { mutableStateOf(lookup.orEmpty()) }
     if (plan != null) LaunchedEffect(Unit) { requester.requestFocus(); keyboard?.show() }
     PeekArea {
-        Header(when { plan == null -> "Search"; plan.points.isEmpty() -> "Choose a start"; else -> "Add a point" }, null, nav)
+        Header(when { plan == null -> "Search"; plan.needsStart -> "Choose a start"; else -> "Add a point" }, null, nav)
         SearchField(query, { query = it }, onFocus = { actions.update { it.copy(detent = Detent.Full) } },
             onDone = { focus.clearFocus() }, modifier = Modifier.fillMaxWidth(), focus = requester, tag = "waypoint-search")
     }
     val centre = remember(plan?.session) { plan?.points?.lastOrNull() ?: state.camera?.target }
-    SearchResults(query.trim(), centre, actions, live,
-        picking = plan != null, done = { focus.clearFocus() })
+    SearchResults(query.trim(), centre, actions, live, done = { focus.clearFocus() }, onPick = if (plan == null) null else { at, name, hut ->
+        actions.update { it.back() }
+        actions.addPoint(at, name, hut)
+        // A second point is shown together with the first.
+        if (plan.points.size != 1 || plan.editing?.action == PointEdit.Action.Move) actions.command(MapCommand.CenterOn(at.lat, at.lon))
+    })
 }
 
-/** A visible destination stays on the map while a start can come from the map or the sheet. */
-@Composable
-fun ColumnScope.PlanToPage(to: Route.PlanTo, actions: ShellActions, live: LiveUi, nav: PageNav) {
-    val focus = LocalFocusManager.current
-    var query by rememberSaveable(to) { mutableStateOf("") }
-    var duplicate by remember(to) { mutableStateOf(false) }
-    PeekArea {
-        Header("To ${to.label ?: "dropped pin"}", "Tap the map or choose a start", nav)
-        SearchField(query, { query = it; duplicate = false }, onFocus = { actions.update { it.copy(detent = Detent.Full) } },
-            onDone = { focus.clearFocus() }, modifier = Modifier.fillMaxWidth(), hint = "Search for a start", tag = "start-search")
-        if (duplicate) Text("Choose a different start.", style = Type.small.copy(color = Alidade.MarkerInk))
-    }
-    SearchResults(query.trim(), to.at, actions, live, picking = true, done = { focus.clearFocus() },
-        onPick = { at, name, hut ->
-            if (at == to.at) duplicate = true else actions.chooseStart(to, at, name, hut)
-        })
-}
-
+/** With [onPick] a result is a point for the plan, with its name and whether it is a hut or campsite; without it, results open. */
 @Composable
 fun ColumnScope.SearchResults(
-    input: String, centre: LatLon?, actions: ShellActions, live: LiveUi,
-    picking: Boolean = false, done: () -> Unit, onPick: ((LatLon, String?, Boolean) -> Unit)? = null,
+    input: String, centre: LatLon?, actions: ShellActions, live: LiveUi, done: () -> Unit, onPick: ((LatLon, String?, Boolean) -> Unit)? = null,
 ) {
+    val picking = onPick != null
     val link = remember(input) { if ('\n' in input) GeoLink.receive(input) else GeoLink.parse(input) }
     val query = (link as? GeoLink.Search)?.text ?: input
     val coordinate = remember(input) { (link as? GeoLink.Pin)?.at ?: if (link == null && !input.contains("://")) Exchange.parse(input) else null }
@@ -111,7 +100,7 @@ fun ColumnScope.SearchResults(
     val doc = live.doc
     val guide = live.guide
     if (link is GeoLink.Doc) {
-        SharedDocResult(link, live, actions, picking, done, onPick)
+        SharedDocResult(link, live, actions, done, onPick)
         return
     }
     val index = remember(doc, guide) { lazy { MapSearch(doc, guide) } }
@@ -125,15 +114,12 @@ fun ColumnScope.SearchResults(
 
     fun pick(at: LatLon, label: String? = null, hut: Boolean = false) {
         done()
-        if (onPick != null) return onPick(at, label, hut)
-        actions.update { it.back() }
-        actions.addPoint(at, label, hut)
-        actions.command(MapCommand.CenterOn(at.lat, at.lon))
+        onPick?.invoke(at, label, hut)
     }
 
     if (coordinate != null) {
         Section(if (label != null) "Shared pin" else "Coordinates")
-        ListRow((if (onPick != null) "From " else if (picking) "Add " else "Go to ") + (label ?: Exchange.coordinates(coordinate)),
+        ListRow((if (picking) "Add " else "Go to ") + (label ?: Exchange.coordinates(coordinate)),
             when {
                 coordinate !in nz.bushline.shared.geo.Nztm.mapRegion -> "Outside NZ mainland map coverage"
                 label != null -> Exchange.coordinates(coordinate)
@@ -157,8 +143,8 @@ fun ColumnScope.SearchResults(
             waiting -> "Waiting for a location fix…"
             else -> "Find your location"
         }
-        ListRow("Your position", detail, null, {
-            if (fix != null) pick(fix.point, "Your position")
+        ListRow(YOUR_POSITION, detail, null, {
+            if (fix != null) pick(fix.point, YOUR_POSITION)
             else { done(); actions.live.requestPosition() }
         }, leading = { Mark(Icons.Locate, Alidade.Fix) })
     }

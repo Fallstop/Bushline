@@ -17,6 +17,8 @@ import nz.bushline.app.shell.PlanDraft
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellState
 import nz.bushline.app.shell.YourKind
+import nz.bushline.app.shell.put
+import nz.bushline.app.shell.setArriving
 import nz.bushline.app.tileapi.VerifiedRelease
 import nz.bushline.shared.doc.DocFeatures
 import nz.bushline.shared.geo.LatLon
@@ -26,6 +28,8 @@ import nz.bushline.shared.plan.RoutePlanner
 import nz.bushline.shared.plan.SavedPlace
 import nz.bushline.shared.plan.SavedRoute
 import nz.bushline.shared.tileapi.Release
+import nz.bushline.shared.tracking.ClockReading
+import nz.bushline.shared.tracking.PositionFix
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -46,6 +50,8 @@ class AccessibilityAuditTest {
     private val doc = TEST_DOC.copy(huts = DocFeatures.parseHuts("""{"type":"FeatureCollection","features":[{"type":"Feature","id":"doc:H",
         "geometry":{"type":"Point","coordinates":[173.05,-40.95]},"properties":{"assetId":"H","name":"Test Hut","bunks":"20"}}]}"""))
     private val live = LiveUi(release = release, doc = doc,
+        location = nz.bushline.app.tracking.LiveLocation(fix = PositionFix(-40.93, 173.05, ClockReading("b", 1_000_000_000, 1), "test", false, 5.0)),
+        now = ClockReading("b", 2_000_000_000, 1),
         yours = LibraryFile(routes = listOf(route), places = listOf(SavedPlace("p1", "Swim stop", Pt(-40.953, 173.064), createdMillis = 20))))
 
     private val pages = listOf(
@@ -59,6 +65,8 @@ class AccessibilityAuditTest {
         "Area chooser" to ShellState(camera = camera).open(Route.Offline).open(Route.NewArea).copy(detent = Detent.Full),
         "Hut" to ShellState(camera = camera).selectHut("doc:H").copy(detent = Detent.Full),
         "Plan" to ShellState(camera = camera).startPlan(PlanDraft(points = pts)),
+        "Plan from a hut" to ShellState(camera = camera).startPlan(PlanDraft().put(pts[0], "Test Hut")).copy(detent = Detent.Full),
+        "Plan to a hut" to ShellState(camera = camera).startPlan(PlanDraft().put(pts[0], "Test Hut").setArriving(true)),
     )
 
     @Test fun everyPageNamesItsControlsOnceAndHasAHeading() {

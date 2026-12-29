@@ -51,18 +51,11 @@ data class ShellActions(
     },
 )
 
-/** Queue both points as ordinary edits. A second tap after the transition belongs to the new route. */
-fun ShellActions.chooseStart(to: Route.PlanTo, from: LatLon, label: String?, hut: Boolean) {
-    if (from == to.at) return
-    val first = BoundingBox.around(listOf(from, to.at))!!.frame()
-    val plan = PlanDraft(initialFit = first)
-    update { it.back().startPlan(plan) }
-    addPoint(from, label, hut)
-    addPoint(to.at, to.label, to.hut)
-    command(first)
+/** Draws from [at], or adds it to the plan that is being drawn. */
+fun ShellActions.planFrom(at: LatLon, label: String?, hut: Boolean = false) {
+    update { it.startPlan(PlanDraft()) }
+    addPoint(at, label, hut)
 }
-
-private fun BoundingBox.frame() = MapCommand.Frame(west, south, east, north)
 
 @Composable
 fun BushlineScreen(vm: ShellViewModel) {
@@ -82,8 +75,10 @@ fun BushlineScreen(vm: ShellViewModel) {
             vm.addPoint(router, at, name, hut)
         }
     }
-    if (state.route == Route.Plan && plan?.initialFit != null && plan.points.size >= 2 && !actions.placing && preview?.ready == true) {
-        LaunchedEffect(plan.session, preview) {
+    // Not only on the plan's own page: coming back to it from a search must not ask for the fit again.
+    if (plan?.initialFit != null && plan.points.size >= 2) {
+        LaunchedEffect(plan.initialFit) { vm.command(plan.initialFit) }
+        if (!actions.placing && preview?.ready == true) LaunchedEffect(plan.session, preview) {
             if (plan.points.size == 2) {
                 val bounds = withContext(Dispatchers.Default) {
                     BoundingBox.around(preview.legs.asSequence().flatMap { it.points }.map { it.latLon }.asIterable())
@@ -126,28 +121,24 @@ fun BushlineScreen(vm: ShellViewModel) {
                 onDetail = { detail -> vm.update { it.copy(topoDetail = detail) } },
                 onTap = { (tap, at) ->
                     val current = vm.state.value
-                    val to = current.route as? Route.PlanTo
                     if (current.route == Route.NewArea) vm.boundaryPoint(at)
-                    else if (to != null || (current.route == Route.Plan && current.plan != null)) {
-                        val hit = (tap as? MapTap.Waypoint)?.index?.takeIf { current.plan != null && it in current.plan.points.indices }
-                        val changing = current.plan?.editing?.action
+                    else if (current.route == Route.Plan && current.plan != null) {
+                        val hit = (tap as? MapTap.Waypoint)?.index?.takeIf { it in current.plan.points.indices }
+                        val changing = current.plan.editing?.action
                         if (hit != null && changing != PointEdit.Action.Move && changing != PointEdit.Action.InsertAfter) {
                             if (vm.planTaps.idle) vm.update { s -> s.copy(plan = s.plan?.copy(editing = PointEdit(hit)), confirm = null, detent = Detent.Peek) }
                         } else {
                             val hut = (tap as? MapTap.Hut)?.let { doc?.pointByAsset(it.assetId) }
                             val place = (tap as? MapTap.Place)?.let { h -> live.yours.places.firstOrNull { it.id == h.id } }
                             val fix = live.location.fix?.takeIf { tap == MapTap.You && live.isFresh(it) }
-                            val p = hit?.let { current.plan?.points?.get(it) } ?: hut?.position ?: place?.at?.latLon ?: fix?.point ?: at
-                            val label = hit?.let { current.plan?.pointNames?.get(it) } ?: hut?.name ?: place?.name ?: fix?.let { "Your position" }
-                            if (to != null) actions.chooseStart(to, p, label, hut != null)
-                            else if (current.confirm == null) actions.addPoint(p, label, hut != null)
+                            val p = hit?.let { current.plan.points[it] } ?: hut?.position ?: place?.at?.latLon ?: fix?.point ?: at
+                            val label = hit?.let { current.plan.pointNames[it] } ?: hut?.name ?: place?.name ?: fix?.let { YOUR_POSITION }
+                            if (current.confirm == null) actions.addPoint(p, label, hut != null)
                         }
                     } else vm.update { s -> onMapTap(s, tap, doc) }
                 },
                 onLongPress = { p ->
-                    val to = vm.state.value.route as? Route.PlanTo
                     if (vm.state.value.route == Route.NewArea) vm.boundaryPoint(p)
-                    else if (to != null) actions.chooseStart(to, p, null, false)
                     else vm.update { if (it.planning || it.route is Route.Align) it else it.open(Route.Pin(p)) }
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -157,12 +148,11 @@ fun BushlineScreen(vm: ShellViewModel) {
                 initialCamera = vm.savedCamera,
                 centreAction = when {
                     drawing -> "Add corner at map centre"
-                    state.route is Route.PlanTo -> "Start at map centre"
                     state.route == Route.Plan -> "Place point at map centre"
                     state.route == Route.NewArea || state.route is Route.Align || state.planning -> null
                     else -> "Drop pin at map centre"
                 },
-                pointTaps = drawing || state.route is Route.PlanTo || (state.planning && state.route == Route.Plan),
+                pointTaps = drawing || (state.planning && state.route == Route.Plan),
             )
         } }
     } }
@@ -244,8 +234,9 @@ private fun overlayData(state: ShellState, live: LiveUi, doc: DocSnapshot?, legs
         val geometry = remember(planned?.session, route?.id) { UserOverlays.RouteGeometry() }
         val line = if (planned != null) legs else route!!.legs
         val points = planned?.points ?: remember(route) { route!!.waypoints.map { it.latLon } }
-        val json by produceState(AlidadeStyle.EMPTY, geometry, line, points) {
-            value = withContext(Dispatchers.Default) { geometry.draw(line, points) }
+        val arriving = planned?.arriving == true
+        val json by produceState(AlidadeStyle.EMPTY, geometry, line, points, arriving) {
+            value = withContext(Dispatchers.Default) { geometry.draw(line, points, arriving) }
         }
         json
     } else AlidadeStyle.EMPTY

@@ -39,10 +39,10 @@ import nz.bushline.app.shell.Confirm
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.PageNav
 import nz.bushline.app.shell.PeekArea
-import nz.bushline.app.shell.PlanDraft
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellActions
 import nz.bushline.app.shell.ShellState
+import nz.bushline.app.shell.planFrom
 import nz.bushline.app.share.Sharing
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
@@ -68,11 +68,12 @@ fun fromYou(live: LiveUi, p: LatLon): String? = live.location.fix?.takeIf { live
 }
 
 /**
- * Keep it, route to it, send it or copy its coordinates. Saving
+ * Keep it, plan from it, send it or copy its coordinates. Saving
  * opens the kept place only once it is on disk; until then the point stays, with any error.
+ * [point] is what the place is called as a point of a route.
  */
 @Composable
-fun PointActions(name: String, at: LatLon, actions: ShellActions, hut: Boolean = false, position: Boolean = false, place: (() -> SavedPlace)?) {
+fun PointActions(name: String, at: LatLon, actions: ShellActions, hut: Boolean = false, point: String? = name, place: (() -> SavedPlace)?) {
     val context = LocalContext.current
     var failed by remember { mutableStateOf(false) }
     ActionRow {
@@ -81,27 +82,12 @@ fun PointActions(name: String, at: LatLon, actions: ShellActions, hut: Boolean =
             failed = false
             actions.live.yours.savePlace(p) { ok -> if (ok) actions.update { it.open(Route.Place(p.id)) } else failed = true }
         })
-        val add = actions.preview != null
-        ActionButton(when { add -> "Add point"; position -> "Plan from here"; else -> "Plan to here" }, Icons.Route, onClick = {
-            val label = name.takeUnless { it == "Pin" }
-            if (add || position) startAt(actions, at, label, hut)
-            else actions.update { it.open(Route.PlanTo(at, label, hut)) }
-        })
+        ActionButton(if (actions.preview != null) "Add point" else "Plan from here", Icons.Route, onClick = { actions.planFrom(at, point, hut) })
         RoundIcon(Icons.Share, "Share $name", { Sharing.text(context, name, Exchange.placeText(name, at)) })
         RoundIcon(Icons.Copy, "Copy coordinates", { Sharing.copy(context, name, Exchange.coordinates(at)) })
     }
     if (failed) Text("Couldn't save: the phone's storage refused it.", style = Type.small.copy(color = Alidade.MarkerInk),
         modifier = Modifier.padding(top = 6.dp))
-}
-
-private fun startAt(actions: ShellActions, at: LatLon, label: String?, hut: Boolean) {
-    actions.update { it.startPlan(PlanDraft()) }
-    actions.addPoint(at, label, hut)
-}
-
-@Composable
-fun StartHere(name: String?, at: LatLon, actions: ShellActions, hut: Boolean = false) {
-    if (actions.preview == null) NavRow(Icons.Route, "Plan from here", null) { startAt(actions, at, name, hut) }
 }
 
 fun newPlace(name: String, at: LatLon) = SavedPlace(UUID.randomUUID().toString(), name, Pt.of(at), createdMillis = System.currentTimeMillis())
@@ -123,7 +109,6 @@ fun ColumnScope.PinPage(at: LatLon, doc: DocSnapshot?, actions: ShellActions, li
             Header(place.name, listOfNotNull(place.kind, fromYou(live, at)).joinToString(" · "), nav)
             PointActions(place.name, at, actions) { newPlace(place.name, at) }
         }
-        StartHere(place.name, at, actions)
         TripDownload(place.name, at, actions)
         if (place.shape != "point") Note("This pin marks the map label. Access may be elsewhere.")
         NearbyList(at, doc, actions)
@@ -143,9 +128,8 @@ fun ColumnScope.PinPage(at: LatLon, doc: DocSnapshot?, actions: ShellActions, li
     PeekArea {
         Header(label ?: "Dropped pin", listOfNotNull(name.takeIf { label == null && !it.startsWith("Pin,") }, fromYou(live, at)).joinToString(" · ")
             .ifEmpty { Exchange.coordinates(at) }, nav)
-        PointActions(label ?: "Pin", at, actions) { newPlace(name, at) }
+        PointActions(label ?: "Pin", at, actions, point = label) { newPlace(name, at) }
     }
-    StartHere(label, at, actions)
     TripDownload(name, at, actions)
     NearbyList(at, doc, actions)
     Coordinates(at)
@@ -161,7 +145,6 @@ fun ColumnScope.PlacePage(id: String, state: ShellState, doc: DocSnapshot?, acti
     }
     if (place.note.isNotBlank()) Text(place.note, style = Type.body, modifier = Modifier.padding(top = 12.dp))
     NavRow(Icons.Edit, "Edit name and notes", null) { actions.update { it.open(Route.EditPlace(id)) } }
-    StartHere(place.name, at, actions)
     TripDownload(place.name, at, actions)
     NearbyList(at, doc, actions)
     Coordinates(at)

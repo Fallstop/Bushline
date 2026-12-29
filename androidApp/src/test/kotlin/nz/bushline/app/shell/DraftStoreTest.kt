@@ -111,8 +111,46 @@ class DraftStoreTest {
         val state = ShellState().open(Route.Library).open(Route.Offline).startPlan(plan)
         val tools = state.open(Route.Layers).open(Route.Offline)
         assertTrue(tools.planning)
-        assertSame(plan, tools.back().back().plan)
+        assertEquals(plan, tools.back().back().plan)
         assertEquals(Route.Plan, tools.back().back().route)
+    }
+
+    @Test fun theEndThatTheOnlyPointIsComesBackWithIt() {
+        val store = DraftStore(file)
+        val one = PlanDraft().put(a, "Whare")
+        assertFalse(sameDraft(one, one.setArriving(true)))
+        store.save(one.setArriving(true))
+        val restored = store.load(emptyList())!!
+        assertEquals("To Whare", restored.endTitle())
+        assertEquals(listOf(b, a), restored.put(b).points)
+        store.save(one)
+        assertEquals("From Whare", store.load(emptyList())!!.endTitle())
+    }
+
+    @Test fun draftsWrittenByEarlierVersionsStillOpen() {
+        for (version in 1..3) {
+            java.io.DataOutputStream(java.util.zip.GZIPOutputStream(file.outputStream())).use { out ->
+                out.writeInt(version)
+                out.writeUTF("")
+                out.writeLong(-1)
+                if (version >= 2) { out.writeUTF("doc:T"); out.writeBoolean(true) }
+                out.writeUTF("Traverse")
+                out.writeBoolean(false)
+                if (version >= 3) { out.writeInt(1); out.writeInt(0); out.writeBoolean(true) }
+                out.writeInt(2)
+                for ((p, name) in listOf(a to "Whare", b to "")) {
+                    out.writeDouble(p.lat); out.writeDouble(p.lon); out.writeDouble(Double.NaN); out.writeUTF(name)
+                }
+            }
+            val old = DraftStore(file).load(emptyList())!!
+            assertEquals(listOf(a, b), old.points)
+            assertEquals(mapOf(0 to "Whare"), old.pointNames)
+            assertEquals("Traverse", old.name)
+            assertFalse(old.follow)
+            assertEquals(version >= 2, old.reversed)
+            assertEquals(if (version >= 3) mapOf(0 to true) else emptyMap<Int, Boolean>(), old.legModes)
+            assertFalse(old.arriving)
+        }
     }
 
     @Test fun truncatedCheckpointIsRejected() {

@@ -64,7 +64,6 @@ fun ColumnScope.HutPage(id: String, doc: DocSnapshot?, actions: ShellActions, li
         if (guide != null && read != GuideRead.Loading) GuideAlertsFor(guide, p.id, e?.url)
         PointActions(p.name, p.position, actions, hut = true) { newPlace(p.name, p.position) }
     }
-    StartHere(p.name, p.position, actions, hut = true)
     TripDownload(p.name, p.position, actions)
     val facilities = (p.characteristics["WEB_FACILITIES_HUT"].orEmpty() + p.characteristics["WEB_FACILITIES_CAMP"].orEmpty()).filterNotNull()
     when {

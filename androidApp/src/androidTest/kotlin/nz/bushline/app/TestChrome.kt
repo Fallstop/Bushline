@@ -4,12 +4,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
@@ -17,6 +19,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.shell.BushlineLayout
@@ -36,27 +39,29 @@ class Captured {
     val routes = mutableListOf<SavedRoute>()
     var recordWalks = 0
     val starts = mutableListOf<nz.bushline.shared.tracking.SectionDefinition>()
+    val commands = mutableListOf<nz.bushline.app.shell.MapCommand>()
 }
 
 /** The chrome over a plain box standing in for the map, so these run without GL or the real fixture. */
 fun ComposeContentTestRule.launchChrome(
-    initial: ShellState, live: LiveUi = LiveUi(), doc: DocSnapshot = TEST_DOC, window: DpSize? = null,
+    initial: ShellState, live: LiveUi = LiveUi(), doc: DocSnapshot = TEST_DOC, window: DpSize? = null, fontScale: Float = 1f,
 ): Captured {
     val captured = Captured()
     setContent {
         var state by remember { mutableStateOf(initial) }
         captured.state = state
-        val actions = ShellActions({ state = it(state) }, {}, {}, LiveActions(recordWalk = { captured.recordWalks++ },
+        val actions = ShellActions({ state = it(state) }, { captured.commands += it }, {}, LiveActions(recordWalk = { captured.recordWalks++ },
             startFollowing = { section, _, _ -> captured.starts += section },
             yours = YoursActions(saveRoute = { r, _, done -> captured.routes += r; done(nz.bushline.app.library.RouteSave.SAVED) })))
-        AlidadeTheme {
+        val density = Density(LocalDensity.current.density, fontScale)
+        CompositionLocalProvider(LocalDensity provides density) { AlidadeTheme {
             Box(if (window != null) Modifier.size(window) else Modifier.fillMaxSize()) {
                 BushlineLayout(state, actions, if (live.doc == null) live.copy(doc = doc) else live) { insets ->
                     captured.inset = insets.bottom
                     Box(Modifier.fillMaxSize().background(Color.LightGray))
                 }
             }
-        }
+        } }
     }
     return captured
 }

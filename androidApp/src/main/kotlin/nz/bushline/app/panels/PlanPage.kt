@@ -6,28 +6,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
-import nz.bushline.app.shell.PageNav
 import androidx.compose.foundation.lazy.itemsIndexed
 import nz.bushline.app.shell.SheetList
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
-import androidx.compose.runtime.produceState
-import nz.bushline.shared.elevationpolicy.SourceKind
-import nz.bushline.shared.geo.LatLon
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -38,14 +29,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.style.TextOverflow
 import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.library.RouteSave
@@ -65,13 +52,13 @@ import nz.bushline.app.shell.rememberPreview
 import nz.bushline.app.shell.removePoint
 import nz.bushline.app.shell.renamePoint
 import nz.bushline.app.shell.renamePlan
+import nz.bushline.app.shell.setArriving
 import nz.bushline.app.shell.setFollow
 import nz.bushline.app.shell.setLegMode
 import nz.bushline.app.shell.follows
 import nz.bushline.app.shell.reverseRoute
 import nz.bushline.app.shell.undoEdit
 import nz.bushline.shared.geo.BoundingBox
-import nz.bushline.shared.plan.Exchange
 import nz.bushline.app.shell.LegText
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.PeekArea
@@ -80,6 +67,9 @@ import nz.bushline.app.shell.PlanMath
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellActions
 import nz.bushline.app.shell.ShellState
+import nz.bushline.app.shell.YOUR_POSITION
+import nz.bushline.app.shell.hasOneEnd
+import nz.bushline.app.shell.isAt
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
@@ -190,50 +180,7 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
     SheetList(state.detent, heading = {
         PeekArea {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).testTag("plan-summary")) {
-                    if (edit != null) {
-                        Eyebrow(when (edit.action) {
-                            PointEdit.Action.Move -> "Move point ${edit.index + 1}"
-                            PointEdit.Action.InsertAfter -> "Insert after ${edit.index + 1}"
-                            PointEdit.Action.Select -> "Point ${edit.index + 1} of ${plan.points.size}"
-                        })
-                        Text(if (edit.action == PointEdit.Action.Select)
-                            plan.pointNames[edit.index] ?: Exchange.coordinates(plan.points[edit.index])
-                        else "Tap the map or search", style = Type.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    } else {
-                        Eyebrow(when { plan.measuring -> "Measuring"; existing != null -> "Editing ${plan.name.ifBlank { existing.name }}"; plan.name.isNotBlank() -> plan.name; else -> "Plan a route" })
-                        if (plan.points.size < 2) Text(when {
-                            actions.placing -> "Placing point…"
-                            plan.points.isEmpty() -> "Tap the map to start"
-                            else -> "Tap the next point"
-                        }, style = Type.title.copy(color = Alidade.Ink2))
-                        else {
-                            val length = remember(legs) { RoutePlanner.length(legs) }
-                            val info = remember(legs, plan.measuring, plan.points, plan.follow, preview.ready, actions.placing) {
-                                when {
-                                    actions.placing -> "Placing point…"
-                                    !preview.ready -> if (plan.straightMeasure) "Measuring…" else "Finding a path…"
-                                    legs.any { leg -> leg.runs.any { it.closed } } -> "Section marked closed"
-                                    plan.measuring -> {
-                                        val a = plan.points[plan.points.lastIndex - 1]
-                                        val b = plan.points.last()
-                                        val metres = Geodesy.distance(a, b)
-                                        val angle = if (metres > 0.5) Units.degrees(Geodesy.bearing(a, b)) + " true" else "Same point"
-                                        if (plan.points.size == 2 && !plan.follow) angle else "Last ${Units.distance(metres)} · $angle"
-                                    }
-                                    else -> LegText.share(legs) ?: when {
-                                        legs.all { it.mode == LegMode.STRAIGHT } -> "Straight line"
-                                        else -> "${plan.points.size} points"
-                                    }
-                                }
-                            }
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.Bottom) {
-                                Text(Units.distance(length), style = Type.big)
-                                Text(info, style = Type.meta, modifier = Modifier.padding(bottom = 4.dp))
-                            }
-                        }
-                    }
-                }
+                PlanSummary(plan, preview, existing, actions.placing, Modifier.weight(1f))
                 if (edit == null && plan.undo.isNotEmpty() && !actions.placing)
                     RoundIcon(Icons.Undo, "Undo", { set { it.undoEdit() } }, plain = true)
                 if (edit?.action != PointEdit.Action.Select)
@@ -283,9 +230,19 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
                     if (plan.points.size >= 2 && !busy)
                         ActionButton(when { saveCopy -> "Save a copy"; plan.measuring -> "Keep as route"; else -> "Save route" }, null, primary = true, onClick = ::save)
                     else if (writing) Text("Saving…", style = Type.meta)
-                    if (choices.isNotEmpty() && !actions.placing) MoreMenu("route", choices)
+                    // On a narrow phone these go to the next line together.
+                    if (!actions.placing) Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (plan.hasOneEnd) InlineChoices(listOf(false, true), plan.arriving, { if (it) "To" else "From" }, Modifier.testTag("plan-end")) { to ->
+                            set { it.setArriving(to) }
+                        }
+                        if (choices.isNotEmpty()) MoreMenu("route", choices)
+                    }
                 }
             }
+            val here = live.location.fix?.takeIf(live::isFresh)?.point
+            if (here != null && plan.hasOneEnd && !actions.placing && naming == null && state.interrupted == null && !plan.isAt(here))
+                ListRow(YOUR_POSITION, null, null, { actions.addPoint(here, YOUR_POSITION, false) },
+                    leading = { Mark(Icons.Locate, Alidade.Fix) }, divider = false)
             if (edit == null && state.confirm == null && !busy && plan.straightMeasure && plan.points.size >= 3) {
                 val loop = preview.loop
                 if (loop == null && plan.points.first() != plan.points.last()) {
@@ -337,10 +294,11 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
                 else if (it.mode == LegMode.IMPORTED) "on the original line"
                 else if (RoutePlanner.isGap(legs, i - 1)) "gap, not counted"
                 else "straight, heading ${Units.degrees(Geodesy.bearing(plan.points[i - 1], p))}")
-            } ?: "Start"
+            } ?: if (plan.arriving) "Finish" else "Start"
+            val start = i == 0 && !plan.arriving
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(26.dp).background(if (i == 0) Alidade.Ink else Alidade.Tint, CircleShape), contentAlignment = Alignment.Center) {
-                    Text("${i + 1}", style = Type.number.copy(fontSize = 13.sp, color = if (i == 0) Alidade.Paper else Alidade.Ink))
+                Box(Modifier.size(26.dp).background(if (start) Alidade.Ink else Alidade.Tint, CircleShape), contentAlignment = Alignment.Center) {
+                    Text("${i + 1}", style = Type.number.copy(fontSize = 13.sp, color = if (start) Alidade.Paper else Alidade.Ink))
                 }
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 6.dp)) {
                     plan.pointNames[i]?.let { Text(it, style = Type.label) }
@@ -366,59 +324,5 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
                 if (pinned.isNotEmpty()) Note("Points at the ends of a line from a file can't be removed, so the line is never lost.")
             }
         }
-    }
-}
-
-/** Opening this panel opts in to terrain reads. A new line tears down the old chart and marker
- * immediately, so no height or time can be attributed to the wrong shape while routing. */
-/** A half-height chart leaves the route visible. The map is in inspection mode here,
- * so touching it while tracing a climb cannot append a waypoint to the draft. */
-@Composable
-fun ColumnScope.PlanProfilePage(state: ShellState, doc: DocSnapshot?, actions: ShellActions, live: LiveUi, nav: PageNav) {
-    val plan = state.plan ?: return Header("Route unavailable", null, nav)
-    val preview = actions.preview ?: rememberPreview(plan, remember(doc) { PlanLegs(doc) })
-    val legs = preview.legs
-    PeekArea { Header("Route profile", plan.name.ifBlank { null }, nav) }
-    if (!preview.ready || actions.placing) {
-        Text("Waiting for the route…", style = Type.meta)
-        return
-    }
-    key(remember(legs) { Any() }) {
-        val parts by produceState<List<List<LatLon>>?>(null) {
-            val (lines, bounds) = withContext(Dispatchers.Default) {
-                val lines = RoutePlanner.parts(legs).map(RoutePlanner::line)
-                lines to BoundingBox.around(lines.asSequence().flatten().asIterable())
-            }
-            if (state.route == Route.PlanProfile) bounds?.let(actions.frame)
-            value = lines
-        }
-        val lines = parts
-        if (lines == null) Text("Preparing the profile…", style = Type.meta)
-        else {
-            val source = if (legs.any { it.mode == LegMode.IMPORTED }) SourceKind.DOCUMENTED_GEOMETRY else SourceKind.MAP_SELECTION
-            val profile = rememberProfile(lines, source)
-            val state by profile.state
-            val items = remember(state) { lineReadings(RoutePlanner.length(legs), legs, state) }
-            Readings(items, ReadingsKind.Line)
-            ElevationSection(lines, source, title = "", profile = profile, stats = false, below = { LineStops(lines, doc, actions, live.guide) }) {
-                if (items.size == 4) WalkingRule()
-            }
-        }
-    }
-}
-
-/**
- * Legs trace the lines between their points instead of cutting across. A real switch, so it reads as a
- * setting; it names roads only when the walking network, which has them, is there to follow.
- */
-@Composable
-private fun FollowSwitch(on: Boolean, roads: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).toggleable(on, role = Role.Switch, onValueChange = onChange)
-            .padding(end = 4.dp).testTag("follow-tracks"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(if (roads) "Tracks & roads" else "Follow tracks", style = Type.label, modifier = Modifier.padding(end = 4.dp))
-        Switch(checked = on, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = Alidade.Ink), modifier = Modifier.scale(0.82f))
     }
 }

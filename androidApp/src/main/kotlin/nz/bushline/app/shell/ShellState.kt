@@ -1,6 +1,7 @@
 package nz.bushline.app.shell
 
 import nz.bushline.app.tracking.SectionDraft
+import nz.bushline.shared.geo.BoundingBox
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.tracking.SessionState
 
@@ -32,7 +33,7 @@ data class ListView(val query: String = "", val sort: ListSort = ListSort.Recent
 /** What the map camera reports; metersPerPixel is per physical pixel at the camera target, [bounds] what is on screen. */
 data class CameraReadout(
     val target: LatLon, val zoom: Double, val bearing: Double, val metersPerPixel: Double,
-    val bounds: nz.bushline.shared.geo.BoundingBox? = null,
+    val bounds: BoundingBox? = null,
     /** Unpadded centre for map restoration and layer previews. The instruments and nearby results use [target]. */
     val screenCentre: LatLon = target,
 )
@@ -56,6 +57,10 @@ data class PlanDraft(
     val baseUpdated: Long? = null,
     val pointNames: Map<Int, String> = emptyMap(),
     val editing: PointEdit? = null,
+    /** The only point is where the plan ends, so the next one goes before it. Never set with two points or more. */
+    val arriving: Boolean = false,
+    /** The pages this drawing took the place of, lowest first. Closing it opens them again. */
+    val begunFrom: List<Route> = emptyList(),
     /** Endpoints fitted while routing. A completed first leg can refine only this particular camera request. */
     val initialFit: MapCommand.Frame? = null,
     val undo: List<PlanChange> = emptyList(),
@@ -96,8 +101,6 @@ sealed interface Route {
     data object FindPoint : Route
     data class Lookup(val query: String) : Route
     data class SharedDoc(val link: GeoLink.Doc) : Route
-    /** Choosing the other end on the map, from a fix or by name. Back leaves the destination open. */
-    data class PlanTo(val at: LatLon, val label: String?, val hut: Boolean = false) : Route
     /** Both modes reserve gestures for lining up a picture. */
     sealed interface Align : Route {
         class New(val uri: String) : Align {
@@ -217,7 +220,8 @@ data class ShellState(
 
     fun back(): ShellState {
         if (stack.size == 1) return if (detent != Detent.Peek || query.isNotEmpty()) copy(detent = Detent.Peek, query = "", searchCentre = null) else this
-        val next = stack.dropLast(1)
+        val from = if (route == Route.Plan) plan?.begunFrom.orEmpty() else emptyList()
+        val next = stack.dropLast(1) - from.toSet() + from
         val height = if (next.last() == Route.Home && query.isNotBlank()) Detent.Full else defaultDetent(next.last())
         val previous = copy(stack = next, detent = height, confirm = null,
             draft = draft.takeIf { next.any { it is Route.Follow } }, plan = plan.takeIf { Route.Plan in next })
@@ -244,11 +248,12 @@ data class ShellState(
     fun follow(trackId: String, draft: SectionDraft = SectionDraft(trackId)) =
         copy(stack = stack.filterNot { it is Route.Follow }, draft = draft).open(Route.Follow(trackId))
 
-    /** Starts drawing; a plan replaces whatever thing was open so the map is free to tap on. */
+    /** Starts drawing; a plan replaces whatever thing was open so the map is free to tap on, until it is closed. */
     fun startPlan(p: PlanDraft): ShellState {
         if (planning) return open(Route.Plan)
         val next = stack.filterNot { (it.isThing && !(it is Route.SavedRoute && it.id == p.routeId)) || it == Route.Plan } + Route.Plan
-        return copy(stack = next, plan = p, detent = Detent.Peek, confirm = null, draft = draft.takeIf { next.any { it is Route.Follow } })
+        val from = stack.takeLastWhile { it.isThing && it !in next }
+        return copy(stack = next, plan = p.copy(begunFrom = from), detent = Detent.Peek, confirm = null, draft = draft.takeIf { next.any { it is Route.Follow } })
     }
 
     fun cycleDetent() = copy(detent = when (detent) { Detent.Peek -> Detent.Half; Detent.Half -> Detent.Full; Detent.Full -> Detent.Peek })
@@ -279,10 +284,14 @@ sealed interface MapCommand {
     data object ResetNorth : MapCommand
     /** Turns the map without animation; used many times a second in heading-up mode. */
     data class Rotate(val bearing: Double) : MapCommand
+    /** With [unlessShown], only when one of those points is out of sight. */
     data class Frame(val west: Double, val south: Double, val east: Double, val north: Double, val animate: Boolean = true,
-                     val download: Boolean = false) : MapCommand
+                     val download: Boolean = false, val unlessShown: List<LatLon> = emptyList()) : MapCommand
     data class Refine(val initial: Frame, val resolved: Frame) : MapCommand
 }
+
+internal fun BoundingBox.frame(unlessShown: List<LatLon> = emptyList()) =
+    MapCommand.Frame(west, south, east, north, unlessShown = unlessShown)
 
 /** Keep a chosen zoom while walking and avoid animating a few pixels of GPS noise. */
 internal fun positionTarget(camera: CameraReadout?, point: LatLon, acquired: Boolean): MapCommand.CenterOn? {

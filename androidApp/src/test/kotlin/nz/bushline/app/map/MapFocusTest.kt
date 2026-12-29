@@ -100,6 +100,17 @@ class MapFocusTest {
         assertSame(final, focus.target)
     }
 
+    @Test fun aPointUnderTheSheetIsOutOfSightAndOneAtTheVeryEdgeIsNot() {
+        val pad = doubleArrayOf(0.0, 200.0, 0.0, 600.0)
+        fun shown(x: Int, y: Int) = focus.onMap(x.toFloat(), y.toFloat(), 1080, 2400, pad)
+        assertTrue(shown(0, 200))
+        assertTrue(shown(1080, 1800))
+        assertFalse(shown(500, 1801))
+        assertFalse(shown(500, 199))
+        assertFalse(shown(-1, 900))
+        assertFalse(shown(1081, 900))
+    }
+
     @Test fun neverMoveTheMapAfterAGestureOrAReplacement() {
         focus.accept(first)
         focus.target = null

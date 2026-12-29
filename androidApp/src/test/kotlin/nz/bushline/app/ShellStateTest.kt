@@ -126,13 +126,36 @@ class ShellStateTest {
         assertSame(collapsed, collapsed.back())
     }
 
-    @Test fun planningReplacesTheOpenThingAndBackDropsTheDraft() {
-        val s = ShellState().selectHut("doc:H").startPlan(PlanDraft(points = listOf(LatLon(-41.0, 173.0))))
-        assertEquals(listOf(Route.Home, Route.Plan), s.stack)
+    @Test fun planningReplacesTheOpenPlaceAndClosingThePlanReturnsToIt() {
+        val open = ShellState().open(Route.Library).showYours(YourKind.Places).open(Route.Place("p"))
+        val s = open.startPlan(PlanDraft(points = listOf(LatLon(-41.0, 173.0))))
+        assertEquals(open.stack.dropLast(1) + Route.Plan, s.stack)
         assertTrue(s.planning)
-        val back = s.back()
+        assertNull(s.selectedPlaceId)
+        val back = s.backOrConfirm()
         assertNull(back.plan)
-        assertEquals(listOf(Route.Home), back.stack)
+        assertEquals(open.stack, back.stack)
+        assertEquals(Detent.Peek, back.detent)
+        assertEquals(Route.Yours(YourKind.Places), back.back().route)
+        assertEquals(listOf(Route.Home), ShellState().startPlan(PlanDraft()).backOrConfirm().stack)
+    }
+
+    @Test fun discardingAPlanReturnsToItsPlaceAndThePagesUnderIt() {
+        val hut = Route.Hut("doc:H")
+        val open = ShellState().open(Route.DocWalk("doc-walk:W")).open(hut, linked = true)
+        val drawn = open.startPlan(PlanDraft(points = listOf(LatLon(-41.0, 173.0), LatLon(-41.0, 173.01))))
+        val asked = drawn.backOrConfirm()
+        assertEquals(Confirm.DiscardPlan, asked.confirm)
+        assertEquals(open.stack, asked.copy(confirm = null).back().stack)
+        // The same hut read over the plan, from its stops, does not take the way back with it.
+        val read = drawn.open(Route.PlanProfile).open(hut, linked = true)
+        assertEquals(hut, read.route)
+        assertEquals(open.stack, read.back().back().back().stack)
+        // An earlier draft waits under the place, not over it.
+        val earlier = PlanDraft(name = "Earlier", points = drawn.plan!!.points)
+        val both = drawn.copy(interrupted = earlier).back()
+        assertEquals(hut, both.route)
+        assertEquals(earlier, both.plan)
     }
 
     @Test fun measuringIsAPlanThatSaysSo() {
@@ -212,8 +235,8 @@ class ShellStateTest {
         assertEquals(listOf(Route.Home, Route.Layers, Route.Plan), s.stack)
         val forward = s.toggle(Route.Layers)
         assertEquals(listOf(Route.Home, Route.Plan, Route.Layers), forward.stack)
-        assertEquals(plan, forward.plan)
+        assertEquals(plan.points, forward.plan!!.points)
         assertEquals(Route.Plan, forward.toggle(Route.Layers).route)
-        assertEquals(plan, forward.toggle(Route.Layers).plan)
+        assertSame(s.plan, forward.toggle(Route.Layers).plan)
     }
 }

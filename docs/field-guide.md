@@ -12,7 +12,7 @@ Search covers places, huts, campsites and tracks. Try `Taupo` for Taupō or past
 
 ## Plan a walk
 
-1. Choose **Plan a route** and tap a start and destination. Or open a destination first, choose **Plan to here** and set a start. Search can add a point while you plan.
+1. Choose **Plan a route** and tap a start and destination. Or open a place first. On Android choose **Plan from here**, then switch to **To** if the walk ends there. On the web choose **Plan to here** and set a start. Search can add a point while you plan.
 2. The default follows mapped tracks and roads. Dashed sections join points directly. Check each leg, especially connectors, ferry crossings, reported closures and places where the local walking network has no coverage.
 3. Tap a numbered point or open it from the list. Move it, add a point after it, name it, remove it or change how the previous leg reaches it. Undo reverses the last edit. You can also reverse the route or close it into a loop.
 4. Open the elevation profile and move along it to locate a slope on the map. The time estimate is based on route geometry and available heights. It cannot account for weather, river conditions or your party’s pace. Check the source, coverage and datum before comparing heights.

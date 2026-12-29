@@ -68,35 +68,6 @@ class SearchPlanningTest {
         choose(text)
     }
 
-    @Test fun destinationFirstUsesOrdinaryRoadLegsAndKeepsTheDestinationLabel() {
-        val c = launch()
-        rule.onNodeWithTag("search").performTextInput("Wanganui")
-        choose("Whanganui")
-        choose("Plan to here")
-        assertEquals(Route.PlanTo(town, "Whanganui"), c.state!!.route)
-        rule.onNodeWithTag("start-search").performTextInput("-39.92,175.04")
-        choose("From -39.920000, 175.040000")
-        val plan = c.state!!.plan!!
-        assertEquals(Route.Plan, c.state!!.route)
-        assertEquals(listOf(LatLon(-39.92, 175.04), town), plan.points)
-        assertEquals("Whanganui", plan.pointNames[1])
-        assertTrue(plan.follow)
-        rule.assertTouchTargets()
-    }
-
-    @Test fun cancellingAStartDoesNotReplaceTheDestinationOrCreateADraft() {
-        val c = launch()
-        rule.onNodeWithTag("search").performTextInput("Wanganui")
-        choose("Whanganui")
-        choose("Plan to here")
-        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        rule.waitForIdle()
-        assertTrue(c.state!!.route is Route.Pin)
-        assertNull(c.state!!.plan)
-        choose("Plan from here")
-        assertEquals(listOf(town), c.state!!.plan!!.points)
-    }
-
     @Test fun searchAddsNamedPointsAndUndoRedoPreserveThemOnANarrowPhone() {
         val c = launch()
         rule.onNodeWithText("Plan a route").performClick()

@@ -194,7 +194,7 @@ fun MapSheet(
         // sheet put the only result behind the keyboard and jumped on every letter.
         val ime = WindowInsets.ime
         val typing by remember(ime, density, navPx) { derivedStateOf { ime.getBottom(density) > navPx } }
-        val searching = stack.last() == Route.Home || stack.last() == Route.FindPoint || stack.last() is Route.PlanTo || stack.last() is Route.Lookup || stack.last() is Route.EditPlace || stack.last() is Route.Yours
+        val searching = stack.last() == Route.Home || stack.last() == Route.FindPoint || stack.last() is Route.Lookup || stack.last() is Route.EditPlace || stack.last() is Route.Yours
         val fitH = if (typing && searching) h - topLimitPx else min(contentRaw + chrome, h - topLimitPx)
         // The side panel has its own column. On a short landscape phone a
         // half-screen stop can fit just the title, with every row out of reach.

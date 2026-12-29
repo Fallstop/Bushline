@@ -70,7 +70,7 @@ fun ColumnScope.SharedDocPage(link: GeoLink.Doc, actions: ShellActions, live: Li
 
 @Composable
 internal fun ColumnScope.SharedDocResult(
-    link: GeoLink.Doc, live: LiveUi, actions: ShellActions, picking: Boolean, done: () -> Unit,
+    link: GeoLink.Doc, live: LiveUi, actions: ShellActions, done: () -> Unit,
     onPick: ((LatLon, String?, Boolean) -> Unit)?,
 ) {
     val hit = resolve(link, live)
@@ -78,7 +78,7 @@ internal fun ColumnScope.SharedDocResult(
     Section("Shared DOC link")
     if (hit == null || kind == null) {
         Note(unavailable(link, live))
-        if (!picking) link.hint?.let { at ->
+        if (onPick == null) link.hint?.let { at ->
             ListRow("Show shared coordinates", Exchange.coordinates(at), null, {
                 done()
                 actions.update { it.open(Route.Pin(at)) }
@@ -87,18 +87,12 @@ internal fun ColumnScope.SharedDocResult(
         }
         return
     }
-    if (picking && (kind == DocKind.Track || kind == DocKind.Walk)) {
+    if (onPick != null && (kind == DocKind.Track || kind == DocKind.Walk)) {
         Note("This link opens a whole track. Choose a single point to add to your route.")
         return
     }
     ListRow(hit.name, "DOC ${kind.label} · ${Exchange.coordinates(hit.at)}", null, {
         done()
-        if (!picking) showResult(hit, actions, live)
-        else if (onPick != null) onPick(hit.at, hit.name, true)
-        else {
-            actions.update { it.back() }
-            actions.addPoint(hit.at, hit.name, true)
-            actions.command(MapCommand.CenterOn(hit.at.lat, hit.at.lon))
-        }
+        if (onPick == null) showResult(hit, actions, live) else onPick(hit.at, hit.name, true)
     }, leading = { KindMark(kind) }, divider = false)
 }

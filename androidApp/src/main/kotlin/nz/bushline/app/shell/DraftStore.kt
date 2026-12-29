@@ -29,6 +29,7 @@ class DraftStore(private val file: File, private val disk: DurableFiles = Durabl
             out.writeLong(draft.baseUpdated ?: -1)
             out.writeUTF(draft.sourceTrack.orEmpty())
             out.writeBoolean(draft.reversed)
+            out.writeBoolean(draft.arriving)
             out.writeUTF(draft.name)
             out.writeBoolean(draft.follow)
             out.writeInt(draft.legModes.size)
@@ -54,6 +55,7 @@ class DraftStore(private val file: File, private val disk: DurableFiles = Durabl
                 val revision = input.readLong()
                 val track = if (version >= 2) input.readUTF().ifEmpty { null } else null
                 val reversed = version >= 2 && input.readBoolean()
+                val arriving = version >= 4 && input.readBoolean()
                 val base = if (id.isEmpty()) PlanDraft() else {
                     val route = routes.firstOrNull { it.id == id && it.updatedMillis == revision } ?: return null
                     PlanMath.editDraft(open(route))
@@ -80,13 +82,13 @@ class DraftStore(private val file: File, private val disk: DurableFiles = Durabl
                 require(input.read() == -1)
                 for (i in PlanMath.pinned(base)) require(points.getOrNull(i) == base.points[i])
                 base.copy(name = name, points = points, follow = follow, pointNames = labels, legModes = modes,
-                    sourceTrack = track.takeIf { id.isEmpty() }, reversed = reversed)
+                    sourceTrack = track.takeIf { id.isEmpty() }, reversed = reversed, arriving = arriving)
             }
         }
     }
 
     private companion object {
-        const val VERSION = 3
+        const val VERSION = 4
         const val MAX_POINTS = 100_000
     }
 }
@@ -94,4 +96,5 @@ class DraftStore(private val file: File, private val disk: DurableFiles = Durabl
 /** Selecting a point, panning and opening tools do not write to storage. */
 internal fun sameDraft(a: PlanDraft?, b: PlanDraft?) = a === b || (a != null && b != null &&
     a.routeId == b.routeId && a.baseUpdated == b.baseUpdated && a.name == b.name && a.follow == b.follow &&
-    a.sourceTrack == b.sourceTrack && a.reversed == b.reversed && a.points == b.points && a.pointNames == b.pointNames && a.legModes == b.legModes)
+    a.sourceTrack == b.sourceTrack && a.reversed == b.reversed && a.arriving == b.arriving && a.points == b.points &&
+    a.pointNames == b.pointNames && a.legModes == b.legModes)

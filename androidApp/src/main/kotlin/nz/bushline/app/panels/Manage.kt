@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -172,7 +173,7 @@ internal fun <T> InlineChoices(options: List<T>, selected: T, label: (T) -> Stri
     Row(modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
         options.forEach { s ->
             val on = s == selected
-            Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).selectable(on, role = Role.RadioButton) { onSelect(s) }
+            Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).selectable(on, role = Role.RadioButton) { onSelect(s) }
                 .drawBehind {
                     if (on) {
                         val y = size.height - 9.dp.toPx()

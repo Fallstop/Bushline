@@ -113,12 +113,16 @@ object UserOverlays {
 
     /** Owned by the visible route. Closing it releases large GPX strings and every leg immediately. */
     class RouteGeometry {
-        private var lastPlan: Triple<List<Leg>, List<LatLon>, String>? = null
+        private data class Drawn(val legs: List<Leg>, val waypoints: List<LatLon>, val arriving: Boolean, val json: String)
+        private var last: Drawn? = null
         private var features = java.util.IdentityHashMap<Leg, String>()
 
-        /** A new tap only serializes new legs. No copying of Pt lists or per-vertex strings. */
-        @Synchronized fun draw(legs: List<Leg>, waypoints: List<LatLon>): String {
-            lastPlan?.let { (l, w, json) -> if (l === legs && w == waypoints) return json }
+        /**
+         * A new tap only serializes new legs. No copying of Pt lists or per-vertex strings.
+         * The first waypoint is the start, unless it is the only one and the plan is [arriving] there.
+         */
+        @Synchronized fun draw(legs: List<Leg>, waypoints: List<LatLon>, arriving: Boolean = false): String {
+            last?.let { if (it.legs === legs && it.waypoints == waypoints && it.arriving == arriving) return it.json }
             val next = java.util.IdentityHashMap<Leg, String>(legs.size)
             val items = ArrayList<String>(legs.size + waypoints.size)
             for ((index, leg) in legs.withIndex()) {
@@ -132,9 +136,9 @@ object UserOverlays {
                 // On a loop the start is also the finish. Keep marker 1
                 // legible and tappable, and both entries in the point list.
                 if (i > 0 && i == waypoints.lastIndex && p == waypoints.first()) return@forEachIndexed
-                items.add(feature("""{"n":${i + 1},"role":"${if (i == 0) "start" else "via"}"}""", point(p)))
+                items.add(feature("""{"n":${i + 1},"role":"${if (i == 0 && !arriving) "start" else "via"}"}""", point(p)))
             }
-            return collection(items).also { lastPlan = Triple(legs, waypoints, it) }
+            return collection(items).also { last = Drawn(legs, waypoints, arriving, it) }
         }
 
     }

@@ -87,6 +87,24 @@ class MapFocus(
         m.setLatLngBoundsForCameraTarget(if (enabled) LatLngBounds.from(region.north, region.east, region.south, region.west) else null)
     }
 
+    /** A fit asked for only if something is out of sight. When nothing is, the map and the lock on your position stay. */
+    fun needed(m: MapLibreMap, request: MapCommand): Boolean {
+        val points = (request as? MapCommand.Frame)?.unlessShown.orEmpty()
+        val view = viewport
+        if (points.isEmpty() || view == null) return true
+        val p = m.cameraPosition.padding ?: DoubleArray(4)
+        val shown = points.all {
+            val at = m.projection.toScreenLocation(LatLng(it.lat, it.lon))
+            onMap(at.x, at.y, view.width, view.height, p)
+        }
+        if (!shown) release()
+        return !shown
+    }
+
+    /** On the map itself, clear of the sheet and the instruments. */
+    internal fun onMap(x: Float, y: Float, width: Int, height: Int, p: DoubleArray): Boolean =
+        x >= p[0] && x <= width - p[2] && y >= p[1] && y <= height - p[3]
+
     /** A late result cannot override a gesture, another point, or a newer fit of the same bounds. */
     fun accept(request: MapCommand): MapCommand? {
         val c = if (request is MapCommand.Refine) {
@@ -249,6 +267,7 @@ fun CameraDriver(map: MapLibreMap?, commands: Flow<MapCommand>, focus: MapFocus)
     LaunchedEffect(map, commands, focus) {
         val m = map ?: return@LaunchedEffect
         commands.collect { request ->
+            if (!focus.needed(m, request)) return@collect
             val c = focus.accept(request) ?: return@collect
             when (c) {
                 is MapCommand.Refine -> return@collect // resolved by accept()

@@ -234,7 +234,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _state.first { s -> when (s.route) {
                 Route.Home -> s.detent != Detent.Peek || s.query.isNotEmpty() || s.focusSearch
-                Route.About, Route.Offline, Route.FindPoint, is Route.PlanTo, is Route.Lookup -> true
+                Route.About, Route.Offline, Route.FindPoint, is Route.Lookup -> true
                 else -> false
             } }
             graph.places.request()
@@ -294,7 +294,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun command(c: MapCommand) {
-        if (c is MapCommand.Frame || c is MapCommand.CenterOn || c is MapCommand.ZoomBy) releaseCamera()
+        if ((c is MapCommand.Frame && c.unlessShown.isEmpty()) || c is MapCommand.CenterOn || c is MapCommand.ZoomBy) releaseCamera()
         commandChannel.trySend(c)
     }
 

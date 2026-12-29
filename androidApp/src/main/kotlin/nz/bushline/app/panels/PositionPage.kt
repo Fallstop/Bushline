@@ -27,6 +27,7 @@ import nz.bushline.app.shell.PageNav
 import nz.bushline.app.shell.PeekArea
 import nz.bushline.app.shell.ShellActions
 import nz.bushline.app.shell.ShellState
+import nz.bushline.app.shell.YOUR_POSITION
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
@@ -77,7 +78,7 @@ fun ColumnScope.PositionPage(state: ShellState, actions: ShellActions, live: Liv
         ActionButton("Record a walk", Icons.Walk, onClick = actions.live.recordWalk, modifier = Modifier.testTag("position-record"))
     }
     val fix = loc.fix
-    if (fix != null && live.isFresh(fix)) PointActions("My position", fix.point, actions, position = true) {
+    if (fix != null && live.isFresh(fix)) PointActions("My position", fix.point, actions, point = YOUR_POSITION) {
         newPlace("Where I was, ${Formats.time(System.currentTimeMillis())}", fix.point)
     }
     if (fix != null) {
