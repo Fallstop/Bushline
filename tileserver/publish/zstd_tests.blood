@@ -1,0 +1,64 @@
+namespace tiles
+
+/// A frame with `text` as it is, that asks for a window of 2 to the power of `log` and says its size or does not.
+priv fn plain_frame(log: u8, text: str, sized: bool = true) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(b"\x28\xb5\x2f\xfd")
+    out.push_byte(if sized { 0x80 } else { 0 })
+    out.push_byte((log - 10) << 3)
+    if sized { out.push_u32_le(text.len().to_u32()) }
+    let block = text.len().to_u32() << 3 | 1
+    for i in 0u32..3 { out.push_byte((block >> (8 * i) & 255).to_u8()) }
+    out.push_str(text)
+    out.into_vec()
+}
+
+test "zstd files that clients could not use" {
+    let good = std.compress.zstd.compress(TRACKS)
+    assert zstd_fault(good, TRACKS) is .None && zstd_fault(plain_frame(23, "text"), "text") is .None
+    let (twice, longer, first) = (good.clone(), good.clone(), b"\x50\x2a\x4d\x18\0\0\0\0".to_vec())
+    twice.push_bytes(std.compress.zstd.compress(""))
+    longer.push(0)
+    first.push_bytes(good)
+    for (packed, why) in [
+        (std.compress.gzip.compress(TRACKS), "is not zstd"), ([], "is not zstd"), (good.view_of()[..good.len() - 1].to_vec(), "is not zstd"), (first, "is not zstd"),
+        (twice, "has more than one frame"), (longer, "has more than one frame"), (plain_frame(24, TRACKS), "needs a window of 16777216 bytes"),
+        (std.compress.zstd.compress(HUTS), "does not say that"), (plain_frame(20, TRACKS, false), "does not say that"), (plain_frame(20, swap(TRACKS, "A", "B")), "holds something else"),
+    ] {
+        let said = zstd_fault(packed, TRACKS) ?? "nothing"
+        assert said.starts_with(why)
+    }
+}
+
+/// Have the file hold these bytes, or be gone if there are none.
+priv fn have_file(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !bytes.is_empty() { std.sys.Fs.write_atomic(path, bytes)? } else if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+}
+
+test "a dataset is published as zstd too when there is such a file, and else that is said" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
+        let dir = std.os.temp_dir("/tmp", "tiles")?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let _ = fixture_layers(dir)?
+        let config = dataset_files(dir, TRACKS, "")?
+        let place = (Named { kind: .Zstd, tag: Tag.of(TRACKS) }).path(dir)
+        std.sys.Fs.write_atomic("$dir/huts.geojson.zst", std.compress.zstd.compress(HUTS))?
+        // Nothing, the tracks packed in two ways, and what is neither.
+        let forms: Vec<Vec<u8>> = [[], std.compress.zstd.compress(TRACKS), plain_frame(20, TRACKS), b"damaged".to_vec()]
+        // Which is beside the file, which the store has before and which after.
+        for (beside, before, after) in [(0u64, 0u64, 0u64), (1, 0, 1), (0, 1, 1), (2, 1, 1), (2, 3, 2), (0, 3, 0)] {
+            have_file("$dir/tracks.geojson.zst", forms[beside])?
+            have_file(place, forms[before])?
+            provide { std.sys.Stdio.Capture } {
+                assemble(dir, dataset_order("r$beside$before", dir, [config.clone()]))?
+                let said = std.sys.Stdio.Capture.stderr_text()?
+                assert said.is_empty() == (after != 0) && !said.contains("huts")
+                if after == 0 { assert said.contains("there is no $dir/tracks.geojson.zst, so ") && said.contains("dataset_zstd.py store $dir") }
+            }
+            assert (std.sys.Fs.read(place) ?? []) == forms[after]
+        }
+        std.sys.Fs.write_atomic("$dir/tracks.geojson.zst", std.compress.zstd.compress(HUTS))?
+        assert fixture_says(dir, dataset_order("bad", dir, [config])).starts_with("dataset file $dir/tracks.geojson.zst does not say that")
+        assert !std.sys.Fs.exists("$dir/releases/bad")?
+    }
+}

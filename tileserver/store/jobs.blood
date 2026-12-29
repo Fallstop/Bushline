@@ -8,6 +8,8 @@ pub enum Need {
     Gzip { body: u32 }
     /// A whole-object file.
     Object { name: Named, size: u64 }
+    /// A dataset's file as zstd, by the hash of what is in it.
+    Zstd { content: Tag }
     /// An archive to look tiles up in, with its header and root directory.
     Archive { tag: Tag, size: u64 }
     Leaf { file: u32, tag: Tag, place: Section, compression: Compression }
@@ -25,6 +27,7 @@ pub enum Work {
     Live { path: str }
     Gzip { bytes: Vec<u8> }
     Object { path: str, size: u64 }
+    Zstd { path: str }
     Archive { path: str, size: u64 }
     Leaf { fd: i32, place: Section, compression: Compression }
     Warm { fd: i32, place: Section }
@@ -42,6 +45,8 @@ pub enum Outcome {
     /// Empty when gzip does not make the body smaller.
     Gzip { bytes: Vec<u8>, tag: Tag }
     Object { fd: i32 }
+    /// The size and the hash of the file itself.
+    Zstd { fd: i32, file: Sealed }
     Archive { fd: i32, header: Header, root: Vec<Entry> }
     Leaf { entries: Vec<Entry> }
     Warm
@@ -96,6 +101,14 @@ priv fn Work.run(move work: Work, mut scratch: std.bytes.Bytes) -> Outcome needs
             .Gzip { bytes: move packed, tag }
         },
         .Object { path, size } => .Object { fd: open_sized(path, size)? },
+        .Zstd { path } => {
+            let fd = std.os.into_raw(move std.sys.Fs.open(path, .Read)?)
+            let held = std.os.from_raw(fd)
+            defer { let _ = std.os.into_raw(move held) }
+            errdefer std.sys.Fs.close_quiet(move std.os.from_raw(fd))
+            let bytes = std.sys.Fs.size(held)?
+            .Zstd { fd, file: Sealed { bytes, sha256: hash_part(fd, Section { at: 0, length: bytes }, mut scratch)? } }
+        },
         .Archive { path, size } => {
             let fd = open_sized(path, size)?
             let held = std.os.from_raw(fd)
@@ -115,11 +128,7 @@ priv fn Work.run(move work: Work, mut scratch: std.bytes.Bytes) -> Outcome needs
             read_parts(fd, place, mut scratch, { _ => () })?
             .Warm
         },
-        .Tile { fd, place } => {
-            let hash = std.crypto.Sha256.new()
-            read_parts(fd, place, mut scratch, { part => hash.update(part) })?
-            .Tile { tag: Tag { digest: hash.finish() } }
-        },
+        .Tile { fd, place } => .Tile { tag: hash_part(fd, place, mut scratch)? },
         .Page { page, fd, header, root } => {
             let file = std.os.from_raw(fd)
             defer { let _ = std.os.into_raw(move file) }
@@ -159,6 +168,12 @@ priv fn read_parts(fd: i32, place: Section, mut scratch: std.bytes.Bytes, each: 
         each(scratch)
         done += n
     }
+}
+
+priv fn hash_part(fd: i32, place: Section, mut scratch: std.bytes.Bytes) -> Tag needs { std.sys.Fs } fails { std.sys.IoError, StoreError } {
+    let hash = std.crypto.Sha256.new()
+    read_parts(fd, place, mut scratch, { part => hash.update(part) })?
+    Tag { digest: hash.finish() }
 }
 
 priv fn open_sized(path: str, size: u64) -> i32 needs { std.sys.Fs } fails { std.sys.IoError, StoreError } {

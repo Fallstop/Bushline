@@ -1,13 +1,14 @@
 namespace tiles
 
 @derive(Copy, Eq, Show)
-pub enum Mime { Json, Pmtiles, Gzip, Avif, Png, Webp, Mvt, TileInfo }
+pub enum Mime { Json, Pmtiles, Gzip, Zstd, Avif, Png, Webp, Mvt, TileInfo }
 
 priv fn Mime.text(m: Mime) -> str {
     match m {
         .Json => "application/json",
         .Pmtiles => "application/vnd.pmtiles",
         .Gzip => "application/gzip",
+        .Zstd => "application/zstd",
         .Avif => "image/avif",
         .Png => "image/png",
         .Webp => "image/webp",

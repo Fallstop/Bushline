@@ -72,7 +72,7 @@ priv fn fixture_order(release: str, configs: Vec<str>) -> Assembly {
 }
 
 /// Why the release cannot be made, or nothing if it was.
-priv fn fixture_says(store: str, order: Assembly) -> str needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn fixture_says(store: str, order: Assembly) -> str needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
     try {
         assemble(store, order)?
         ""

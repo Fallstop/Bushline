@@ -18,13 +18,13 @@ priv fn gc_alone(store: str, delete: bool) -> Swept needs { std.sys.Fs, std.sys.
     ensure(age >= SETTLE_SECONDS, "current.json changed ${age}s ago; wait ${SETTLE_SECONDS}s so in-flight reads drain")?
     let (snapshot, _) = Snapshot.current(store)?
     let swept = Swept { files: 0, bytes: 0 }
-    for kind in [Kind.Archive, Kind.Dataset, Kind.Photo] {
-        for entry in gc_list("$store/${kind.dir()}")? {
-            let needed = Named.of(entry.name) is .Some(object) && object.kind == kind && snapshot.objects.contains(object)
+    for dir in [Kind.Archive.dir(), Kind.Dataset.dir(), Kind.Photo.dir()] {
+        for entry in gc_list("$store/$dir")? {
+            let needed = Named.of(entry.name) is .Some(object) && object.kind.dir() == dir && snapshot.needs_object(object)
             if needed || !(entry.kind is .File) { continue }
-            let path = "$store/${kind.dir()}/${entry.name}"
+            let path = "$store/$dir/${entry.name}"
             gc_count(path, entry.kind, mut swept)?
-            gc_say(delete, "${kind.dir()}/${entry.name}")?
+            gc_say(delete, "$dir/${entry.name}")?
             if delete { std.sys.Fs.remove(path)? }
         }
     }

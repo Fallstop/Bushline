@@ -12,7 +12,9 @@ test "gc finds and removes what no release needs, once the last change has settl
         let next = dataset_order("two", dir, [])
         next.retained = ["one"]
         assemble(dir, next)?
-        let kept = Snapshot.current(dir)?.0.objects.keys()
+        let served = Snapshot.current(dir)?.0
+        let kept = served.objects.keys()
+        for content in served.contents.items_view() { std.sys.Fs.write_atomic((Named { kind: .Zstd, tag: content }).path(dir), "small")? }
         let soon = try { let _ = gc(dir, true)?; "" } catch { StoreError { what, .. } => what, e => fail e }
         assert soon.starts_with("current.json changed ") && soon.ends_with("s ago; wait 600s so in-flight reads drain")
         fixture_age("$dir/current.json")?
@@ -21,9 +23,15 @@ test "gc finds and removes what no release needs, once the last change has settl
         let ones = "1".repeat(64)
         std.sys.Fs.write_atomic("$dir/objects/$ones.pmtiles", "stray")?
         std.sys.Fs.write_atomic("$dir/dataset-objects/$ones.geojson.gz", "12")?
+        std.sys.Fs.write_atomic("$dir/dataset-objects/$ones.geojson.zst", "12345")?
         std.sys.Fs.write_atomic("$dir/media-objects/$ones.avif", "123")?
         // The hash of an object in use, but not in its folder.
         std.sys.Fs.write_atomic("$dir/objects/$a.avif", "1234")?
+        // Nor is a zstd file named after the gzip one, and one that was not finished has no name that counts.
+        let huts = Tag.of(std.compress.gzip.compress_level(HUTS, 9)).hash()
+        assert std.sys.Fs.exists("$dir/dataset-objects/$huts.geojson.gz")?
+        std.sys.Fs.write_atomic("$dir/dataset-objects/$huts.geojson.zst", "123456")?
+        std.sys.Fs.write_atomic("$dir/dataset-objects/.${Tag.of(HUTS).hash()}.geojson.zst.x", "1234567")?
         std.sys.Fs.make_dir_all("$dir/releases/zero/layers/x")?
         std.sys.Fs.write_atomic("$dir/releases/zero/layers/x/cells.json", "{}")?
         std.sys.Fs.write_atomic("$dir/releases/zero/release.json", "{ }")?
@@ -31,9 +39,11 @@ test "gc finds and removes what no release needs, once the last change has settl
         // Links count and go as what they are, wherever they lead.
         std.os.symlink("nowhere", "$dir/releases/zero/broken")?
         std.os.symlink("../one", "$dir/releases/zero/one")?
-        for delete in [false, true] { assert gc(dir, delete)? == Swept { files: 8, bytes: 32 } }
+        for delete in [false, true] { assert gc(dir, delete)? == Swept { files: 11, bytes: 50 } }
         assert gc(dir, true)? == Swept { files: 0, bytes: 0 }
         assert std.sys.Fs.list("$dir/releases")?.map({ e => e.name.clone() }) == ["one", "two"]
+        assert served.contents.len() == 2
+        for content in served.contents.items_view() { assert std.sys.Fs.exists((Named { kind: .Zstd, tag: content }).path(dir))? }
         for object in kept { assert Tag.of(std.sys.Fs.read(object.path(dir))?) == object.tag }
         assert Snapshot.current(dir)?.0.objects.len() == kept.len()
     }

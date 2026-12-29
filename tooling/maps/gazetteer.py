@@ -20,6 +20,8 @@ import urllib.request
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import dataset_zstd
+
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "data/gazetteer"
 LOCKS = Path(__file__).resolve().parent / "lock"
@@ -162,6 +164,7 @@ def write_outputs(lock):
     config = {"id": "places", "name": "NZ Gazetteer place names", "snapshotDate": date,
               "attribution": attribution(date), "sources": [source],
               "files": [{"id": "places", "path": str(out / "places.geojson")}]}
+    dataset_zstd.beside(f["path"] for f in config["files"])
     (out / "dataset.json").write_text(json.dumps(config, ensure_ascii=False, indent=1) + "\n")
     return {"sha256": sha(body), "bytes": len(body), **counts}
 

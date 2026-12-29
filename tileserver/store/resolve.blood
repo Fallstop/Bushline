@@ -68,13 +68,15 @@ priv fn Store.json(s: Store, ask: Ask, body: u32, keeping: Keeping) -> Step {
 }
 
 priv fn Store.object(mut s: Store, ask: Ask, name: Named, given: Given) -> Step needs { std.sys.Fs } {
-    let size = s.snapshot.objects.get_cloned(name) ?? return .Ready(Answer.error(404))
-    if s.objects.get_cloned(name) is .Some(h) && s.files.intact(h.file, size) {
+    if !s.snapshot.needs_object(name) { return .Ready(Answer.error(404)) }
+    let size = s.snapshot.objects.get_cloned(name)
+    if s.objects.get_cloned(name) is .Some(h) && s.files.intact(h.file, size ?? h.what.bytes) {
         s.tick += 1
-        s.objects.insert(name, Handle { file: h.file, used: s.tick })
-        return .Ready(ask.object(name.tag, name.kind.mime(), h.file, size))
+        s.objects.insert(name, Handle { used: s.tick, ..h })
+        return .Ready(ask.object(h.what.sha256, name.kind.mime(), h.file, h.what.bytes))
     }
-    if given is .Missing { .Ready(Answer.error(404)) } else { .Wait(.Object { name, size }) }
+    if given is .Missing { return .Ready(Answer.error(404)) }
+    .Wait(if size is .Some(bytes) { .Object { name, size: bytes } } else { .Zstd { content: name.tag } })
 }
 
 priv fn Store.live_answer(mut s: Store, ask: Ask, given: Given) -> Step needs { std.sys.Fs } fails { std.sys.IoError, StoreError } {
