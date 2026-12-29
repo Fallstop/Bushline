@@ -173,6 +173,8 @@ Gone or not reproduced since the first session:
 
 No violation came from W4's own new code. Notices are read on `Dispatchers.IO`.
 
+2026-12-29, launch alone, 20 s with everything stored: the loading of `libmaplibre.so` (10 reads, one library load) and two untagged sockets. The reads of `MapHost` and `LayerFiles` above are gone.
+
 ## Polish and performance (W9), 2026-11-04
 
 All numbers here are from the **emulator** `Bushline_Test` (Android 16, x86_64, SwiftShader GL, host shared with two other emulators and a coverage worker), not a phone. They compare builds on that one setup. Phone confirmation is pending: the Pixel 9 Pro was back with the user. Live data came from release `2026.11-nz9`/`nz10` on the dev server.
