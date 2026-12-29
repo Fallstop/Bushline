@@ -1,7 +1,9 @@
 // Bushline tile API v1 (docs/tile-api.md), read from this site's own origin:
 // the Worker (and Vite in development) forwards /v1 to the tile server.
 
-import { readFeatures } from './features';
+import { load as loadDecoder, unpack } from '../topo/pkg/topo_unpack.js';
+import { readFeatures } from './features.ts';
+import { runsTopo } from './simd.ts';
 
 export interface Record { id: string; url: string; sha256: string; bytes: number }
 export interface Release { schemaVersion: 1; release: string; published: string; layers: Record[]; datasets?: Record[] }
@@ -94,13 +96,47 @@ export const cells = (l: LayerJson) =>
 /** Frees a buffer that is done with. Left to the garbage collector, tens of megabytes of them outlive the start of a visit. */
 export function free(buffer: ArrayBuffer & { transfer?(length: number): ArrayBuffer }) { buffer.transfer?.(0); }
 
-/** Verify the stored file, then check the decompressed body before reading any features. */
-export async function datasetBody(f: DatasetFile): Promise<ArrayBuffer> {
-  const gz = await verified(f.url, f.sha256, f.bytes, { signal: AbortSignal.timeout(60000) });
-  const plain = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-  free(gz);
+/** Where a server that packs a dataset's files smaller has one: named by its content, all that the record says of it. */
+export const zstdUrl = (f: DatasetFile) => `/v1/o/${f.content.sha256}.geojson.zst`;
+
+/** The decoder needs what the renderer does. A browser without it keeps to gzip. */
+export const readsZstd = runsTopo;
+
+async function checked(f: DatasetFile, plain: ArrayBuffer): Promise<ArrayBuffer> {
   if (plain.byteLength !== f.content.bytes || (await sha256(plain)) !== f.content.sha256) throw new Error(`${f.id}: content does not match`);
   return plain;
+}
+
+/** What a file from `zstdUrl` holds, which is all that says whether it is the right one. */
+export const fromZstd = async (f: DatasetFile, frame: ArrayBuffer) => checked(f, await unpack(new Uint8Array(frame), f.content.bytes));
+
+async function fromGzip(f: DatasetFile, init?: RequestInit) {
+  const gz = await verified(f.url, f.sha256, f.bytes, { signal: AbortSignal.timeout(60000), ...init });
+  const plain = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  free(gz);
+  return checked(f, plain);
+}
+
+/** The file as zstd, or nothing where the server has none. */
+async function zstd(f: DatasetFile) {
+  if (!readsZstd()) return;
+  loadDecoder().catch(() => {}); // Alongside the file. `fromZstd` hears of a failure.
+  const url = zstdUrl(f), res = await fetch(url, { signal: AbortSignal.timeout(60000) });
+  if (res.status === 404) return;
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  const frame = await res.arrayBuffer();
+  const plain = await fromZstd(f, frame);
+  free(frame);
+  return plain;
+}
+
+/**
+ * The content of a dataset's file, checked before anything is read from it. A gzip that this browser has already, from an
+ * earlier visit or for offline use, is never fetched again as zstd.
+ */
+export async function datasetBody(f: DatasetFile): Promise<ArrayBuffer> {
+  const kept = await fromGzip(f, { cache: 'only-if-cached', mode: 'same-origin' }).catch(() => undefined);
+  return kept ?? (await zstd(f)) ?? fromGzip(f);
 }
 
 /** An entry for each feature of a file, read in batches. */

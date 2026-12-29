@@ -12,6 +12,7 @@ export async function checkReference({page, ready, link, tiles, shot, click}) {
   const doc = await desc('doc'), guide = await desc('doc-guide');
   const walk = (await features(guide.files.find(f => f.id === 'walks'))).find(f => f.properties.name === 'Milford Track');
   const huts = doc.files.find(f => f.id === 'huts');
+  const sent = f => '/v1/o/' + f.content.sha256 + '.geojson.zst';
   const hut = (await features(huts)).find(f => f.properties.name === 'Clinton Hut');
   const go = id => page.goto(link.replace('/#', '/?doc=' + encodeURIComponent(id) + '#'));
   // Fail a search while a result is pending, without affecting MapLibre or the trip.
@@ -69,16 +70,16 @@ export async function checkReference({page, ready, link, tiles, shot, click}) {
   await click('Retry DOC guide');
   await page.getByRole('heading', {name: 'Milford Track', exact:true}).waitFor();
   assert.equal(counts.get(record('doc-guide').url), 2);
-  for (const f of doc.files) assert.equal(counts.get(f.url), 1);
+  for (const f of doc.files) assert.equal(counts.get(sent(f)), 1);
   counts.clear();
-  broken = huts.url;
+  broken = sent(huts);
   await go(hut.id);
   await ready();
   await page.getByRole('heading', {name: 'DOC map data unavailable'}).waitFor();
   broken = null;
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await page.getByRole('heading', {name: 'Clinton Hut', exact:true}).waitFor();
-  for (const f of doc.files) assert.equal(counts.get(f.url), f === huts ? 2 : 1);
+  for (const f of doc.files) assert.equal(counts.get(sent(f)), f === huts ? 2 : 1);
   // Topo already names the hut. Its live, tappable DOC point must survive
   // while the second label is hidden, including after a basemap change.
   const hutLabel = visibility => page.waitForFunction(expected => {
@@ -112,7 +113,7 @@ export async function checkReference({page, ready, link, tiles, shot, click}) {
   assert.equal(await input.inputValue(), 'Milford Track');
   assert.equal(counts.get(record('places').url), 2);
   assert.equal(counts.get(record('doc-guide').url), 1);
-  for (const f of doc.files) assert.equal(counts.get(f.url), 1);
+  for (const f of doc.files) assert.equal(counts.get(sent(f)), 1);
   console.log('PASS guide retry, reconnect, partial search, working layers retained');
   await page.evaluate(() => { window.breakSearch = true; window.existingMap = window.__map; });
   await input.fill('Clinton Hut');

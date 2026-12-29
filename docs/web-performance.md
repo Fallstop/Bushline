@@ -325,6 +325,45 @@ Differences against the build without it, median of the pairs with its 95% inter
 | MapLibre's worker made early on views of Topo as well | 7 | Picture 53 ms later on 4G [-8, 70] |
 | MapLibre's worker script asked for in `index.html` | 7 | Country: first paint 100 ms later [64, 188], picture 200 later than from the app's code |
 
+## DOC's data as zstd
+
+2026-12-29. DOC's data and the place names, eight files of GeoJSON, come as zstd where the tile server has them so
+([tile-api.md](tile-api.md)). At level 19 they are 3.92 MB instead of 5.97 as gzip, and a first visit downloads 5.29 MB
+instead of 7.31. Measured as [above](#loading-measured-again), builds in turns, load average 3 to 19. "Ready" is when
+the data worker can use the file. Medians, ms, and the median of the paired differences with its 95% interval.
+
+| View, window, link (pairs) | Tracks ready | Place names ready | Guide ready |
+| --- | ---: | ---: | ---: |
+| Country, phone, 4G (8) | 3,160 / 2,677 | 6,711 / 5,580 | 8,403 / 6,308 |
+| | -487 [-501, -437] | -1,136 [-1,142, -1,115] | -2,073 [-2,128, -2,060] |
+| Country, desktop, 4G (8) | 3,240 / 2,749 | 6,802 / 5,664 | 8,483 / 6,387 |
+| | -497 [-708, -477] | -1,146 [-1,412, -1,131] | -2,081 [-2,318, -2,035] |
+| Topo50, phone, 4G (8) | 4,263 / 3,774 | 8,541 / 7,200 | 10,383 / 8,330 |
+| | -492 [-517, -471] | -1,341 [-1,401, -1,329] | -2,076 [-2,104, -2,052] |
+| Country, desktop, no limit (12) | 282 / 257 | 596 / 508 | 597 / 504 |
+| | -21 [-50, -8] | -95 [-136, -68] | -99 [-137, -75] |
+| Country, phone, no limit (12) | 506 / 542 | 871 / 885 | 871 / 885 |
+| | 12 [-15, 54] | -14 [-59, 26] | -21 [-64, 27] |
+
+The map itself comes as before: on 4G its picture of the country by -3 ms [-12, 11] and the first paint by 0 [-16, 12]
+(13 pairs, phone), and without a limit by -15 [-57, 44] and -4 [-40, 24] (26 pairs).
+
+A page cannot count on the browser to unpack zstd (Chrome 159 has gzip alone for that), so the site brings a decoder:
+Blood's, in a WebAssembly module of its own, fetched with the first file. On the eight real files in Chrome,
+milliseconds to unpack all of them, medians of seven rounds:
+
+| | Data worker | A page's thread slowed four times | To download |
+| --- | ---: | ---: | ---: |
+| Browser's gzip | 86 | 374 | |
+| Blood's zstd | 54 | 260 | 28 kB |
+| fzstd, in JavaScript | 649 | 2,309 | 4 kB |
+
+fzstd would have taken longer over the tracks on a slow phone (0.6 s) than the smaller file saves on 4G. The map's
+module has the same decoder, but is 211 kB, and on a first visit it comes after DOC's data. Fetching the decoder with
+the descriptor of the files, before them, changed nothing (13 pairs on 4G, 26 without a limit).
+
+A gzip that a visitor already has, in the browser's cache or in an offline map, is used and not fetched again as zstd.
+
 ## Once the site is open
 
 Measured on 29 December 2026 in Chrome 159 on the workstation (load average 4 to 30), builds in turn.
@@ -386,9 +425,6 @@ Tried or weighed, and left:
 - **The pack headers are not compressed.** With Brotli 11 Topo50's would be 84 kB instead of 122 and Topo250's 66
   instead of 182: by their size about 30 and 110 ms on 4G. Browsers ask for ranges without compression, so it needs a
   route of its own in the Worker or another form of pack.
-- **DOC data is gzip.** With zstd 19 the tracks would be 935 kB instead of 1,406, the guide's walks 1,578 instead of 2,717
-  and the place names 860 instead of 1,065; with the smaller files, 2.0 MB less on a first visit. The publisher,
-  the server and the app would all have to change.
 - **Pages that a first view does not show** are about a third of the app's own script, some 25 kB compressed.
   Loaded when opened, they would save about 20 ms on 4G and could fail to open without a connection.
 - **The pointers in the HTML itself** would save a round trip. The offline copy of the page is checked against

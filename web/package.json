@@ -17,6 +17,7 @@
     "test:reference": "node scripts/check-trips.mjs --reference-only && node scripts/check-trips.mjs --reference-only --mobile",
     "test:basemaps": "node scripts/check-offline.mjs --basemaps && node scripts/check-offline.mjs --basemaps --mobile",
     "test:offline": "node scripts/check-offline.mjs && node scripts/check-offline.mjs --mobile",
+    "test:datasets": "node scripts/check-offline.mjs --datasets && node scripts/check-offline.mjs --datasets --mobile",
     "test:history": "node scripts/check-trips.mjs --history-only && node scripts/check-trips.mjs --history-only --mobile",
     "test:recovery": "node scripts/check-trips.mjs --recovery-only && node scripts/check-trips.mjs --recovery-only --mobile",
     "test:start": "node scripts/check-trips.mjs --start-only && node scripts/check-trips.mjs --start-only --mobile",
