@@ -253,7 +253,7 @@ The other tables, what each change gave and what was dropped are in
 ## Loading, measured again
 
 2026-12-29. The site before this round (`1e5826bc`) and after it were loaded in turns, in a new order each round,
-on the workstation (24 threads, load average 5 to 30). A local server sent both as the Worker does: HTTP/2 and the
+on the workstation (24 threads, load average 5 to 40). A local server sent both as the Worker does: HTTP/2 and the
 Brotli copies. "Phone" is the phone profile with the CPU slowed four times. "4G" is a link of 9 Mbit/s
 down and 1.5 up with a round trip of 60 ms, TCP's slow start, and answers in the order of the priorities the
 browser asks for. The link of `bench.mjs --net fast4g` is as fast, but it only delays each answer.
@@ -262,20 +262,21 @@ browser asks for. The link of `bench.mjs --net fast4g` is as fast, but it only d
 
 | View | Window, link | Pairs | First paint, before / after | Picture, before / after | Difference of the picture, 95% interval |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Country | phone, 4G | 8 | 1,084 / 1,042 | 2,019 / 1,551 | -506 [-626, -238] |
-| Country | desktop, 4G | 6 | 916 / 864 | 3,411 / 1,479 | -1,923 [-2,012, -371] |
+| Country | phone, 4G | 40 | 1,096 / 1,070 | 2,057 / 1,571 | -372 [-452, -289] |
+| Country | desktop, 4G | 32 | 864 / 860 | 1,841 / 1,466 | -321 [-1,706, -276] |
 | Country | phone, `fast4g` of the bench | 7 | 1,084 / 1,084 | 2,082 / 1,611 | -394 [-521, -381] |
-| Country | phone, no limit | 8 | 336 / 326 | 788 / 702 | -109 [-128, -67] |
+| Country | phone, no limit | 28 | 414 / 386 | 1,010 / 916 | -109 [-131, -58] |
 | Country | desktop, no limit | 8 | 128 / 132 | 312 / 281 | -29 [-75, 24] |
-| Topo50 | phone, 4G | 9 | 1,008 / 996 | 2,442 / 2,432 | -1 [-23, 25] |
+| Topo50 | phone, 4G | 19 | 1,076 / 1,080 | 2,476 / 2,496 | -1 [-23, 33] |
 | Topo250 | phone, 4G | 4 | 1,018 / 1,028 | 2,817 / 2,818 | 10 [-29, 21] |
-| Topo50 | phone, no limit | 14 | 380 / 382 | 792 / 777 | -50 [-85, 47] |
+| Topo50 | phone, no limit | 31 | 392 / 384 | 799 / 789 | -28 [-62, 26] |
 | Topo250 | phone, no limit | 14 | 368 / 364 | 751 / 753 | 0 [-45, 68] |
 | Topo50 | desktop, no limit | 7 | 164 / 164 | 264 / 265 | -11 [-30, 1] |
 | Topo250 | desktop, no limit | 7 | 152 / 144 | 234 / 227 | -2 [-23, 7] |
 
 So a first visit has its map sooner, and a link to a view of Topo opens as before: nothing was kept that changes it.
-On 4G the country before came in two groups, near 1.8 s and 3.3, which is why its intervals are wide.
+On 4G the country before came in two groups: near 1.8 s, and in a third of the visits (60 of 185) near 3.3. After, none
+of 139 visits was in the second.
 A screenshot of the country in both windows and of Topo50 on the phone is the same to the pixel.
 
 The site as it was before the routing moved to Blood (`3889b8b`) took turns with them in most of these runs. No
@@ -285,21 +286,25 @@ difference between it and `1e5826bc` held from one run to the next.
 
 - **A first visit's map comes before place names and the guide.** Both were asked for as soon as the data started
   when the map opened on the country. Asking for the guide also let go of DOC's layers, which a slow link is meant
-  to hold back until the basemap shows, so in about half of the visits 1.4 MB of tracks went ahead of the script
-  of MapLibre's worker, and the map came after 3.3 s instead of 1.8. Now both wait on every opening.
-  Alone: 267 ms sooner in the median [208, 1,536] (seven pairs, 4G). DOC's tracks now follow the map, at 3.2 s
-  instead of 2.9.
+  to hold back until the basemap shows, so in a third of the visits 1.4 MB of tracks went ahead of the script
+  of MapLibre's worker, and the map came after 3.3 s instead of 1.8. Now both wait on every opening that gets a map.
+  Alone: 190 ms sooner in the median [107, 1,284] (eleven pairs, 4G). DOC's tracks now follow the map, near 3.2 s:
+  285 ms later than before [160, 331] (eighteen pairs). So do vector Topo's renderer, which gets ready in the
+  background, and the answers to a search typed in the first second or two.
 - **That script is asked for with the app's own requests** where MapLibre draws the opening view, not when the map
-  is made. Another 75 ms.
+  is made. Another 51 ms [43, 113] in the same runs.
 - **So are the letters of the map's labels**, which its worker asks for only on reading a tile: 81 ms [55, 104]
   (twelve pairs, 4G), and nothing without a limit on the link.
+- **A lost worker script is fetched again.** When only that script failed, the map stayed empty (or, on a view of
+  Topo, without DOC's layers) until the page was loaded again. Now it is fetched until it arrives and MapLibre starts another
+  worker: after one failure, without a limit on the link, the map is there about a second late.
 - **The credits fetch an index of cells only for a layer with more than one licensor.** OpenStreetMap's is 72 kB and
   names one. A first visit downloads 7.31 MB instead of 7.38, most of it after the map is there.
 
 ### Where the time goes now
 
 - **On 4G a view of Topo is there when its bytes are.** For Topo50 on the phone profile that is 1.97 MB: tiles
-  944 kB, scripts 380, renderer 208, pack header 122, fonts 107, layer descriptions 58.
+  944 kB, scripts 516 (138 of them the workers'), renderer 208, pack header 122, fonts 107, layer descriptions 58.
 - **Without a limit on the link it is the page's thread**, so a warm visit takes as long as a cold one: 780 ms and
   787 for Topo50 on the phone profile, although the service worker had to start for the warm one. Of those 0.8 s,
   running the scripts takes 60 ms, React's first render 150, MapLibre's set-up 100, its style 130 (half of it
@@ -325,8 +330,8 @@ Differences against the build without it, median of the pairs with its 95% inter
   instead of 182: by their size about 30 and 110 ms on 4G. Browsers ask for ranges without compression, so it needs a
   route of its own in the Worker or another form of pack.
 - **DOC data is gzip.** With zstd 19 the tracks would be 935 kB instead of 1,406, the guide's walks 1,578 instead of 2,717
-  and the place names 860 instead of 1,065, 1.8 MB less on a first visit. The publisher, the server and the app
-  would all have to change.
+  and the place names 860 instead of 1,065; with the smaller files, 2.0 MB less on a first visit. The publisher,
+  the server and the app would all have to change.
 - **Pages that a first view does not show** are about a third of the app's own script, some 25 kB compressed.
   Loaded when opened, they would save about 20 ms on 4G and could fail to open without a connection.
 - **The pointers in the HTML itself** would save a round trip. The offline copy of the page is checked against
