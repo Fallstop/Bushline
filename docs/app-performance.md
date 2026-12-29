@@ -263,9 +263,9 @@ the interface again. A reading is now published when it shows as something else:
 
 | In front, nothing touched, a minute | Before | After |
 | --- | --- | --- |
-| Frames of the interface | 65, 65 | 1, 3 |
-| Wake-ups of its render thread | 126, 126 | under 9 |
-| CPU of the process | 1,330, 1,070 ms | 250, 1,100 ms (0.9 s of it the runtime compiling) |
+| Frames of the interface | 65, 65, 64 | 1, 3, 0, 0 |
+| Wake-ups of its render thread | 126, 126, 124 | under 9 |
+| CPU of the process | 1,330, 1,070, 1,200 ms | 250, 1,100, 170, 160 ms (the second soon after an install) |
 
 A phone in the hand still turns the tape as before.
 
