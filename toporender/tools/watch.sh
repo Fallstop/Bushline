@@ -11,9 +11,9 @@
 # --base draws nothing: it makes the base again from the map that is published,
 # and names it in watch.json beside what is there. That takes seconds.
 #
-# The whole country takes about 3 minutes and, with 12 workers, 8 GB of memory.
+# The whole country takes about 3 minutes and, with 12 workers, 7 GB of memory.
 # Environment: TOPO_BUILD (work area), TOPO_PACKS (served directory),
-# WATCH_THREADS (default: half the processors; the heights take 8 besides).
+# WATCH_THREADS (default: half the processors; the heights always take 8).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 build=${TOPO_BUILD:-$HOME/.local/share/bushline/topo-build}/watch
@@ -32,20 +32,16 @@ python() { uv run --project ../tooling/maps --locked python "$@"; }
 
 mkdir -p "$build" "$packs"
 work=$(mktemp -d "$build/work.XXXXXX")
-# The heights may still be at work when something else fails.
-trap 'wait; rm -rf "$work"' EXIT
+trap 'rm -rf "$work"' EXIT
 
 tools/build.sh topo-watch
 if [[ $draw == 1 ]]; then
   mkdir "$work/places" "$work/heights"
-  # Nothing else needs the heights, and they take about as long as all the rest.
-  python ../tooling/maps/watch_heights.py "$work/heights" >"$work/heights.log" &
-  heights=$!
   python ../tooling/maps/watch_places.py "$work/places" --workers "$threads" >"$work/places.log"
+  python ../tooling/maps/watch_heights.py "$work/heights" >"$work/heights.log"
   map=$work/map.tpk
   BLOOD_THREADS=$threads nice ./out/bin/topo-watch build \
     --date "$(date +%F)" --places "$work/places/places.json" -o "$map"
-  wait "$heights"
 else
   map=$packs/$(grep -o 'nz-watch-map-[^"]*\.tpk' "$packs/watch.json")
 fi
