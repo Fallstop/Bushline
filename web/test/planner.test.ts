@@ -65,6 +65,70 @@ test('bad wire lengths fail without accepting a partial route', async () => {
   await assert.rejects(snap(engine, read, { at: a }), RangeError);
 });
 
+test('a search goes on with each tile that comes and fetches none twice', async () => {
+  const held = new Set<number>(), log: string[] = [], slow = Promise.withResolvers<void>();
+  const need = (tiles: number[]) => new Uint8Array(new Uint32Array(tiles.flatMap(id => [id, id * 100, 0, 9])).buffer);
+  // It wants tile 1 and may want 2, then wants 3, then has its way without the slow 2: nothing followed, 0 metres, 0 runs.
+  const engine = { begin() {}, insert(id: number) { held.add(id); }, snap: () => undefined!, step() {
+    log.push([...held].join());
+    if (held.has(3)) return new Uint8Array(14).fill(1, 0, 1);
+    const tiles = held.has(1) ? [2, 3] : [1, 2];
+    return new Uint8Array([0, tiles.length, 0, 0, 0, ...need(tiles)]);
+  } };
+  const reads: number[] = [];
+  const read = async (offset: number) => { reads.push(offset); if (offset === 200) await slow.promise; return new Uint8Array(9); };
+  assert.deepEqual(await follow(engine, read, a, b), direct(a, b));
+  assert.deepEqual(reads, [100, 200, 300]);
+  assert.deepEqual(log, ['', '1', '1,3']);
+  // One that comes after the answer is kept for the next search.
+  slow.resolve();
+  await new Promise(setImmediate);
+  assert.ok(held.has(2));
+});
+
+test('a tile that only might be needed can fail to come', async () => {
+  const held = new Set<number>(), reads: number[] = [];
+  const need = (tiles: number[]) => new Uint8Array([0, tiles.length, 0, 0, 0,
+    ...new Uint8Array(new Uint32Array(tiles.flatMap(id => [id, id * 100, 0, 9])).buffer)]);
+  /** The way goes through the tiles in order, and all of them are asked for from the start. */
+  const through = (tiles: number[]) => ({ begin() {}, insert(id: number) { held.add(id); }, snap: () => undefined!, step() {
+    const left = tiles.filter(id => !held.has(id));
+    return left.length ? need(left) : new Uint8Array(14).fill(1, 0, 1);
+  } });
+  let gone = new Set<number>();
+  const read = async (offset: number) => {
+    reads.push(offset);
+    if (gone.has(offset)) throw new Error('Topo range not saved');
+    return new Uint8Array(9);
+  };
+  // 2 and 3 do not come. The search goes on with 1, and asks for 2 again now that it needs it: this time it is there.
+  gone = new Set([200, 300]);
+  const back = async (offset: number) => {
+    const block = read(offset);
+    if (offset === 100) await block.then(() => { gone = new Set(); });
+    return block;
+  };
+  assert.deepEqual(await follow(through([1, 2, 3]), back, a, b), direct(a, b));
+  assert.deepEqual(reads, [100, 200, 300, 200, 300]);
+  // One that is needed and does not come twice leaves no way, and is not asked for for ever.
+  held.clear(); reads.length = 0;
+  gone = new Set([200, 300]);
+  await assert.rejects(follow(through([1, 2, 3]), read, a, b), /not saved/);
+  assert.deepEqual(reads, [100, 200, 300, 200]);
+});
+
+test('a leg that is no longer wanted leaves the search to the next one', async () => {
+  // One tile more each time, numbered 7, at byte 64 of the file, 9 bytes long.
+  const more = new Uint8Array([0, 1,0,0,0, 7,0,0,0, 64,0,0,0, 0,0,0,0, 9,0,0,0]);
+  let steps = 0, begun = 0, wanted = true;
+  const engine = { begin() { begun++; }, insert() {}, step() { steps++; return more; }, snap: () => more };
+  const read = async () => { if (steps === 3) wanted = false; return new Uint8Array(9); };
+  await assert.rejects(follow(engine, read, a, b, () => wanted), /No longer wanted/);
+  assert.equal(steps, 3);
+  await assert.rejects(follow(engine, read, a, b, () => wanted), /No longer wanted/);
+  assert.equal(begun, 1);
+});
+
 import { docTrip, retained } from '../src/planner/docTrip.ts';
 test('a DOC loop keeps two distinct directions, flags and intermediate vertices when reversed', () => {
   const line: LngLat[] = [a,b,[176.0500,-38.6382],a];

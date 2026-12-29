@@ -244,8 +244,9 @@ On the desktop's phone profile (CPU x4) the picture came after 840 ms instead of
 Topo50, and 46 instead of 55 on Topo250. The module is 0.76 MB instead of 3.40, or 211 kB instead of 878 with
 Brotli 11.
 
-Worse than before: the first paint of a cold visit, by 20 ms on Topo250 and 80 on Topo50, and the workers'
-memory at a first view of Topo250, 74 MB instead of 50. After moving about it is the lower of the two.
+Worse than before: the first paint of a cold visit, by 20 ms on Topo250 and 80 on Topo50. The workers' modules
+also show more memory at a first view of Topo250, 74 MB instead of 50, but about 24 of that is room not yet used,
+which takes none. After moving about it is the lower of the two.
 
 The other tables, what each change gave and what was dropped are in
 [toporender/blood/PERFORMANCE.md](../toporender/blood/PERFORMANCE.md).
@@ -324,6 +325,62 @@ Differences against the build without it, median of the pairs with its 95% inter
 | MapLibre's worker made early on views of Topo as well | 7 | Picture 53 ms later on 4G [-8, 70] |
 | MapLibre's worker script asked for in `index.html` | 7 | Country: first paint 100 ms later [64, 188], picture 200 later than from the app's code |
 
+## Once the site is open
+
+Measured on 29 December 2026 in Chrome 159 on the workstation (load average 4 to 30), builds in turn.
+
+**Moving the map.** No frame of a scripted pan came late, on the desktop profile or on the phone's with the CPU slowed
+four times. Of the page thread's 4.4 ms a frame on Topo250, desktop, unslowed:
+
+| MapLibre | The browser's own | Vector Topo | Garbage collection | The rest |
+| ---: | ---: | ---: | ---: | ---: |
+| 1.76 | 1.05 | 0.85 | 0.26 | 0.49 |
+
+MapLibre also makes nearly all of the garbage, 616 kB a frame; vector Topo makes about 5.
+
+Vector Topo's own time a frame on Topo250, milliseconds, median / 95th percentile / longest, three rounds:
+
+| | Pan over new ground | The same ground again | Zoom |
+| --- | ---: | ---: | ---: |
+| Desktop | 0.2 / 0.8 / 3.2 | 0.2 / 0.7 / 2.9 | 0.4 / 3.4 / 11.0 |
+| Phone's window, CPU slowed four times | 0.7 / 1.9 / 5.2 | 0.6 / 1.7 / 5.7 | 0.7 / 4.1 / 15.3 |
+
+One frame of the zoom came late. Nothing here was worth a change, and the changes below leave these times and the
+pictures as they were.
+
+**Memory.** What the page's process holds to itself, Topo250, five moves and then no touch. Medians of three rounds, MB:
+
+| Before / after | Desktop | Phone's window |
+| --- | ---: | ---: |
+| First view | 352 / 312 | 272 / 300 |
+| After the moves | 386 / 378 | 331 / 321 |
+| 14 s later | 367 / 254 | 313 / 234 |
+| 44 s later | 243 / 163 | 207 / 154 |
+
+The first two rows vary by up to 70 MB from run to run, so they say nothing; the last by less than 10.
+
+- A tile worker that rests for ten seconds opens a fresh instance of the module, but the promise it had waited for at
+  the start held the first one, so its memory, about 80 MB in all, was never freed. Loading the module now answers with
+  nothing.
+- Buffers that a tile worker keeps for the next tile, and the files the data worker has read, are given back when they
+  are done with. An idle worker may not collect its garbage for minutes. In the tile workers 36 MB became 1.5, and
+  in the data worker at the first view it is about half of what it was.
+- The data worker's own objects are now the largest heap, 38 to 60 MB: the DOC data and 45,646 place names.
+
+**Planning a route.** The planner waited for the link a tile at a time. A leg of 102 km took 6.0 s on 4G and takes 1.7,
+and legs over 400 km came to nothing where they now take 4.5 to 5.2 s. The tables are in
+[toporender/NETWORK.md](../toporender/NETWORK.md#in-the-browser).
+
+Tried or weighed, and left:
+
+| What | Why |
+| --- | --- |
+| Workers' memory grown by a page at a time, not 16 MB at first | The process holds the same |
+| Asking for 64 or 128 MB and giving it back, so that the browser collects sooner | No difference |
+| MapLibre with symbols that fade in (`fadeDuration`), which would spare it placing them on every frame | 7% of the page's frame, and labels would look different |
+| Place names packed into one string and arrays | They hold 14 MB. The search would have to be written round it |
+| The browser's own zstd for tile blocks | Under 10% of a detail tile by estimate, and browsers without it would still need the present code |
+
 ## Left alone, and why
 
 - **The pack headers are not compressed.** With Brotli 11 Topo50's would be 84 kB instead of 122 and Topo250's 66
@@ -339,20 +396,3 @@ Differences against the build without it, median of the pairs with its 95% inter
 - **Topo250's tiles are large**: one zoom 9.5 view is 4 to 9 MB (single tiles of 1.0 and 1.6 MB).
   That is the pack's levels and tile size, which belong to the pack's publisher.
 - **Real devices.** Neither the first round nor the last ran anything on a phone. The Blood renderer's figures did.
-
-Two more notes are about the earlier renderer only. They say why it was as large and as slow to start as the
-tables show. For the present one see
-[toporender/blood/PERFORMANCE.md](../toporender/blood/PERFORMANCE.md), which came to the same decision about
-building for size.
-
-- **Its size.** naga (shader translation) was 28% of the module and wgpu-core 21%. `wasm-opt` -O3 and -Oz
-  shrank the raw module 6 and 10% but not its compressed size (Brotli 1,023 and 1,025 kB against 1,011 kB at
-  quality 5). wgpu 30's GL backend could not be handed GLSL made at build time (the passthrough existed in
-  wgpu-hal but was not exposed, and skipped the binding reflection the backend needs), so naga stayed.
-  Building everything for size instead of speed gave 761 kB (`opt-level = "s"`) or 714 kB (`"z"`) against
-  867 kB, and was not taken: over 41 tiles of three views, decoding took 1,910 ms against 1,610 ms (`"s"`,
-  18% more) and 2,590 ms (`"z"`, 60% more), with the layer's time per frame of a pan up 10% and 50% (two
-  quiet rounds each; a third, noisy one agreed in direction). A tenth of a second saved once on a slow
-  link's first visit does not buy slower tiles on every view after it.
-- **Its shader compilation at start** (about 270 ms of a 4x-slowed first frame, 70 ms unslowed): wgpu linked
-  each program and waited for it. That already overlapped the first tiles' download and decoding.

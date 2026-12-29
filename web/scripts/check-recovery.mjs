@@ -51,14 +51,11 @@ export async function checkRecovery({page,link,click,btn,shot,add}) {
     return route.fulfill({status:206,headers:{'content-range':`bytes ${start}-${end}/*`},
       body:Buffer.alloc(Number(end)-Number(start)+1)});
   }
-  let road;
+  let badRoads = true, damaged = 0;
   await page.route('**/topo/*.tnk',route => {
-    const range = route.request().headers().range;
-    if (!road && !range.startsWith('bytes=0-')) {
-      road = range;
-      return damage(route);
-    }
-    return route.fallback();
+    if (!badRoads || route.request().headers().range.startsWith('bytes=0-')) return route.fallback();
+    damaged++;
+    return damage(route);
   });
   await page.route('**/topo/*.tpk',route => {
     const r = route.request();
@@ -96,12 +93,14 @@ export async function checkRecovery({page,link,click,btn,shot,add}) {
   await btn('Find a point').waitFor();
   await add('-38.6239, 176.0691');
   await add('-38.685, 176.07032');
+  await btn('Network unavailable · Retry routing').waitFor();
+  assert.ok(damaged);
+  badRoads = false;
   await click('Network unavailable · Retry routing');
-  assert.ok(road);
   await page.waitForFunction(() => window.__map.getSource('trip-path') && !document.querySelector('button.save-plan')?.disabled);
   assert.equal(await btn('Network unavailable · Retry routing').count(),0);
   assert.match(await page.locator('.plan-head h1').innerText(),/km$/);
-  console.log('PASS damaged routing block replaced on retry');
+  console.log('PASS damaged routing blocks replaced on retry');
   const original = await page.evaluate(() => window.__map.getSource('trip-path').getData());
   assert.ok(original.features.length > 0);
   // Move far enough that no previously cached tile covers the new view.
