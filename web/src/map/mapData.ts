@@ -116,12 +116,13 @@ export function startData(release: api.Release, layer: (kind: DocKind | null) =>
 /**
  * Run `go` once the basemap has its first view in, or after `timeout` ms. Opening on vector Topo
  * that is its first complete view (or that it cannot draw one, or is no longer the basemap);
- * opening on anything else, the map's own tiles having loaded.
+ * opening on anything else, the map's own tiles having loaded. Without a map there is nothing to wait for.
  */
 function afterBasemap(go: () => void, timeout: number) {
   const vector = opensOnVector();
   const settled = () => {
-    const { topoStatus: s, topoError, ready } = useMap.getState();
+    const { topoStatus: s, topoError, ready, error } = useMap.getState();
+    if (error) return true;
     if (!vector) return ready;
     return !!topoError || (s != null && s.state !== 'starting' && s.state !== 'loading') || useApp.getState().basemap !== 'topo';
   };

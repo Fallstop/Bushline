@@ -171,7 +171,7 @@ function nearestOnLines(f: Listed, at: LngLat): LngLat {
 /** Place names wait for the page to ask (`wantPlaces`), so they stay off a slow link while the basemap loads. */
 let placesWanted: () => void;
 const placesGo = new Promise<void>((resolve) => (placesWanted = resolve));
-/** The guide (two megabytes, only for pages and search) waits the same way, for `wantGuide`. */
+/** The guide (three megabytes, only for pages and search) waits the same way, for `wantGuide`. */
 let guideWanted: () => void;
 const guideGo = new Promise<void>((resolve) => (guideWanted = resolve));
 

@@ -63,6 +63,18 @@ export async function checkFirstVisit({ page, site, errors }) {
   await page.unroute(worker);
   console.log('PASS first visit: place names and the guide follow the map');
 
+  // The worker's script alone is lost, which nothing on the page can tell: it is asked for again.
+  let lost = false;
+  await page.route(worker, (route) => {
+    if (lost) return route.fallback();
+    lost = true;
+    return route.abort();
+  });
+  await open();
+  await drawn();
+  await page.unroute(worker);
+  console.log('PASS first visit: the map is drawn although the script of its worker was lost once');
+
   // The network goes once the app's code is in: nothing that failed then is used again.
   for (const url of [worker, release]) await page.route(url, (route) => route.abort());
   await open();
