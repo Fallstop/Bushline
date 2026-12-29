@@ -1,6 +1,7 @@
 package nz.bushline.app.map
 
 import android.content.res.Resources
+import android.graphics.PointF
 import android.graphics.RectF
 import nz.bushline.app.shell.CameraReadout
 import nz.bushline.shared.geo.BoundingBox
@@ -8,7 +9,9 @@ import nz.bushline.shared.geo.LatLon
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
 import org.maplibre.geojson.Point
+import kotlin.math.ceil
 
 /** Feature hit by a tap on the map, resolved to DOC asset IDs. */
 sealed interface MapTap {
@@ -47,6 +50,16 @@ object MapCamera {
         val c = initial ?: CameraReadout(MAINLAND.center, 4.6, 0.0, 0.0)
         focus.setCoverage(m, null, c.target)
         m.cameraPosition = CameraPosition.Builder().target(LatLng(c.target.lat, c.target.lon)).zoom(c.zoom).bearing(c.bearing).build()
+    }
+
+    /**
+     * Where MapLibre puts the camera's target, in the view's pixels. It rounds the view up to whole logical
+     * pixels, so half the view is up to a pixel off, and the map would creep by that with every move of the sheet.
+     */
+    fun middle(view: MapView, pad: MapInsets = MapInsets()): PointF {
+        val ratio = view.pixelRatio
+        fun whole(pixels: Int) = ceil(pixels / ratio) * ratio
+        return PointF((pad.left + whole(view.width) - pad.right) / 2, (pad.top + whole(view.height) - pad.bottom) / 2)
     }
 
     /**

@@ -194,7 +194,7 @@ fun MapHost(
     fun reportIdle(m: MapLibreMap) {
         val readout = MapCamera.readout(m, mapView.pixelRatio)
         val centre = if (mapView.width > 0 && mapView.height > 0) {
-            val p = m.projection.fromScreenLocation(PointF(mapView.width / 2f, mapView.height / 2f))
+            val p = m.projection.fromScreenLocation(MapCamera.middle(mapView))
             LatLon(p.latitude, p.wrap().longitude)
         } else readout.target
         graph.topo.centre(readout.target)
@@ -381,10 +381,8 @@ fun MapHost(
         val m = map ?: return@LaunchedEffect
         val pad = doubleArrayOf(insets.left.toDouble(), insets.top.toDouble(), insets.right.toDouble(), insets.bottom.toDouble())
         focus.fit(m, pad)?.let { m.moveCamera(CameraUpdateFactory.newCameraPosition(it)); return@LaunchedEffect }
-        val w = mapView.width.toFloat()
-        val h = mapView.height.toFloat()
-        val target = if (w > 0 && h > 0) m.projection.fromScreenLocation(
-            PointF((insets.left + w - insets.right) / 2, (insets.top + h - insets.bottom) / 2)) else m.cameraPosition.target
+        val target = if (mapView.width > 0 && mapView.height > 0) m.projection.fromScreenLocation(MapCamera.middle(mapView, insets))
+            else m.cameraPosition.target
         m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).target(target)
             .padding(insets.left.toDouble(), insets.top.toDouble(), insets.right.toDouble(), insets.bottom.toDouble()).build()))
     }
@@ -427,8 +425,8 @@ private fun mapActions(m: MapLibreMap, view: MapView, focus: MapFocus, pad: MapI
         if (w < 1 || h < 1) return@CustomAccessibilityAction false
         focus.userMoved()
         val update = if (delta != 0.0) CameraUpdateFactory.zoomBy(delta) else {
-            val pixel = PointF(pad.left + w * (.5f + dx), pad.top + h * (.5f + dy))
-            CameraUpdateFactory.newLatLng(m.projection.fromScreenLocation(pixel))
+            val middle = MapCamera.middle(view, pad)
+            CameraUpdateFactory.newLatLng(m.projection.fromScreenLocation(PointF(middle.x + w * dx, middle.y + h * dy)))
         }
         m.moveCamera(update)
         true

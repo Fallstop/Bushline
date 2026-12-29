@@ -25,6 +25,7 @@ import nz.bushline.app.shell.ShellState
 import nz.bushline.app.shell.mapOverlays
 import nz.bushline.app.theme.AlidadeTheme
 import nz.bushline.shared.doc.DocGuideFiles
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -32,6 +33,8 @@ import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.Style
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -69,6 +72,39 @@ class MapLifetimeTest {
         node.performSemanticsAction(SemanticsActions.OnClick)
         rule.waitUntil(5_000) { picked.get() != null }
         assertTrue(nz.bushline.shared.geo.Geodesy.distance(picked.get(), centre.get()) < 1)
+    }
+
+    @Test fun theMapStaysOnItsPixelsWhenTheSheetMovesAndTheAppReopens() {
+        val insets = mutableStateOf(MapInsets(top = 200, bottom = 350))
+        val centre = AtomicReference<LatLon>()
+        val state = ShellState()
+        rule.setContent {
+            AlidadeTheme {
+                MapHost(null, true, null, state.basemap, state.overlays, null, insets.value, emptyFlow(),
+                    { c, idle -> if (idle) centre.set(c.screenCentre) }, {}, Modifier.fillMaxSize())
+            }
+        }
+        rule.waitUntil(15_000) { MapBridge.style.value != null && centre.get() != null }
+        val map = ImageryProbe.map(rule.activity)
+        val hut = LatLng(-43.72, 170.06)
+        rule.runOnUiThread { map.moveCamera(CameraUpdateFactory.newLatLngZoom(hut, 13.0)) }
+        fun at(p: LatLng) = rule.runOnIdle { map.projection.toScreenLocation(p) }
+        val before = at(hut)
+        for (i in 1..20) {
+            rule.runOnUiThread { insets.value = MapInsets(top = 200, bottom = if (i % 2 == 0) 350 else 1100) }
+            rule.waitForIdle()
+        }
+        val after = at(hut)
+        assertEquals("right", 0f, after.x - before.x, 0.2f)
+        assertEquals("down", 0f, after.y - before.y, 0.2f)
+
+        // The place saved for the next start, against where a map without padding puts its target, as it opens.
+        rule.runOnUiThread { centre.set(null); insets.value = MapInsets() }
+        rule.waitUntil(5_000) { centre.get() != null }
+        val saved = at(LatLng(centre.get().lat, centre.get().lon))
+        val opens = at(rule.runOnIdle { map.cameraPosition.target!! })
+        assertEquals("saved, right", 0f, saved.x - opens.x, 0.2f)
+        assertEquals("saved, down", 0f, saved.y - opens.y, 0.2f)
     }
 
     @Test fun cachedStyleCannotInstallOverlaysAfterTheMapHasAnotherOwner() {
