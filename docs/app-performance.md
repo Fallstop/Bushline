@@ -329,8 +329,13 @@ into 3,892,611 B, and the library unpacks those too.
   against 8.6 ms, median of 15).
 - **A launch with the data stored unpacks nothing.** A frame is kept under the hash of its own bytes, so it is checked
   like the gzip was, by hashing the packed file.
-- **The peak of a first launch is about 27 MB higher.** The likely reason, not proven: a gzip was checked as a stream, a
-  frame is unpacked into one array first. One unpacked copy per dataset is held, as before.
+- **The peak is higher while the datasets install, and passes.** 27 MB in the table, 39 MB in a second round (433
+  against 472 MB, nine each), 8 to 11 MB over a whole first launch. The likely reason, not proven: a gzip was checked as
+  a stream, a frame is unpacked into one array first. One unpacked copy per dataset is held, as before. A few seconds later
+  the app holds no more than it did (three each).
+- **The second round**, nine each in turns, with the tile server that has the frames and its 3,892,611 B: a first launch had
+  its DOC data after 1,215 ms with either build, and used 6,270 ms of CPU before and 6,380 ms after. With only the datasets
+  missing, the DOC data took 579 ms before and 812 ms after, most likely the translator again.
 - **An update keeps what is there.** From build 15 with everything stored, the new build fetched no dataset, with and
   without a network, and the stored files stayed the same byte for byte.
 
