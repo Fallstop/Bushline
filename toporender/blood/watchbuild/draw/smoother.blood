@@ -39,10 +39,15 @@ pub struct Smoother {
     priv across: Across
     priv second: Down
     priv row: Vec<f32>
+    /// How many samples the first pass takes the mean of in each column, with some more to fill the last vector.
+    priv boxes: Vec<f32>
+    priv before: Vec<i32>
 }
 
 pub fn Smoother.new() -> Smoother {
-    Smoother { shown: [], read: 0, crossed: 0, first: Down.new(), across: Across.new(), second: Down.new(), row: [] }
+    Smoother {
+        shown: [], read: 0, crossed: 0, first: Down.new(), across: Across.new(), second: Down.new(), row: [], boxes: [], before: []
+    }
 }
 
 /// Turn the land tints under dark relief into their shaded classes.
@@ -64,6 +69,9 @@ pub fn Smoother.shade(mut s: Smoother, relief: carto.Samples, metres: f64, mut c
     s.across.start(wide, reach, s.shown.len())
     s.second.start(s.shown.len(), high, reach)
     refill(mut s.row, lanes_up(std.num.max(wide, s.shown.len())), 0.0f32)
+    refill(mut s.before, lanes_up(wide) + 2 * reach + 1, 0i32)
+    refill(mut s.boxes, lanes_up(wide), 1.0f32)
+    for i in 0..wide { s.boxes[i] = box_size(i, reach, wide) }
     let done: u64 = 0
     for y in 0..c.high {
         let at = (relief.corner.y + (c.top.to_f64() + y.to_f64() + 0.5) * metres) / relief.pixel
@@ -117,7 +125,7 @@ pub fn Smoother.cross(mut s: Smoother, relief: carto.Samples) {
     for lane in 0..LANES {
         if s.crossed + lane >= high { break }
         while s.first.wants() {
-            means(relief.data.view_of()[s.read * wide..(s.read + 1) * wide], s.first.reach, mut s.row)
+            means(relief.data.view_of()[s.read * wide..(s.read + 1) * wide], s.first.reach, s.boxes, mut s.before, mut s.row)
             s.first.take(s.row)
             s.read += 1
         }
@@ -126,16 +134,22 @@ pub fn Smoother.cross(mut s: Smoother, relief: carto.Samples) {
     s.across.go(s.shown)
 }
 
-/// The first pass: the mean of the samples up to `reach` to either side of each. Their sums are whole and small, so in
-/// what order they come about makes no difference.
-priv fn means(samples: [u8], reach: u64, mut out: [f32]) requires out.len() >= samples.len() {
-    let n = samples.len()
+/// The first pass: the mean of the samples up to `reach` to either side of each, `boxes` of them. The sums are whole and
+/// small, so in what order they come about makes no difference. `before` gets at `i + reach` the sum of the first `i`
+/// samples, as if there were darkness beyond either end; it has to begin with `reach` zeros.
+priv fn means(samples: [u8], reach: u64, boxes: [f32], mut before: [i32], mut out: [f32])
+requires boxes.len() == lanes_up(samples.len()) && before.len() == boxes.len() + 2 * reach + 1 && out.len() >= boxes.len()
+{
     let sum: i32 = 0
-    for i in 0..std.num.min(reach + 1, n) { sum += samples[i].to_i32() }
-    for i in 0..n {
-        out[i] = sum.to_f32() / box_size(i, reach, n)
-        if i + reach + 1 < n { sum += samples[i + reach + 1].to_i32() }
-        if i >= reach { sum -= samples[i - reach].to_i32() }
+    for i in 0..before.len() - reach {
+        before[i + reach] = sum
+        if i < samples.len() { sum += samples[i].to_i32() }
+    }
+    let i: u64 = 0
+    while i < boxes.len() {
+        let sums = std.simd.i32x8.load_slice(before, i + 2 * reach + 1) - std.simd.i32x8.load_slice(before, i)
+        std.simd.f32x8.store_slice(std.simd.i32x8.to_f32(sums) / std.simd.f32x8.load_slice(boxes, i), mut out, i)
+        i += LANES
     }
 }
 
