@@ -56,7 +56,7 @@ function Page() {
     case 'plan':
       return <Plan />;
     case 'choose':
-      return <Home picking to={page.to} />;
+      return <Home picking />;
     case 'export':
       return <Suspense fallback={<p className="loading-dots">Opening export</p>}><ExportGpx /></Suspense>;
     case 'library':

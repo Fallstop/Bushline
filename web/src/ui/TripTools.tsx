@@ -4,9 +4,9 @@ import { fold, formatLatLon } from '../lib/geo';
 import { fitPlan, flyTo, frame, locate, useMap } from '../map/controller';
 import { useApp } from '../state/store';
 import { useLibrary } from '../planner/library';
-import { lengthText, type IndexRow, type Waypoint } from '../planner/model';
+import { lengthText, MY_LOCATION, type IndexRow, type Waypoint } from '../planner/model';
 import { showSaved, startPlan, submitPoint } from '../planner/navigation';
-import { usePlan } from '../planner/plan';
+import { hasOneEnd, usePlan } from '../planner/plan';
 import { Action, Row } from './common';
 import { Icon } from './icons';
 
@@ -16,6 +16,10 @@ export const collapse = () => useApp.getState().setDetent('peek');
 export function choosePoint(point: Waypoint) {
   submitPoint(point);
   fitPlan();
+}
+
+export function planFrom(point: Waypoint) {
+  if (startPlan({ first: point })) fitPlan();
 }
 
 export function mainTrip(row: IndexRow, replace = false) {
@@ -47,14 +51,12 @@ export function TripActions({ point, saved }: { point: Waypoint; saved?: boolean
   return (
     <>
       <div className="actions trip-actions">
-        <Action primary icon="route" onClick={() => open({ page: 'choose', to: point }, 'half')}>Plan to here</Action>
+        <Action primary icon="route" onClick={() => planFrom(point)}>Plan from here</Action>
         {!saved && <Action icon="pin" onClick={() => open({ page: 'save-place', point }, 'half')}>Save place</Action>}
-        {saved && <Action icon="walk" onClick={() => { if (startPlan({ first: point })) fitPlan(); }}>Plan from here</Action>}
       </div>
-      <div className="minor-actions">
-        {!saved && <button onClick={() => { if (startPlan({ first: point })) fitPlan(); }}>Plan from here</button>}
-        {draft && <button onClick={() => choosePoint(point)}>Add to draft</button>}
-      </div>
+      {draft && <div className="minor-actions">
+        <button onClick={() => choosePoint(point)}>Add to draft</button>
+      </div>}
     </>
   );
 }
@@ -76,14 +78,19 @@ export function SavedRow({ row, picking }: { row: IndexRow; picking?: boolean })
     onClick={() => picking && row.type === 'place' ? choosePoint({ ...row.point, name: row.name }) : mainTrip(row)} />;
 }
 
-export function UsePosition() {
+export function UsePosition({ inline }: { inline?: boolean }) {
   const position = useMap((s) => s.position);
   const locating = useMap((s) => s.locating);
-  if (!position) return <Row mark="coords" title={locating ? 'Getting a location fix…' : 'Find my location'} onClick={locating ? undefined : locate} />;
-  return (
-    <Row mark="coords" title="My location" sub={formatLatLon(position.at)} trail={`±${Math.round(position.accuracy)} m`}
-      onClick={() => choosePoint({ at: position.at, name: 'My location' })} />
-  );
+  // It can't be both ends.
+  const used = usePlan((s) => hasOneEnd(s.plan) && s.plan!.points[0].name === MY_LOCATION);
+  if (used) return null;
+  const title = position ? MY_LOCATION : locating ? 'Getting a location fix…' : 'Find my location';
+  const trail = position ? `±${Math.round(position.accuracy)} m` : undefined;
+  const run = position ? () => choosePoint({ at: position.at, name: MY_LOCATION }) : locating ? undefined : locate;
+  if (!inline) return <Row mark="coords" title={title} sub={position ? formatLatLon(position.at) : undefined} trail={trail} onClick={run} />;
+  return <button className="own-position" aria-disabled={!run} onClick={run}>
+    <Icon name="locate" size={18} />{title}{trail && <span>{trail}</span>}
+  </button>;
 }
 
 export function Paged<T>({ items, render, memory }: {

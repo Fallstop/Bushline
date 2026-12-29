@@ -1,4 +1,5 @@
 import { checkHistory } from './check-history.mjs';
+import { checkPlan } from './check-plan.mjs';
 import { checkRecovery } from './check-recovery.mjs';
 import { checkReference } from './check-reference.mjs';
 import { checkFirstVisit, checkStart } from './check-start.mjs';
@@ -399,6 +400,8 @@ with zipfile.ZipFile(sys.argv[1]) as z:
 try {
   if (process.argv.includes('--history-only')) {
     await checkHistory({page,ready,link,click,btn,shot,add,mobile});
+  } else if (process.argv.includes('--plan-only')) {
+    await checkPlan({page,ready,link,click,btn,shot,add,mobile});
   } else if (process.argv.includes('--recovery-only')) {
     await checkRecovery({page,link,click,btn,shot,add});
   } else if (process.argv.includes('--start-only')) {
@@ -491,7 +494,7 @@ async function checkCountry() {
   const input = page.getByLabel('Search places, DOC tracks, huts and campsites');
   await input.fill('-41.29143,174.78491');
   await input.press('Enter');
-  await page.getByRole('button', {name:'Plan to here'}).waitFor();
+  await page.getByRole('button', {name:'Plan from here'}).waitFor();
   /** Once the map has made up for the sheet, how far `at` is from the middle of what the sheet and bar leave. */
   const settled = (at) => page.waitForFunction(at => {
     const m = window.__map, wide = !!document.querySelector('.wide');
@@ -753,7 +756,8 @@ async function checkTrips() {
   await click('Close');
   await pinSearch.fill('shelter beside');
   await pinSearch.press('Enter');
-  await click('Plan to here');
+  await click('Plan from here');
+  await click('To');
   await page.context().setGeolocation({ latitude:-38.685,longitude:176.07032,accuracy:8 });
   await page.context().grantPermissions(['geolocation']);
   await click(/Find my location/);

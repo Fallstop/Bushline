@@ -8,10 +8,12 @@ import { useApp } from '../../state/store';
 import { newId, RevisionChanged, saveItems } from '../../planner/library';
 import { direction, indexOf, lengthText, routeName, same, summary, type Leg, type RunKind, type Track, type Waypoint } from '../../planner/model';
 import type { Selection } from '../../planner/edits';
-import { amend, editPlan, endPlan, retryLegs, setPoint, usePlan } from '../../planner/plan';
+import { endTitle } from '../../planner/navigation';
+import { amend, editPlan, endPlan, hasOneEnd, retryLegs, setPoint, usePlan, worthKeeping } from '../../planner/plan';
 import { Action, Fact, More, Section, Switch, Tool } from '../common';
 import { Icon } from '../icons';
-import { collapse, inputFocus, mainTrip, Paged } from '../TripTools';
+import { useWide } from '../Sheet';
+import { collapse, inputFocus, mainTrip, Paged, UsePosition } from '../TripTools';
 
 export const kinds: Record<RunKind, string> = {
   track: 'Walking track', route: 'Unformed route', cycle: 'Cycleway', vehicle: 'Vehicle track',
@@ -56,7 +58,7 @@ function selectPoint(point: Waypoint, index: number) {
   collapse();
   flyTo(point.at);
 }
-export function Points({ points, legs, edit }: { points: Waypoint[]; legs?: Leg[]; edit?: boolean }) {
+export function Points({ points, legs, edit, arriving }: { points: Waypoint[]; legs?: Leg[]; edit?: boolean; arriving?: boolean }) {
   return <Section title={`Points · ${points.length}`}>
     <Paged items={points} render={(p, i) => {
       const metres = legs?.[i-1]?.runs.reduce((m, run) => m + run.metres, 0);
@@ -66,7 +68,7 @@ export function Points({ points, legs, edit }: { points: Waypoint[]; legs?: Leg[
       }}>
         <span className="node-num">{i+1}</span>
         <span className="row-text">
-          <span className="row-title">{p.name || (i === 0 ? 'Start' : i === points.length-1 ? 'Finish' : `Point ${i+1}`)}</span>
+          <span className="row-title">{p.name || (i === 0 && !arriving ? 'Start' : i === points.length-1 ? 'Finish' : `Point ${i+1}`)}</span>
           <span className="row-sub">{i && legs ? (p.followIn == null ? '' : p.followIn ? 'Paths · ' : 'Straight · ') + direction(points[i-1].at, p.at) : formatLatLon(p.at)}</span>
         </span>
         {metres != null && <span className="row-trail">{lengthText(metres)}</span>}
@@ -124,7 +126,8 @@ export function Plan() {
   const { plan, preview, error, saving } = usePlan();
   const [form, setForm] = useState(false);
   const [stale, setStale] = useState(false);
-  const { open, home, setDetent } = useApp();
+  const { open, home, back, setDetent, detent } = useApp();
+  const wide = useWide();
   const stats = useMemo(() => summary(preview?.legs ?? []), [preview?.legs]);
   if (!plan || !preview) return null;
   const { measuring, follow, selected, past, future } = plan;
@@ -135,7 +138,10 @@ export function Plan() {
   const target = selected && points[selected.index];
   const last = legs.at(-1);
   const legMetres = last?.runs.reduce((d, run) => d+run.metres, 0);
-  const next = !count ? 'Tap the map to start' : count === 1 ? 'Tap the map to add a second point' :
+  const lone = count === 1 && !measuring, kept = worthKeeping(plan);
+  const other = selected?.mode === 'move' ? 'Tap a new position' :
+    plan.arriving && selected?.mode !== 'insert' ? 'Tap the start' : 'Tap the next point';
+  const next = !count ? 'Tap the map to start' : lone ? other : count === 1 ? 'Tap the map to add a second point' :
     pending ? 'Finding a path…' : measuring ? direction(points[count-2].at,points[count-1].at) :
       `${count} points · ${custom ? 'Custom legs' : follow ? 'Paths & roads' : 'Straight lines'}`;
   const derivedName = routeName(points);
@@ -156,17 +162,32 @@ export function Plan() {
     }
   };
 
+  // Repeated presses of Undo and Redo must not land on another button, so the row comes on the side that the sheet
+  // grows to: up only while it is tucked away.
+  const below = wide || detent !== 'peek';
+  const ends = hasOneEnd(plan) && <div className="plan-end">
+    <div className="filter-bar" role="group" aria-label="Which end this point is">
+      {[false, true].map((to) => <button key={String(to)} aria-pressed={to === !!plan.arriving}
+        onClick={(e) => {
+          // The second click of a double one on Plan from here lands on this row.
+          if (e.detail < 2) editPlan({ op: 'end', arriving: to });
+        }}>{to ? 'To' : 'From'}</button>)}
+    </div>
+    <UsePosition inline />
+  </div>;
+
   return (
     <div className="planner">
       <div data-peek>
-        <div className="plan-head" data-grab>
+        <div className={`plan-head${lone ? ' lone' : ''}`} data-grab>
           <div className="plan-intro">
-            <div className="t-eyebrow">{measuring ? 'Measure' : plan.id ? 'Edit route' : 'Plan a route'}</div>
-            <h1 className="t-title">{count > 1 ? lengthText(stats.metres) : count ? points[0].name || 'Start set' : measuring ? 'Straight line' : follow ? 'Paths & roads' : 'Straight lines'}</h1>
+            {!lone && <div className="t-eyebrow">{measuring ? 'Measure' : plan.id ? 'Edit route' : 'Plan a route'}</div>}
+            <h1 className="t-title">{count > 1 ? lengthText(stats.metres) : lone ? endTitle(plan) : count ? points[0].name || 'Start set' : measuring ? 'Straight line' : follow ? 'Paths & roads' : 'Straight lines'}</h1>
           </div>
           <div className="plan-next" role="status">{next}</div>
-          <Tool title={measuring ? 'Close measurement' : 'Close and keep draft'} name="close" run={home} disabled={saving} />
+          <Tool title={measuring ? 'Close measurement' : kept ? 'Close and keep draft' : 'Close plan'} name="close" run={kept ? home : back} disabled={saving} />
         </div>
+        {!below && ends}
         {selected && target ? (
           <div className="selected-point">
             <div className="point-head"><span className="node-num">{selected.index+1}</span>
@@ -185,6 +206,7 @@ export function Plan() {
             <button className="save-plan" disabled={!canSave} onClick={() => { setForm(true); setDetent('half'); }}>{measuring ? 'Keep' : 'Save'}</button>
           </div>
         )}
+        {below && ends}
         {measuring && !selected && !form && !follow && !custom && !pending && count >= 3 &&
           (loop?.problem ? <p className="note warn" role="status">{loop.problem}</p> :
             <div className="minor-actions measure-area">
@@ -222,9 +244,9 @@ export function Plan() {
       </div>}
       {!measuring && !pending && count > 1 && <Elevation legs={legs} walk={!plan.guideId && !stats.closed && !stats.ferry} />}
       {!measuring && !pending && count > 1 && <RouteStops legs={legs} />}
-      {count > 0 ? <Points points={points} legs={legs} edit /> : <p className="note">Tap a hut, saved place or any spot on the map. Use search for a name or coordinates. Select a numbered point to move or remove it.</p>}
+      {count > 0 ? <Points points={points} legs={legs} edit arriving={plan.arriving} /> : <p className="note">Tap a hut, saved place or any spot on the map. Use search for a name or coordinates. Select a numbered point to move or remove it.</p>}
       {!measuring && <Course legs={legs} />}
-      {count > 0 && <button className="danger full-action" disabled={saving} onClick={() => {
+      {(measuring ? count > 0 : kept) && <button className="danger full-action" disabled={saving} onClick={() => {
         if (measuring || window.confirm('Discard this draft? Your saved routes will stay in the Library.')) { endPlan(true); home(); }
       }}>{measuring ? 'Clear measurement' : 'Discard draft'}</button>}
     </div>

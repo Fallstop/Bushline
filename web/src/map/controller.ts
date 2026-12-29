@@ -10,7 +10,7 @@ import { mapLink } from '../lib/mapLinks';
 import type { DocKind } from '../lib/types';
 import { distance, formatLatLon, type LngLat } from '../lib/geo';
 import { placeRow } from '../planner/library';
-import { showSaved, submitPoint } from '../planner/navigation';
+import { showSaved, showsBothEnds, submitPoint } from '../planner/navigation';
 import { setPoint, usePlan } from '../planner/plan';
 import { summary, type Waypoint } from '../planner/model';
 import { mountTrips } from './tripLayers';
@@ -525,9 +525,10 @@ function onClick(e: maplibregl.MapMouseEvent) {
   if (editing) {
     const target: Waypoint = saved ? { ...saved.point, name: saved.name } : point && point.geometry.type === 'Point' ?
       { at: point.geometry.coordinates.slice(0, 2) as LngLat, name: point.properties.name as string, site: true } : { at };
+    const fit = page.page === 'choose' || showsBothEnds();
     cancelRefine();
     submitPoint(target);
-    if (page.page === 'choose') fitPlan();
+    if (fit) fitPlan();
     return;
   }
   if (saved) return showSaved(saved.id);

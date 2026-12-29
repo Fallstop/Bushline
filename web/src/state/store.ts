@@ -2,6 +2,7 @@ import type { LngLat } from '../lib/geo';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Drawing } from '../offline/boundary';
+import type { Step } from '../planner/edits';
 import type { Bounds, Waypoint } from '../planner/model';
 import type { SearchHit } from '../lib/types';
 
@@ -23,7 +24,7 @@ export type Page =
   | { page: 'align'; id: string }
   | { page: 'about' }
   | { page: 'plan'; measuring?: boolean }
-  | { page: 'choose'; to?: Waypoint }
+  | { page: 'choose' }
   | { page: 'library' }
   | { page: 'export' }
   | { page: 'record' }
@@ -48,7 +49,8 @@ interface Visit {
   filter?: 'all' | 'route' | 'place' | 'walk';
   scroll?: number;
   shown?: number;
-  measurement?: Waypoint[];
+  /** The points of a plan that isn't kept as a draft. */
+  last?: Step & { follow: boolean; name: string };
   detent?: Detent;
 }
 const visits = new WeakMap<Page, Visit>();
@@ -103,7 +105,8 @@ export const useApp = create<State>()(
           visit(top).detent = s.detent;
           if (linked && p.page === 'doc') {
             // Keep the trip behind a stop. Following a link back to it must not create a cycle.
-            const at = s.stack.findIndex(page => page.page === 'doc' && page.id === p.id);
+            const plan = s.stack.findIndex(page => page.page === 'plan');
+            const at = s.stack.findIndex((page, i) => i > plan && page.page === 'doc' && page.id === p.id);
             const stack = at < 0 ? [...s.stack, p] : s.stack.slice(0, at+1);
             return { stack, detent: detent ?? 'half' };
           }

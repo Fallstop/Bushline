@@ -32,11 +32,15 @@ export function observeHistory() {
     const {stack} = useApp.getState();
     const to = stack.length - 1;
     if (to < base) root();
+    // Pages put in the place of others leave nothing for Forward. Going back
+    // under the first of them and pushing it again makes the browser forget.
+    const changed = stack.findIndex((p,i) => p !== steps[i]);
+    const keep = changed < 0 || steps.length <= to+1 ? to : Math.max(changed-1,base);
     for (let i = 0; i <= to; i++) steps[i] = stack[i];
-    if (to < at) {
+    if (keep < at) {
       // A sheet's own Back or Close button has already updated the UI.
-      pending = to;
-      history.go(to - at);
+      pending = keep;
+      history.go(keep - at);
     } else if (to > at) {
       steps.length = to+1;
       while (at < to) {
@@ -73,15 +77,13 @@ export function observeHistory() {
     }
 
     const stack = steps.slice(0,at+1);
-    // Keep a temporary measurement only in this tab's navigation visit.
-    // Going forward must never open the user's route draft in its place.
+    // Going forward to a temporary measurement or a lone point must never
+    // open the user's route draft in its place.
     const editor = stack.find(p => p.page === 'plan');
-    const leaving = app.stack.find(p => p.page === 'plan');
-    if (leaving && !editor && plan?.measuring) visit(leaving).measurement = plan.points;
     if (editor && !plan) {
       const memory = visit(editor);
-      beginPlan({measuring:editor.measuring, measurement:memory.measurement});
-      memory.measurement = undefined;
+      beginPlan({measuring:editor.measuring, last:memory.last});
+      memory.last = undefined;
     }
     // A multi-step Forward can cross a discarded import or image editor
     // before reaching a nested page. Do not restore those earlier steps.

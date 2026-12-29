@@ -5,7 +5,7 @@ import { newId, saveItems, useLibrary } from '../planner/library';
 import { docTrip } from '../planner/docTrip';
 import { followRoute } from '../planner/follow';
 import { indexOf } from '../planner/model';
-import { mainTrip } from './TripTools';
+import { mainTrip, planFrom } from './TripTools';
 import { Action } from './common';
 import { KeepTrip } from './pages/Offline';
 import { Elevation } from './Elevation';
@@ -36,9 +36,7 @@ export function DocTrip({ name, lines, guideId, start, closed, unformed }: {
   }
   return <>
     <div className="actions trip-actions">
-      <Action icon="route" primary onClick={() => useApp.getState().open({ page: 'choose', to: { at: point, name, site: true } }, 'half')}>
-        {start ? 'Plan to pin' : 'Plan to first point'}
-      </Action>
+      <Action icon="route" primary onClick={() => planFrom({ at: point, name, site: true })}>Plan from here</Action>
       <Action icon="play" onClick={follow}>Follow</Action>
       <Action icon="library" disabled={state === 'busy'} onClick={() => void save()}>{state === 'busy' ? 'Saving…' : saved ? 'Saved' : 'Save route'}</Action>
     </div>

@@ -4,10 +4,10 @@ import { retained } from './docTrip';
 import { openItem } from './library';
 import { direct, same, valid, type Leg, type Track, type Waypoint } from './model.ts';
 import type { Answer, Ask } from './routing.worker.ts';
-import { applyEdit, waypointLimit, type Edit, type History, type Selection } from './edits.ts';
+import { applyEdit, waypointLimit, type Edit, type History, type Selection, type Step } from './edits.ts';
 
 const KEY = 'bushline-draft-v1';
-type Draft = { points: Waypoint[]; follow: boolean; name: string; id?: string; guideId?: string; baseUpdated?: number };
+type Draft = Step & { follow: boolean; name: string; id?: string; guideId?: string; baseUpdated?: number };
 export type Plan = Draft & History & { measuring: boolean; selected?: Selection };
 type Preview = { points: Waypoint[]; legs: Leg[]; pending: boolean; loop?: ReturnType<typeof measureLoop> };
 interface PlanState {
@@ -23,11 +23,16 @@ function load(): Draft | undefined {
     if (saved && Array.isArray(saved.points) && saved.points.length > 0 && saved.points.length <= waypointLimit &&
         saved.points.every((p, i) => Array.isArray(p.at) && valid(p.at) &&
           (p.followIn === undefined || (i > 0 && typeof p.followIn === 'boolean')) && (p.name == null || typeof p.name === 'string')) && typeof saved.name === 'string' &&
-        typeof saved.follow === 'boolean') return saved;
+        typeof saved.follow === 'boolean') return { ...saved, arriving: saved.points.length === 1 && saved.arriving === true };
   } catch { /* Storage can be blocked in private browsing. */ }
 }
 
 export const usePlan = create<PlanState>(() => ({ resume: load(), saving: false }));
+
+/** A point on its own is no route yet, so closing the plan drops it without asking. */
+export const worthKeeping = (d?: Draft) => !!d && (d.points.length > 1 || !!d.id);
+/** The next point is the other end of this one, so the page says which end it is. A measurement has neither. */
+export const hasOneEnd = (p?: Plan) => !!p && p.points.length === 1 && !p.measuring && !p.selected;
 
 // Costs of routing exist only for an active plan. Keys are directed because the walk back can
 // have a different way. The current set of legs fits even for the largest manual draft.
@@ -133,8 +138,8 @@ function refresh() {
 
 function checkpoint(plan: Plan) {
   if (plan.measuring) return;
-  const { points, name, id, guideId, baseUpdated, follow } = plan;
-  const draft = { points, name, id, guideId, baseUpdated, follow };
+  const { points, arriving, name, id, guideId, baseUpdated, follow } = plan;
+  const draft = { points, arriving, name, id, guideId, baseUpdated, follow };
   usePlan.setState({ resume: points.length ? draft : undefined });
   try {
     if (points.length) localStorage.setItem(KEY, JSON.stringify(draft));
@@ -142,18 +147,18 @@ function checkpoint(plan: Plan) {
   } catch { usePlan.setState({ error: 'This browser couldn’t keep a draft. Export before closing this tab.' }); }
 }
 
-/** Resume a draft unless the caller has already asked to discard it. Measurements are temporary. */
-export function beginPlan(options: { measuring?: boolean; first?: Waypoint; edit?: Track; measurement?: Waypoint[] } = {}) {
-  const { measuring = false, first, edit } = options;
+/** Resume a draft unless the caller has already asked to discard it. What a plan had that isn't kept as one comes as `last`. */
+export function beginPlan(options: { measuring?: boolean; first?: Waypoint; edit?: Track; last?: Draft } = {}) {
+  const { measuring = false, first, edit, last } = options;
   const { plan: active, resume } = usePlan.getState();
   if (active && active.measuring === measuring && !first && !edit) { refresh(); return; }
   stop();
   cache.clear();
-  const draft = !first && !measuring && !edit ? resume : undefined;
-  const plan: Plan = { past: [], future: [], measuring, id: edit?.id ?? draft?.id,
+  const draft = last ?? (!first && !measuring && !edit ? resume : undefined);
+  const plan: Plan = { past: [], future: [], measuring, arriving: draft?.arriving, id: edit?.id ?? draft?.id,
     guideId: edit?.guideId ?? draft?.guideId,
     baseUpdated: edit?.updated ?? draft?.baseUpdated,
-    points: measuring && options.measurement ? options.measurement : edit?.points.map((p,anchor) => ({ ...p, anchor })) ?? draft?.points ?? (first ? [first] : []),
+    points: edit?.points.map((p,anchor) => ({ ...p, anchor })) ?? draft?.points ?? (first ? [first] : []),
     name: edit?.name ?? draft?.name ?? '', follow: edit?.follow ?? draft?.follow ?? !measuring };
   original = edit;
   restoring = undefined;
@@ -184,10 +189,10 @@ export function editPlan(edit: Edit) {
   const result = applyEdit(plan, edit, plan.selected);
   if (result === plan) {
     if (edit.op === 'put') usePlan.setState({ error: plan.points.length >= waypointLimit ?
-      `A plan holds up to ${waypointLimit} points.` : 'Choose a different point.' });
+      `A plan holds up to ${waypointLimit} points.` : hasOneEnd(plan) && plan.arriving ? 'Choose a different start.' : 'Choose a different point.' });
     return;
   }
-  const next = { ...plan, ...result, selected: undefined };
+  const next = { ...plan, ...result, arriving: !plan.measuring && result.arriving, selected: undefined };
   usePlan.setState({ plan: next, error: undefined });
   checkpoint(next);
   refresh();

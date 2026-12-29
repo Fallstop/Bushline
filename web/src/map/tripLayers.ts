@@ -158,7 +158,7 @@ export function mountTrips(map: MlMap) {
   function sync() {
     syncWalk();
     const pages = useApp.getState().stack;
-    const keep = pages.findLast((p) => p.page === 'keep');
+    const keep = pages.slice(pages.findLastIndex((p) => p.page === 'plan') + 1).findLast((p) => p.page === 'keep');
     const area = keep?.bounds;
     const shape = keep?.rectangle ? undefined : keep?.outline;
     if (outline !== (shape ?? area)) {

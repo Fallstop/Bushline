@@ -11,6 +11,8 @@ export type Waypoint = {
   /** Override for the leg arriving at this point. Absent on the start point. */
   followIn?: boolean;
 };
+/** What a point taken from the visitor's position is called. */
+export const MY_LOCATION = 'My location';
 export type RunKind = 'track' | 'route' | 'cycle' | 'vehicle' | 'road' | 'ferry' | 'straight' | 'imported' | 'recorded';
 export interface Run {
   kind: RunKind;

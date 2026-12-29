@@ -11,8 +11,8 @@ import { MissingData } from '../ReferenceStatus';
 import { useWide } from '../Sheet';
 import { PageHeader, Row, Section } from '../common';
 import { asPoint, goBack } from '../../planner/navigation';
-import { usePlan } from '../../planner/plan';
-import type { IndexRow, Waypoint } from '../../planner/model';
+import { hasOneEnd, usePlan } from '../../planner/plan';
+import type { IndexRow } from '../../planner/model';
 import { choosePoint, collapse, mainTrip, SavedRow, StartTools, UsePosition, useMatches } from '../TripTools';
 
 /** Places to start: mountains and tracks where the vector Topo is at its best. */
@@ -76,7 +76,7 @@ function AroundHere() {
 
 type Hits = { doc: SearchHit[]; places: SearchHit[] };
 
-export function Home({ picking = false, to }: { picking?: boolean; to?: Waypoint }) {
+export function Home({ picking = false }: { picking?: boolean }) {
   const saved = visit(useApp(currentPage));
   const [q, update] = useState(saved.query ?? '');
   const [typed, setTyped] = useState(q);
@@ -92,7 +92,7 @@ export function Home({ picking = false, to }: { picking?: boolean; to?: Waypoint
   const availability = useMap(s => s.availability);
   const loaded = !Object.values(availability).includes('loading');
   const setDetent = useApp((s) => s.setDetent);
-  const selected = usePlan((s) => s.plan?.selected);
+  const plan = usePlan((s) => s.plan);
   const input = useRef<HTMLInputElement>(null);
   const pasted = useMemo(() => pastedLocation(q), [q]);
   const docId = pasted?.kind === 'doc' ? pasted.id : undefined;
@@ -111,7 +111,8 @@ export function Home({ picking = false, to }: { picking?: boolean; to?: Waypoint
   const line = picking && docId && (doc[0]?.kind === 'track' || doc[0]?.kind === 'walk');
   const opening = q.trim().length > 0;
   const atRest = useApp(s => s.detent === 'peek');
-  const title = to ? 'Start from' : selected?.mode === 'move' ? `Move point ${selected.index+1}` : 'Add a point';
+  const title = plan?.selected?.mode === 'move' ? `Move point ${plan.selected.index+1}` :
+    hasOneEnd(plan) && plan?.arriving ? 'Choose a start' : 'Add a point';
 
   useEffect(() => {
     if (q.trim() && !coords) wantData();
@@ -176,7 +177,7 @@ export function Home({ picking = false, to }: { picking?: boolean; to?: Waypoint
   return (
     <div>
       <div data-peek className={opening ? 'search-anchor' : undefined}>
-        {picking && <PageHeader title={title} meta={to ? `Going to ${to.name || formatLatLon(to.at)}` : 'Tap the map or search below'} close={false} />}
+        {picking && <PageHeader title={title} meta="Tap the map or search below" close={false} />}
         <div className="search">
           <Icon name="search" size={19} />
           <input
