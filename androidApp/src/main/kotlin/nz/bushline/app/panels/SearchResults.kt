@@ -43,7 +43,6 @@ import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.MapCommand
 import nz.bushline.app.shell.PageNav
 import nz.bushline.app.shell.PeekArea
-import nz.bushline.app.shell.PointEdit
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellActions
 import nz.bushline.app.shell.ShellState
@@ -51,6 +50,7 @@ import nz.bushline.app.shell.YOUR_POSITION
 import nz.bushline.app.shell.YourKind
 import nz.bushline.app.shell.isOnly
 import nz.bushline.app.shell.needsStart
+import nz.bushline.app.shell.showsBothEnds
 import nz.bushline.app.shell.track
 import nz.bushline.app.tracking.LocationAccess
 import nz.bushline.app.theme.Alidade
@@ -83,8 +83,7 @@ fun ColumnScope.FindPointPage(state: ShellState, actions: ShellActions, live: Li
         else {
             actions.update { it.back() }
             actions.addPoint(at, name, hut)
-            // A second point is shown together with the first.
-            if (plan.points.size != 1 || plan.editing?.action == PointEdit.Action.Move) actions.command(MapCommand.CenterOn(at.lat, at.lon))
+            if (!plan.showsBothEnds(name)) actions.command(MapCommand.CenterOn(at.lat, at.lon))
         }
     })
 }

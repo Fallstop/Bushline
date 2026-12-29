@@ -26,6 +26,8 @@ class PlanEndTest {
         assertEquals("From point 1", PlanDraft(begunFrom = listOf(Route.Hut("mueller"))).put(hut).endTitle())
         assertEquals("To your position", PlanDraft().put(hut, YOUR_POSITION).setArriving(true).endTitle())
         assertEquals("From near Mueller Hut", PlanDraft().put(hut, "Near Mueller Hut").endTitle())
+        assertEquals("From Hooker Valley Track", PlanDraft().put(hut, "On Hooker Valley Track").endTitle())
+        assertEquals("From where I was, 3:40 pm", PlanDraft().put(hut, "Where I was, 3:40 pm").endTitle())
     }
 
     @Test fun onToTheNextPointGoesBeforeThePlace() {
@@ -136,6 +138,8 @@ class PlanEndTest {
     }
 
     @Test fun theSecondPointAsksForBothEndsToBeInSight() {
+        val from = from.copy(begunFrom = listOf(Route.Hut("mueller")))
+        val to = from.setArriving(true)
         assertNull(from.initialFit)
         val fit = to.put(road).initialFit!!
         assertEquals(listOf(road, hut), fit.unlessShown)
@@ -143,5 +147,11 @@ class PlanEndTest {
         assertNull(to.put(road).copy(initialFit = null).put(pass).initialFit)
         assertNull(from.copy(editing = PointEdit(0, PointEdit.Action.Move)).put(road).initialFit)
         assertNull(PlanDraft(measuring = true, follow = false).put(hut).put(road).initialFit)
+    }
+
+    @Test fun aPlanDrawnByHandLeavesTheMapStillUnlessItEndsAtThePosition() {
+        assertNull(from.put(road).initialFit)
+        assertFalse(from.showsBothEnds("Hooker Hut"))
+        assertEquals(listOf(hut, road), from.put(road, YOUR_POSITION).initialFit!!.unlessShown)
     }
 }

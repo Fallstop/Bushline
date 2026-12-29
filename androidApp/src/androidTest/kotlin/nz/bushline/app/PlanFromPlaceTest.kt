@@ -124,6 +124,32 @@ class PlanFromPlaceTest {
         assertNull(c.state!!.plan)
     }
 
+    @Test fun aPointFoundWhileMeasuringOrDrawingByHandIsBroughtOntoTheMap() {
+        val c = rule.launchChrome(ShellState(), doc = doc, window = narrow)
+        for (measuring in listOf(true, false)) {
+            rule.runOnIdle { c.commands.clear(); c.act!!.update { it.home().startPlan(PlanDraft(measuring = measuring, follow = !measuring).put(hut)) } }
+            find("-40.93,173.04", "Add a point")
+            assertEquals(listOf(hut, road), c.state!!.plan!!.points)
+            assertEquals("measuring $measuring", listOf(MapCommand.CenterOn(road.lat, road.lon)), c.commands.filterIsInstance<MapCommand.CenterOn>())
+        }
+    }
+
+    @Test fun closeAsksAlsoWhileAnEarlierDraftWaits() {
+        val earlier = PlanDraft().put(hut)
+        val c = rule.launchChrome(ShellState().startPlan(PlanDraft().put(hut).put(road)).copy(interrupted = earlier), doc = doc, window = narrow)
+        rule.onNodeWithText("Earlier draft").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Close plan").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Discard this plan?").assertIsDisplayed()
+        press("Keep drawing")
+        rule.onNodeWithText("Earlier draft").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Close plan").performClick()
+        rule.waitForIdle()
+        press("Discard")
+        assertEquals(earlier.points, c.state!!.plan!!.points)
+        assertNull(c.state!!.interrupted)
+    }
+
     /** Pressed before the first page has slid away, which is then opened again as it stands. */
     @Test fun closingThePlanAtOnceGivesThePlaceItsOwnHeight() {
         val c = rule.launchChrome(open, doc = doc, window = narrow)

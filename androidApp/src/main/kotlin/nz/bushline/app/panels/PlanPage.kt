@@ -191,6 +191,13 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
                 ListRow(YOUR_POSITION, null, null, { actions.addPoint(here, YOUR_POSITION, false) },
                     leading = { Mark(Icons.Locate, Alidade.Fix) }, divider = false)
             when {
+                state.confirm == Confirm.DiscardPlan -> {
+                    Text("Discard this plan?", style = Type.label, modifier = Modifier.padding(top = 6.dp))
+                    ActionRow {
+                        ActionButton("Keep drawing", null, onClick = { actions.update { it.copy(confirm = null) } })
+                        ActionButton("Discard", Icons.Trash, primary = true, onClick = { actions.update { it.copy(confirm = null).back() } })
+                    }
+                }
                 state.interrupted != null && !plan.measuring -> {
                     Text("An earlier draft is still saved. Which plan do you want to keep?", style = Type.label)
                     ActionRow {
@@ -198,13 +205,6 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
                         ActionButton("This one", Icons.Check, primary = true, onClick = {
                             actions.update { it.copy(interrupted = null) }
                         })
-                    }
-                }
-                state.confirm == Confirm.DiscardPlan -> {
-                    Text("Discard this plan?", style = Type.label, modifier = Modifier.padding(top = 6.dp))
-                    ActionRow {
-                        ActionButton("Keep drawing", null, onClick = { actions.update { it.copy(confirm = null) } })
-                        ActionButton("Discard", Icons.Trash, primary = true, onClick = { actions.update { it.copy(confirm = null).back() } })
                     }
                 }
                 plan.naming != null -> {

@@ -121,8 +121,15 @@ fun PlanDraft.put(at: LatLon, name: String? = null): PlanDraft {
     // The first point of a new plan is its start, whatever the one before was.
     val plan = if (points.isEmpty()) copy(arriving = false) else this
     return plan.changed(PlanChange.Change(i, before, PlanChange.Point(at, name?.takeIf { it.isNotBlank() }), mode, plan.arriving))
-        .let { if (!measuring && points.size == 1 && it.points.size == 2) it.copy(initialFit = BoundingBox.around(it.points)?.frame(it.points)) else it }
+        .let { if (showsBothEnds(name)) it.copy(initialFit = BoundingBox.around(it.points)?.frame(it.points)) else it }
 }
+
+/**
+ * The next point, called [name], is shown together with the first. The other end of a plan begun from a place, or the
+ * walker's position, can be far from what the map shows. A plan drawn by hand leaves the map under the finger.
+ */
+fun PlanDraft.showsBothEnds(name: String?): Boolean = points.size == 1 && !measuring &&
+    editing?.action != PointEdit.Action.Move && (begunFrom.isNotEmpty() || name == YOUR_POSITION)
 
 /** The next point is the other end of this one, so the page says which end it is. A measurement has neither. */
 val PlanDraft.hasOneEnd: Boolean get() = points.size == 1 && !measuring && editing == null
@@ -133,11 +140,12 @@ val PlanDraft.needsStart: Boolean get() = points.isEmpty() || (arriving && editi
 /** What Undo took back belongs to the other end, so Redo ends here as after any edit. */
 fun PlanDraft.setArriving(on: Boolean): PlanDraft = if (hasOneEnd && on != arriving) copy(arriving = on, redo = emptyList()) else this
 
-/** "From Mueller Hut", or "To" it. A saved pin's own name can be "Near Mueller Hut", and a point tapped on the map has only its number there. */
+/** "From Mueller Hut", or "To" it. The app itself names pins "Near Mueller Hut" or "On Hooker Valley Track", and a point tapped on the map has only its number. */
 fun PlanDraft.endTitle(): String {
     val pin = begunFrom.lastOrNull() as? Route.Pin
     val name = pointNames[0] ?: if (pin != null && isBeside(pin.at)) "dropped pin" else "point 1"
-    val end = if (name == YOUR_POSITION || name.startsWith("Near ")) name.replaceFirstChar(Char::lowercase) else name
+    val end = if (name == YOUR_POSITION || name.startsWith("Near ") || name.startsWith("Where I was"))
+        name.replaceFirstChar(Char::lowercase) else name.removePrefix("On ")
     return (if (arriving) "To " else "From ") + end
 }
 
