@@ -166,9 +166,11 @@ is not loaded it returns `Outcome::Need(tiles)`, the host loads them with
   start. With ferries never used it knows too that nothing walks across Cook
   Strait; no edge of the published network does.
 - **Tiles ahead** (`blood/net/ahead.blood`). A search asks for the one tile it has
-  come to, which costs a round trip for every 16 km. `Session.step_ahead` asks for
-  up to 16 on the likeliest way to the goal, and up to four round the goal. The
-  website uses it; the app and `topo route` read a tile at a time with `step`.
+  come to, which costs a round trip for every 16 km. `Session.step_ahead` names
+  that one first and then others: up to 16 in all on the likeliest way to the goal,
+  and up to four round the goal. The search can do without the others, so a host
+  that cannot get one goes on. The website uses it; the app and `topo route` read a
+  tile at a time with `step`.
 
 Neither changes a way that is found. Of 5,000 questions 4,997 have the same
 answer as without them; the other three now have a way of 180, 316 and 441 km
@@ -222,40 +224,49 @@ computing in all, and one alone took 25 round trips and more. So the website:
 
 - starts the router when a plan is opened, and reads round the first point;
 - places both ends of a leg at once;
-- has tiles come sixteen at a time, and goes on with each that arrives;
+- has tiles come sixteen at a time, and goes on with each that arrives. Only the
+  tile that is needed can fail the leg;
 - keeps the worker when a leg is replaced by another.
 
 Measured 2026-12-29 in Chrome 159 on the workstation, with the site's own routing
-worker over a made-up 4G link, one run each. Milliseconds from the second tap to
-the leg; "after" the plan had been open for 3 s and the first point known for 1.5:
+worker over a made-up 4G link, builds in turn, medians of three runs, or of two for
+the legs over 100 km. Milliseconds from the second tap to the leg; "after" the plan
+had been open for 3 s and the first point known for 1.5:
 
 | Leg | Before | After |
 |---|---:|---:|
-| Five of 4 to 19 km | 830 to 1,455 | 3 to 623 |
-| Five of 19 to 83 km | 1,266 to 3,988 | 376 to 1,568 |
-| 102 km | 5,967 | 1,463 |
-| 200 km | 9,403 | 2,051 |
-| 269 km | 20,495 | 2,554 |
-| 434 and 444 km | none within 25 s | 5,326 and 4,441 |
-| Any of the first ten again, in a new worker | 412 to 462 | 3 to 25 |
-| One that takes the place of a leg being looked for | 788 to 1,233 | 203 to 638 |
-| The first ten on wifi | 216 to 951 | 3 to 370 |
+| Five of 4 to 19 km | 840 to 1,454 | 3 to 616 |
+| Five of 19 to 83 km | 1,268 to 3,950 | 369 to 1,538 |
+| 102 km | 5,973 | 1,652 |
+| 200 km | 9,355 | 1,986 |
+| 269 km | 20,749 | 2,699 |
+| 434 and 444 km | none within 25 s | 5,186 and 4,543 |
+| Any of the first ten again, in a new worker | 410 to 444 | 2 to 20 |
+| One that takes the place of a leg being looked for | 789 to 1,245 | 203 to 638 |
+| The first ten on wifi, one run | 206 to 967 | 2 to 375 |
+| Four of 4 to 12 km at 250 kbit/s and 500 ms, one run | 6,969 to 8,008 | 1,983 to 2,999 |
 
 The same questions with the time of the link worked out from what each step asks
 for, 150 routes in each list, milliseconds, median / 90th percentile / longest:
 
 | | 4G, before | 4G | Wifi, before | Wifi |
 |---|---:|---:|---:|---:|
-| Under 10 km | 276 / 554 / 1,475 | 274 / 537 / 1,109 | 60 / 131 / 348 | 60 / 128 / 262 |
-| 10 to 60 km | 845 / 3,917 / 43,638 | 549 / 1,385 / 3,718 | 204 / 933 / 10,423 | 128 / 323 / 872 |
-| Over 60 km | 8,417 / 73,768 / 105,962 | 407 / 4,127 / 7,482 | 2,011 / 17,491 / 25,315 | 94 / 889 / 1,645 |
+| Under 10 km | 276 / 554 / 1,475 | 274 / 537 / 1,107 | 60 / 131 / 348 | 60 / 128 / 261 |
+| 10 to 60 km | 845 / 3,917 / 43,638 | 538 / 1,360 / 3,632 | 204 / 933 / 10,423 | 127 / 318 / 854 |
+| Over 60 km | 8,417 / 73,768 / 105,962 | 407 / 3,997 / 7,713 | 2,011 / 17,491 / 25,315 | 94 / 866 / 1,699 |
 
 4G is 165 ms and 9 Mbit/s, wifi 40 ms and 50 Mbit/s. The page gives up after 25 s,
 as it would have on 51 of the far routes and 2 of the middle ones on 4G, and now
 on none. The far list has many ends that nothing leads to, so for a way that is
-found see the first table. The price is a few tiles that are not used: 97 kB
-instead of 85 at the median of the middle routes, 519 instead of 387 at the 90th
+found see the first table. The price is a few tiles that are not used: 91 kB
+instead of 85 at the median of the middle routes, 483 instead of 387 at the 90th
 percentile.
+
+On a weak link the tiles asked for ahead share it with the one that is needed. Of
+the first 100 middle routes over a link of 150 kbit/s and 600 ms, 90 come within
+the page's 25 s, where 87 did a tile at a time. With 8 s for a tile and every tile
+needed it was 83, so a tile has 12 s. A leg that is given up leaves its tiles on
+their way, which the next one waits behind.
 
 Tried and dropped:
 

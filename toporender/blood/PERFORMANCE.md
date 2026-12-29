@@ -231,15 +231,8 @@ The module alone, one worker on the phone, takes 10.2 ms a detail tile against 4
 overview and 27.1 against 101 for wide (measured before the last merge, which left the page's time per frame as it was).
 
 Much of the website's gain over its first Blood build is in how the page starts, not in the module: the site now
-starts its tile workers from `index.html`.
-
-The workers' memory above is the size of their modules' memories, and 16 MB of each is room taken in one step before the
-first tile (`web/js/worker.js`). What is not written to costs nothing: of 74 MB at the first view of Topo250 Chrome holds
-about 50. With a step of 64 kB instead, its page process held the same (294 to 317 MB against 303 to 363, three rounds each).
-
-Where an overview tile's time goes in the module, under node: the mesher's last pass 11%, filling 21%, zstd 17%, writing the
-answer 7%, variable-length numbers and points 8%, and nothing else above 4%. A detail tile spends 32% in zstd and 11% in the
-mesher's last pass, a wide tile 27% in filling. No single step is left that would bring much by itself.
+starts its tile workers from `index.html`. In the module no single step is left that would bring much: an overview tile
+spends 21% of its time in filling, 17% in zstd and 11% in the mesher's last pass, a detail tile 32% in zstd.
 
 ## The watch's tiles
 
@@ -355,10 +348,8 @@ round, so rows differ by the noise between sessions too.
 - Programs, uploads and hatches readied in tasks of 10 ms between frames: first frame 79 to 9 ms.
 - Vertex arrays kept for each tile: 974 to 543 GL calls a frame.
 - Buffers sent back to their worker for the next tile: 9 to 28% of tile time in desktop Chrome.
-- A worker at rest for ten seconds drops its module and opens a new one: 317 to 144 MB in the renderer process.
-  The first instance was kept by the promise a worker had waited for at the start, until loading answered with nothing: 243
-  to 163 MB in the process at rest, after moving about Topo250 on the desktop, and 207 to 154 in the phone's window.
-- Its spare buffers are given back then too, not when the browser next collects garbage: 36 to 1.5 MB in the workers.
+- A worker at rest for ten seconds drops its module and opens a new one, and frees its spare buffers: 317 to 144 MB in the
+  renderer process. Whoever keeps the first instance undoes this, as a promise with it for a value did (243 to 163 MB).
 
 ## Tried and dropped
 
@@ -379,15 +370,13 @@ round, so rows differ by the noise between sessions too.
 | Warming a web worker with a made-up tile | Its first tile came twice as fast, the picture no sooner |
 | Building the web module for size | 9 to 16% smaller compressed, 9 to 29% slower |
 | Lines fetched from a texture on the web | 10 to 14% slower on the phone |
-| Web workers' memory grown by a page at a time, not 16 MB at first | The browser holds the same |
 
 ## Worse than Rust
 
 - **Memory in the app.** 51 to 63 MB more by Android's count after a session of pans.
 - **First paint of a cold visit to the website.** 20 ms later on Topo250 and 80 ms on Topo50 on the phone, though Topo itself
   shows half a second sooner. On a second visit it is no later.
-- **Workers' memory on the web** at the first view of Topo250: 74 MB against 50, of which 24 are room that is not used yet
-  and takes no memory. After moving about it is less.
+- **Workers' memory on the web** at the first view of Topo250: 74 MB against 50, about 24 of it room not yet used.
 - **The GPU process in Chrome** holds 5 to 11 MB more after the moves, on the desktop.
 - **No x86_64.** Blood 0.0.25 does not compile for Android on it, so the app is for arm64 alone and an emulator translates it.
 - **The web needs WebAssembly SIMD**, and draws with WebGL2 only. The Rust module ran without SIMD and could use WebGPU.
@@ -396,10 +385,9 @@ round, so rows differ by the noise between sessions too.
 
 - One phone and one desktop GPU have been measured. Drivers differ: the Adreno's ignored multisampled images resolved
   straight into a small level of a texture, which cost the Rust renderer its hatches on that phone.
-- In the app GPU memory is taken in blocks of 8 MB. With blocks of 32 the desktop's journey took 12% less processor time a
-  frame and the longest frame of the switch back to a pack fell from 0.7 to 0.2 ms. On the phone that frame is 15 ms now
-  and was 3 with the larger blocks (Rust 14). Small blocks leave less memory unused, and the app's sessions had no late
-  frame. The website has no such blocks: each tile there has a WebGL buffer of its own.
+- The app takes GPU memory in blocks of 8 MB. With blocks of 32 the desktop's journey took 12% less processor time a frame
+  and the longest frame of the switch back to a pack fell from 0.7 to 0.2 ms. On the phone that frame is 15 ms now and was
+  3 with the larger blocks (Rust 14). Small blocks leave less memory unused, and the app's sessions had no late frame.
 - WebAssembly has no fused multiply and add, and its vectors are 128 bits wide, so the culling and layout code gains less
   there than natively.
 - What a store was used for before can change the bytes that Blood makes from the same source. `web/build.sh` and

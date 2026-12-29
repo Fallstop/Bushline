@@ -282,7 +282,7 @@ pictures as they were.
 | 14 s later | 367 / 254 | 313 / 234 |
 | 44 s later | 243 / 163 | 207 / 154 |
 
-The first two rows vary by 50 to 90 MB from run to run, so they say nothing; the last by less than 10.
+The first two rows vary by up to 70 MB from run to run, so they say nothing; the last by less than 10.
 
 - A tile worker that rests for ten seconds opens a fresh instance of the module, but the promise it had waited for at
   the start held the first one, so its memory, about 80 MB in all, was never freed. Loading the module now answers with
@@ -292,8 +292,8 @@ The first two rows vary by 50 to 90 MB from run to run, so they say nothing; the
   in the data worker at the first view it is about half of what it was.
 - The data worker's own objects are now the largest heap, 38 to 60 MB: the DOC data and 45,646 place names.
 
-**Planning a route.** The planner waited for the link a tile at a time. A leg of 102 km took 6.0 s on 4G and takes 1.5,
-and legs over 400 km came to nothing where they now take 4.4 to 5.3 s. The tables are in
+**Planning a route.** The planner waited for the link a tile at a time. A leg of 102 km took 6.0 s on 4G and takes 1.7,
+and legs over 400 km came to nothing where they now take 4.5 to 5.2 s. The tables are in
 [toporender/NETWORK.md](../toporender/NETWORK.md#in-the-browser).
 
 Tried or weighed, and left:
