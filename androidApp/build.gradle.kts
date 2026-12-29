@@ -142,7 +142,7 @@ if (updates) androidComponents.onVariants { it.sources.manifests.addStaticManife
 
 // MapLibre's C++ looks Java classes and their members up by names that are compiled into the library, so the classes
 // named there stay whole and R8 may shrink the rest of the SDK (docs/release.md).
-val mapLibre = if (nativeAvif) "nz.bushline.native:maplibre-android:13.7.1-bushline.5" else libs.maplibre.android.get().toString()
+val mapLibre = if (nativeAvif) "nz.bushline.native:maplibre-android:13.7.1-bushline.6" else libs.maplibre.android.get().toString()
 val mapLibreKeepRules = tasks.register("mapLibreKeepRules") {
     val aar: FileCollection = configurations.detachedConfiguration(dependencies.create("$mapLibre@aar"))
     val rules = layout.buildDirectory.file("generated/mapLibreKeepRules/keep.pro")

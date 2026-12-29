@@ -72,6 +72,25 @@ WebP with its gaps. The stock SDK path retains `DemFillInterceptor`.
 including two cell joins and a negative control with a deliberately wrong coast.
 See [national terrain checks](../../docs/elevation-profiles.md#national-terrain-checks).
 
+## Linking
+
+MapLibre itself already compiles for size and links with `--gc-sections`, `--icf=all` and link-time
+optimisation. The recipe adds two flags for the linker, which change how the library is written and not
+its code: every instruction is the same but for the addresses in it, and so is what it exports.
+
+- `--pack-dyn-relocs=relr` keeps the 24,314 relative relocations as a bitmap: 4,072 bytes in place of
+  583,536. Android reads this form from version 11 on, and the app needs 13.
+- `-O2`, the linker's own level, stores strings that end alike once: 12 KB less, and 59 KB less when compressed.
+
+| `libmaplibre.so`, stripped | Bytes | Deflated |
+| --- | --- | --- |
+| Without them | 10,202,296 | 4,444,904 |
+| `--pack-dyn-relocs=relr` | 9,622,960 | 4,388,983 |
+| and `-O2` | 9,610,912 | 4,329,795 |
+
+Not taken: `--pack-dyn-relocs=android+relr`, which also packs the 38 relocations that are left, is 592 bytes
+smaller but 224 larger when compressed. `--icf=safe` in place of MapLibre's `all` makes the library 116 KB larger.
+
 ## Build
 
 The build recipe currently requires a Linux x86_64 host, Python 3, uv, Git,
@@ -110,7 +129,7 @@ checked out at the commits recorded by the pinned renderer tree. The fork
 retains the upstream AAR's classes, resources, manifest, consumer rules and
 transitive Maven dependencies; it replaces its JNI libraries with the
 new build. The local module is
-`nz.bushline.native:maplibre-android:13.7.1-bushline.5`, under the ignored
+`nz.bushline.native:maplibre-android:13.7.1-bushline.6`, under the ignored
 `build/native-maven` directory. Sixteen-KiB ELF page alignment is explicit.
 The native build retains the upstream artifact's Vulkan renderer. Packaging
 checks the Java renderer strategy and the library's backend symbols together;

@@ -24,3 +24,6 @@ target_sources(mbgl-core PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/topo_host.cpp")
 target_link_options(maplibre PRIVATE "-Wl,--undefined=bushline_topo_host_new")
 target_link_libraries(maplibre PRIVATE avif)
 target_link_options(maplibre PRIVATE "-Wl,-z,max-page-size=16384")
+# Smaller, with the same code: relative relocations as a bitmap, which Android reads from version 11 on, and strings
+# that end alike stored once.
+target_link_options(maplibre PRIVATE "-Wl,--pack-dyn-relocs=relr" "-Wl,-O2")
