@@ -4,8 +4,6 @@
 import * as maplibregl from 'maplibre-gl';
 import { type Map as MlMap, type LngLatBoundsLike, type PaddingOptions } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-// Bundle the standard MapLibre worker under a content-addressed URL for offline use.
-import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { observePosition } from '../lib/positions';
 import * as api from '../lib/api';
 import { mapLink } from '../lib/mapLinks';
@@ -22,14 +20,13 @@ import { currentPage, useApp, type Basemap, type Detent, type Overlays, type Pag
 import { localRequests, registerLocalTiles } from './localTiles';
 import { countryOverview } from './countryOverview';
 import { startData } from './mapData';
+import { dropMapWorker, startMapWorker } from './mapWorker';
 import { CAMERA_KEY, opensOnVector, savedCamera, startCamera, startMpp, useMap, vectorDraws } from './mapState';
 import { buildStyle, isVisible, MAX_ZOOM, WALK_SOURCE, type Wired } from './style';
 import { addTent, registerDemFill, registerDocTiles } from './symbols';
 import { openTopo } from './topoAhead';
 import { offerCanvas, resetTopoBoot, stopTopoWorkers } from './topoBoot';
 import { createTopoLayer, type VectorLayer } from './topoLayer';
-
-maplibregl.setWorkerUrl(workerUrl);
 
 export { useMap, vectorDraws };
 
@@ -299,7 +296,7 @@ let starting: Promise<void> | null = null;
 if (opensOnVector()) {
   // Already under way where index.html could start it.
   openTopo();
-}
+} else startMapWorker();
 
 // Start on import. If a layer fails, retain other verified metadata and the
 // already running search worker. A second attempt uses the same release.
@@ -349,6 +346,7 @@ export function start(container: HTMLElement) {
 /** Preserve the requested place, open pages, draft and recording on retry. */
 export function retryMap() {
   if (!host || !useMap.getState().error || map) return;
+  dropMapWorker();
   useMap.setState(edition ? {error:null} : {error:null,availability:{doc:'loading', 'doc-guide':'loading', places:'loading'}});
   host.replaceChildren();
   starting = build(host,catalogue());

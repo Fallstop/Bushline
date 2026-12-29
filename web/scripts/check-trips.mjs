@@ -1,7 +1,7 @@
 import { checkHistory } from './check-history.mjs';
 import { checkRecovery } from './check-recovery.mjs';
 import { checkReference } from './check-reference.mjs';
-import { checkStart } from './check-start.mjs';
+import { checkFirstVisit, checkStart } from './check-start.mjs';
 import { checkDrawing } from './check-draw.mjs';
 // Run against pnpm build with a local tile release + pack set. All requests are intercepted
 // in a fresh browser context. Never uploads a file, opens a port or needs a deployed site.
@@ -403,6 +403,7 @@ try {
     await checkRecovery({page,link,click,btn,shot,add});
   } else if (process.argv.includes('--start-only')) {
     await checkStart({page,site,shot,errors});
+    await checkFirstVisit({page,site,errors});
   } else if (process.argv.includes('--country-only')) {
     await checkCountry();
   } else if (process.argv.includes('--reference-only')) {
