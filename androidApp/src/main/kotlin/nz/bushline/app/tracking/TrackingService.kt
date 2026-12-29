@@ -1,8 +1,10 @@
 package nz.bushline.app.tracking
 
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import androidx.core.app.NotificationManagerCompat
@@ -35,6 +37,10 @@ class TrackingService : Service() {
     private var staleRefresh: Job? = null
     private val graph get() = (application as BushlineApplication).graph
     private lateinit var notifications: RecordingNotification
+    /** The distance waits while the screen is off: [NotificationWords]. */
+    private val screenOn = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) { presentAgain() }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -42,6 +48,7 @@ class TrackingService : Service() {
         super.onCreate()
         scope = MainScope()
         notifications = RecordingNotification(this)
+        ContextCompat.registerReceiver(this, screenOn, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
         scope.launch {
             graph.sessions.state.collect { ui ->
                 if (attached && ui?.state == SessionState.STOPPED) finish()
@@ -126,9 +133,11 @@ class TrackingService : Service() {
         val wait = FollowStatusRules.nanosUntilStale(ui, now) ?: return
         staleRefresh = scope.launch {
             delay(wait / 1_000_000 + 1)
-            graph.sessions.state.value?.takeIf(::attachedOrPaused)?.let(::present)
+            presentAgain()
         }
     }
+
+    private fun presentAgain() { graph.sessions.state.value?.takeIf(::attachedOrPaused)?.let(::present) }
 
     private fun detach() {
         if (!attached) return
@@ -153,6 +162,7 @@ class TrackingService : Service() {
         if (attached) graph.sessions.let { s -> graph.appScope.launch { s.pause() } }
         detach()
         NotificationManagerCompat.from(this).cancel(RecordingNotification.ID)
+        unregisterReceiver(screenOn)
         scope.cancel()
         super.onDestroy()
     }
