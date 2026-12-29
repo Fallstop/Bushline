@@ -11,6 +11,7 @@ import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.roundToInt
 import kotlin.math.tan
+import kotlin.random.Random
 import kotlin.test.*
 
 class DemProfileTest {
@@ -60,6 +61,14 @@ class DemProfileTest {
     private fun build(parts: List<List<LatLon>>, tiles: DemTiles, date: PolicyDate = today) =
         DemProfiles.build(parts, DemSampler(index, tiles), alignment(), date)
     private fun ready(r: DemProfileResult) = (r as DemProfileResult.Ready).profile
+
+    /** A metre between samples. NaN is no height. */
+    private fun profile(heights: FloatArray, partsAt: List<Int> = emptyList()) = DemProfile(DoubleArray(heights.size) { it.toDouble() },
+        DoubleArray(heights.size) { start.lat }, DoubleArray(heights.size) { start.lon + it * 1e-5 }, heights,
+        ByteArray(heights.size) { i ->
+            if (i in partsAt) DemProfile.PART.toByte()
+            else if (i > 0 && !heights[i].isNaN() && !heights[i - 1].isNaN()) DemProfile.SUPPORTED.toByte() else 0
+        }, 1.0, 13, alignment())
 
     @Test fun readsMapboxEncodingAndRefusesOthers() {
         val enc = DemEncoding.of(layer)!!
@@ -220,10 +229,32 @@ class DemProfileTest {
         val end = LatLon(start.lat, start.lon + 0.2)
         val p = ready(build(listOf(listOf(start, end)), Tiles { z, x, y -> tile(z, x, y) }))
         val from = p.length * 0.37
-        val (up, down) = p.climb(from, p.length)
+        val (up, down) = p.climb(from)
         val rise = p.elevationAt(p.length)!! - p.elevationAt(from)!!
         assertTrue(rise - up in 0.0..nz.bushline.shared.route.ElevationProfile.HYSTERESIS_M, "rise $rise climb $up")
         assertEquals(0.0, down)
+    }
+
+    @Test fun climbLeftIsTheWholeAtTheStartNothingAtTheEndAndOnlyFallsBetween() {
+        // In a dip too small to count, the way out of it is no climb either.
+        assertEquals(0.0 to 0.0, profile(floatArrayOf(4f, 1f, 5.5f)).climb(1.0))
+        val rise = profile(FloatArray(5) { 2.5f * it })
+        assertEquals(listOf(10.0, 7.5, 5.0, 2.5, 0.0), (0..4).map { rise.climb(it.toDouble()).first })
+        val rng = Random(20)
+        repeat(300) { round ->
+            var h = 500.0
+            val slope = rng.nextDouble(0.5, 12.0)
+            val heights = FloatArray(rng.nextInt(2, 120)) { h += rng.nextDouble(-slope, slope); if (rng.nextInt(25) == 0) Float.NaN else h.toFloat() }
+            val p = profile(heights, partsAt = List(rng.nextInt(3)) { rng.nextInt(1, heights.size) })
+            assertEquals(p.ascentMetres to p.descentMetres, p.climb(0.0))
+            assertEquals(0.0 to 0.0, p.climb(p.length))
+            var (up, down) = p.climb(0.0)
+            for (at in (List(200) { rng.nextDouble(p.length) } + List(p.size, p::distanceAt)).sorted()) {
+                val left = p.climb(at)
+                assertTrue(left.first in 0.0..up && left.second in 0.0..down, "round $round at $at: $left after ${up to down}")
+                up = left.first; down = left.second
+            }
+        }
     }
 
     @Test fun policyAreaAndPartCapRefuse() {

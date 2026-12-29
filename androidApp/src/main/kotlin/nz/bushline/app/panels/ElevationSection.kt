@@ -101,7 +101,7 @@ fun ElevationSection(
             val p = ready.profile
             val you = youFraction?.let { it.coerceIn(0.0, 1.0) * p.length }
             if (compact && you != null) {
-                val (up, down) = p.climb(you, p.length)
+                val (up, down) = p.climb(you)
                 Stats(listOf((if (youTrusted) "Height here" else "At last match") to (p.elevationAt(you)?.let { "${Units.number(it)} m" } ?: "—"),
                     "Climb left" to "${Units.number(up)} m", "Descent left" to "${Units.number(down)} m"))
             } else if (stats) Stats(listOf("Climb" to "${Units.number(p.ascentMetres)} m", "Descent" to "${Units.number(p.descentMetres)} m",
