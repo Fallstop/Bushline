@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.25)
 project(BushlineMapLibre LANGUAGES C CXX)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+# Log lines name their source file: without the folder it was built in, which would end up in a public APK.
+add_compile_options("-ffile-prefix-map=${BUSHLINE_SOURCES}/=")
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(AVIF_CODEC_DAV1D SYSTEM CACHE STRING "" FORCE)
 set(AVIF_LIBYUV LOCAL CACHE STRING "" FORCE)
