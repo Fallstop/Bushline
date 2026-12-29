@@ -51,7 +51,7 @@ Each journal frame has a big-endian 32-bit byte count, a payload of at most 4 Mi
 
 The Library verifies checksums and can skip the planned line in a finished walk. A small `.bwi` preview index keeps long recordings out of list queries. The underlying journal remains authoritative. Old JSON-only readers cannot read the binary records. Export GPX before moving data to an older app.
 
-State changes, gaps and oversized records sync immediately. Other writes are grouped up to eight records, 64 KiB or five seconds while the process can run. A write or sync failure stops collection. Recovery takes an exclusive file lock, validates schema, sequence and checksums, truncates a physically incomplete final frame and reopens an unfinished recording **paused**. A damaged complete frame is an error. Recovery leaves it intact.
+State changes, gaps and oversized records sync immediately. Other writes are grouped up to eight records, 64 KiB or five seconds while the process can run. A write or sync failure stops collection. Recovery takes an exclusive file lock, validates schema, sequence and checksums, truncates a physically incomplete final frame and reopens an unfinished recording **paused**. If it is ended without being carried on, the saved walk ends with its last position: the Library reads that from the restart in the journal, which itself keeps the time it was ended. A damaged complete frame is an error. Recovery leaves it intact.
 
 ## Verification
 

@@ -8,6 +8,7 @@ import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.plan.RecordingIndex
 import nz.bushline.shared.plan.RecordingSummary
 import nz.bushline.shared.tracking.ClockReading
+import nz.bushline.shared.tracking.GapReason
 import nz.bushline.shared.tracking.RecordKind
 import nz.bushline.app.tracking.JournalFrames
 import nz.bushline.shared.tracking.WalkTrail
@@ -76,6 +77,8 @@ internal class RecordingFiles(private val dir: File, private val durable: Durabl
         var start: ClockReading? = null
         var last: ClockReading? = null
         var nanos = 0L
+        var lastPosition = 0L
+        var cutShort = false
         var finished = false
         file.inputStream().use { input ->
             var session: String? = null
@@ -88,10 +91,17 @@ internal class RecordingFiles(private val dir: File, private val durable: Durabl
                 } else check(record.kind != RecordKind.START && session == record.sessionId)
                 nanos += last?.until(record.time) ?: 0
                 last = record.time
+                when {
+                    record.kind == RecordKind.FIX -> { lastPosition = nanos; cutShort = false }
+                    record.kind == RecordKind.RESUME -> cutShort = false
+                    record.gap == GapReason.PROCESS_RESTART || record.gap == GapReason.REBOOT -> cutShort = true
+                }
                 if (record.kind == RecordKind.STOP) finished = true
                 trail.take(record)
             }
         }
+        // The app was closed in the middle of the walk and nobody carried it on. When it was ended says nothing of the walk.
+        if (cutShort) nanos = lastPosition
         val began = (start ?: return null).wallTimeMillis
         return RecordingSummary(file.nameWithoutExtension, title, began, began + nanos / 1_000_000, trail.runs(), finished)
     }
@@ -171,7 +181,7 @@ internal class RecordingFiles(private val dir: File, private val durable: Durabl
     }
 
     companion object {
-        private const val MAGIC = 0x42574932 // BWI2
+        private const val MAGIC = 0x42574933 // BWI3
         private const val INLINE = 128
         private const val OUTLINE = 96
 
