@@ -144,4 +144,25 @@ class PlanEditsTest {
         assertEquals(base, resumed.plan)
         assertEquals(Confirm.DiscardPlan, resumed.backOrConfirm().confirm)
     }
+
+    @Test fun closingASavedRouteAsksOnlyOnceSomethingHasChanged() {
+        val pts = listOf(a, b, c)
+        val saved = PlanMath.save(PlanDraft(name = "Ridge", points = pts, follow = false), PlanLegs().legs(PlanDraft(points = pts, follow = false)), null)
+        val page = ShellState().open(Route.SavedRoute(saved.id))
+        val open = page.startPlan(PlanMath.editDraft(saved))
+        val draft = open.plan!!
+        assertEquals(page, open.backOrConfirm())
+        // Choosing a point changes nothing. The first Back only lets go of it.
+        assertEquals(page, open.copy(plan = draft.copy(editing = PointEdit(1))).backOrConfirm().backOrConfirm())
+        val changes = mapOf(
+            "point" to draft.put(d), "removed" to draft.removePoint(1), "reversed" to draft.reverseRoute(), "name" to draft.renamePlan("Spur"),
+            "point name" to draft.renamePoint(1, "Saddle"), "following" to draft.setFollow(true), "leg" to draft.setLegMode(0, true),
+            "being named" to draft.copy(naming = -1),
+        )
+        for ((what, plan) in changes) {
+            val asked = open.copy(plan = plan).backOrConfirm()
+            assertEquals(what, Confirm.DiscardPlan, asked.confirm)
+            assertEquals(what, Route.Plan, asked.route)
+        }
+    }
 }

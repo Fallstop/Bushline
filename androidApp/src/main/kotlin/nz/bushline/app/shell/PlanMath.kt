@@ -93,6 +93,7 @@ object PlanMath {
         val kept = if (r.legs.size == pts.size - 1) OriginalLegs(pts, r.legs, r.legModes) else null
         return PlanDraft(routeId = r.id, name = r.name, points = pts, follow = follow, kept = kept, keptFollow = follow,
             baseUpdated = r.updatedMillis, legModes = r.legModes, pointNames = r.pointNames.filterKeys { it in pts.indices })
+            .let { it.copy(opened = it) }
     }
 
     /**
