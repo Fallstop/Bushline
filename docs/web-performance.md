@@ -2,7 +2,8 @@
 
 The original loading and rendering experiments follow. For the later local-first search, reference tiles, offline basemaps, recovery and GPU measurements see [field performance](field-performance.md).
 
-How fast the web app (`web/`) loads and moves, how that is measured, and what each change bought.
+How fast the web app (`web/`) loads and moves, how that is measured, and what each change bought. The latest
+figures for loading are under [Loading, measured again](#loading-measured-again).
 Started 2026-11-24. Everything before [The Blood renderer](#the-blood-renderer) was measured with the renderer
 the site had until 2026-12-24, which was written in Rust. Its browser module is no longer in the tree. Its own
 first measurements (2026-11-16/17) are in the git history of `web/` and `toporender/crates`.
@@ -173,8 +174,8 @@ and otherwise after DOC; on a slow link DOC in turn follows the map's own first 
   four runs); on the phone profile with the CPU slowed, 20 to 80 ms sooner. Cold loads, which wait on
   the download, are unchanged.
 - **Elevation workers** (two) start on first use; vector Topo draws no relief.
-- **Pack pointers carry `headBytes`** from the next publish, so the first request asks for the
-  header exactly (121 kB and 182 kB) instead of 256 kB each.
+- **Pack pointers carry `headBytes`**, so the first request asks for the header exactly (121 kB and
+  182 kB) instead of 256 kB each.
 
 ## Live
 
@@ -249,15 +250,90 @@ memory at a first view of Topo250, 74 MB instead of 50. After moving about it is
 The other tables, what each change gave and what was dropped are in
 [toporender/blood/PERFORMANCE.md](../toporender/blood/PERFORMANCE.md).
 
+## Loading, measured again
+
+2026-12-29. The site before this round (`1e5826bc`) and after it were loaded in turns, in a new order each round,
+on the workstation (24 threads, load average 5 to 30). A local server sent both as the Worker does: HTTP/2 and the
+Brotli copies. "Phone" is the phone profile with the CPU slowed four times. "4G" is a link of 9 Mbit/s
+down and 1.5 up with a round trip of 60 ms, TCP's slow start, and answers in the order of the priorities the
+browser asks for. The link of `bench.mjs --net fast4g` is as fast, but it only delays each answer.
+
+"Picture" is `topoComplete`, or `osmDrawn` for the country, which is what a first visit opens on. Medians, ms.
+
+| View | Window, link | Pairs | First paint, before / after | Picture, before / after | Difference of the picture, 95% interval |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Country | phone, 4G | 8 | 1,084 / 1,042 | 2,019 / 1,551 | -506 [-626, -238] |
+| Country | desktop, 4G | 6 | 916 / 864 | 3,411 / 1,479 | -1,923 [-2,012, -371] |
+| Country | phone, `fast4g` of the bench | 7 | 1,084 / 1,084 | 2,082 / 1,611 | -394 [-521, -381] |
+| Country | phone, no limit | 8 | 336 / 326 | 788 / 702 | -109 [-128, -67] |
+| Country | desktop, no limit | 8 | 128 / 132 | 312 / 281 | -29 [-75, 24] |
+| Topo50 | phone, 4G | 9 | 1,008 / 996 | 2,442 / 2,432 | -1 [-23, 25] |
+| Topo250 | phone, 4G | 4 | 1,018 / 1,028 | 2,817 / 2,818 | 10 [-29, 21] |
+| Topo50 | phone, no limit | 14 | 380 / 382 | 792 / 777 | -50 [-85, 47] |
+| Topo250 | phone, no limit | 14 | 368 / 364 | 751 / 753 | 0 [-45, 68] |
+| Topo50 | desktop, no limit | 7 | 164 / 164 | 264 / 265 | -11 [-30, 1] |
+| Topo250 | desktop, no limit | 7 | 152 / 144 | 234 / 227 | -2 [-23, 7] |
+
+So a first visit has its map sooner, and a link to a view of Topo opens as before: nothing was kept that changes it.
+On 4G the country before came in two groups, near 1.8 s and 3.3, which is why its intervals are wide.
+A screenshot of the country in both windows and of Topo50 on the phone is the same to the pixel.
+
+The site as it was before the routing moved to Blood (`3889b8b`) took turns with them in most of these runs. No
+difference between it and `1e5826bc` held from one run to the next.
+
+### What changed
+
+- **A first visit's map comes before place names and the guide.** Both were asked for as soon as the data started
+  when the map opened on the country. Asking for the guide also let go of DOC's layers, which a slow link is meant
+  to hold back until the basemap shows, so in about half of the visits 1.4 MB of tracks went ahead of the script
+  of MapLibre's worker, and the map came after 3.3 s instead of 1.8. Now both wait on every opening.
+  Alone: 267 ms sooner in the median [208, 1,536] (seven pairs, 4G). DOC's tracks now follow the map, at 3.2 s
+  instead of 2.9.
+- **That script is asked for with the app's own requests** where MapLibre draws the opening view, not when the map
+  is made. Another 75 ms.
+- **So are the letters of the map's labels**, which its worker asks for only on reading a tile: 81 ms [55, 104]
+  (twelve pairs, 4G), and nothing without a limit on the link.
+- **The credits fetch an index of cells only for a layer with more than one licensor.** OpenStreetMap's is 72 kB and
+  names one. A first visit downloads 7.31 MB instead of 7.38, most of it after the map is there.
+
+### Where the time goes now
+
+- **On 4G a view of Topo is there when its bytes are.** For Topo50 on the phone profile that is 1.97 MB: tiles
+  944 kB, scripts 380, renderer 208, pack header 122, fonts 107, layer descriptions 58.
+- **Without a limit on the link it is the page's thread**, so a warm visit takes as long as a cold one: 780 ms and
+  787 for Topo50 on the phone profile, although the service worker had to start for the warm one. Of those 0.8 s,
+  running the scripts takes 60 ms, React's first render 150, MapLibre's set-up 100, its style 130 (half of it
+  OpenStreetMap's layers, which are not showing), its first frame 100, and Topo's programs and first uploads 80.
+- **Starting the tile workers from `index.html`** brought Topo250's picture 147 ms sooner [49, 408] and delayed the
+  first paint by 12 ms, which is within the noise [-68, 40] (ten pairs, phone, no limit).
+
+### Tried and not kept
+
+Differences against the build without it, median of the pairs with its 95% interval, on the phone profile.
+
+| | Pairs | Effect |
+| --- | ---: | --- |
+| Scripts, renderer and header at a low priority, so that the pointers and the tile worker's script overtake them on 4G | 35 | Topo50's picture 78 ms sooner [62, 89] and DOC 83, but the first paint 36 later [8, 84] |
+| The same, but of the scripts only MapLibre's | 20 | Picture 122 ms sooner [83, 161], first paint 48 later [24, 80] |
+| The service worker leaves `/assets/` to the browser's own routing | 11 | Warm Topo50, worker stopped before: 16 ms sooner [-50, 53], so nothing |
+| MapLibre's worker made early on views of Topo as well | 7 | Picture 53 ms later on 4G [-8, 70] |
+| MapLibre's worker script asked for in `index.html` | 7 | Country: first paint 100 ms later [64, 188], picture 200 later than from the app's code |
+
 ## Left alone, and why
 
+- **The pack headers are not compressed.** With Brotli 11 Topo50's would be 84 kB instead of 122 and Topo250's 66
+  instead of 182: by their size about 30 and 110 ms on 4G. Browsers ask for ranges without compression, so it needs a
+  route of its own in the Worker or another form of pack.
+- **DOC data is gzip.** With zstd 19 the tracks would be 935 kB instead of 1,406, the guide's walks 1,578 instead of 2,717
+  and the place names 860 instead of 1,065, 1.8 MB less on a first visit. The publisher, the server and the app
+  would all have to change.
+- **Pages that a first view does not show** are about a third of the app's own script, some 25 kB compressed.
+  Loaded when opened, they would save about 20 ms on 4G and could fail to open without a connection.
+- **The pointers in the HTML itself** would save a round trip. The offline copy of the page is checked against
+  its hash, and the page would have to be made again at every publish.
 - **Topo250's tiles are large**: one zoom 9.5 view is 4 to 9 MB (single tiles of 1.0 and 1.6 MB).
   That is the pack's levels and tile size, which belong to the pack's publisher.
-- **`headBytes`**: `toporender/tools/national-pack.sh` writes it, but the packs of that round were published
-  before it did, so their first request asked for 256 kB. On the live 4G trace above the header (requested
-  once the app's code runs) finishes just after the renderer, so its extra 136 kB was on the path to the
-  first tile.
-- **Real devices.** That round ran nothing on a phone. The Blood renderer's figures above did.
+- **Real devices.** Neither the first round nor the last ran anything on a phone. The Blood renderer's figures did.
 
 Two more notes are about the earlier renderer only. They say why it was as large and as slow to start as the
 tables show. For the present one see
