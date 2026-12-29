@@ -17,6 +17,7 @@ import shutil
 import sys
 from pathlib import Path
 
+import dataset_zstd
 import doc_guide_alerts as alerts_
 import doc_guide_fetch as fetch
 import doc_guide_parse as pages
@@ -265,6 +266,7 @@ def write_dataset(lock, out_dir):
               "files": [{"id": key, "path": str(out_dir / o["file"])} for key, o in lock["outputs"].items()]}
     if lock["media"]["objects"]:
         config["media"] = {"dir": str(out_dir / "media")}
+    dataset_zstd.beside(f["path"] for f in config["files"])
     (out_dir / "dataset.json").write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n")
 
 

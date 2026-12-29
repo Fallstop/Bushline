@@ -18,6 +18,8 @@ import urllib.request
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import dataset_zstd
+
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "data/doc-national"
 LOCKS = Path(__file__).resolve().parent / "lock"
@@ -245,7 +247,9 @@ def dataset_config(lock, out_dir):
 
 
 def write_dataset(lock, out_dir):
-    (out_dir / "dataset.json").write_text(json.dumps(dataset_config(lock, out_dir), ensure_ascii=False, indent=2) + "\n")
+    config = dataset_config(lock, out_dir)
+    dataset_zstd.beside(f["path"] for f in config["files"])
+    (out_dir / "dataset.json").write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n")
 
 
 def snapshot():

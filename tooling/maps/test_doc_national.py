@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 import urllib.parse
 
+import dataset_zstd
 import doc_national as dn
 
 LICENCE_TEXT = ("<p>must acknowledge the Crown copyright, per: <a href='https://data.linz.govt.nz/license/"
@@ -137,6 +138,11 @@ class DocNationalTests(unittest.TestCase):
         self.assertEqual({s["licence"] for s in config["sources"]}, {"CC-BY-4.0"})
         self.assertIn("2026-11-03", config["attribution"])
         self.assertIn("© Crown copyright", config["attribution"])
+        dn.write_dataset(lock, self.dir / "out")
+        self.assertEqual(json.loads((self.dir / "out/dataset.json").read_text()), config)
+        for f in config["files"]:
+            content = Path(f["path"]).read_bytes()
+            dataset_zstd.check(Path(f["path"] + ".zst").read_bytes(), dn.sha(content), len(content))
 
 
 if __name__ == "__main__":
