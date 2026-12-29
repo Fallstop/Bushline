@@ -6,6 +6,7 @@
 from functools import lru_cache
 from hashlib import sha256
 import io
+from itertools import islice
 import json
 from multiprocessing import Pool
 from pathlib import Path
@@ -196,8 +197,8 @@ def chunks(cells, zoom):
 
 def both(job):
     path, name, easting, northing = job
-    finest = sample(name, FINEST_ZOOM, np.array([easting]), np.array([northing]))
-    return easting, northing, height(path, easting, northing), float(finest[0])
+    finest = float(sample(name, FINEST_ZOOM, np.array([easting]), np.array([northing]))[0])
+    return (easting, northing, height(path, easting, northing), finest) if finest > 0 else None
 
 
 def compare(pool, path, name, places, count):
@@ -205,7 +206,7 @@ def compare(pool, path, name, places, count):
     random, tries = np.random.default_rng(1), count * 3 // 2
     jobs = [(path, name, int(x * SIDE + e), int(NORTH - y * SIDE - n)) for (x, y), (e, n) in
             zip(random.choice(places, tries), random.integers(0, SIDE, (tries, 2)))]
-    return [row for row in pool.map(both, jobs, chunksize=16) if row[3] > 0][:count]
+    return list(islice(filter(None, pool.imap(both, jobs, chunksize=16)), count))
 
 
 def main():

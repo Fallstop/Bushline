@@ -20,7 +20,8 @@ def _all(*patterns: str) -> list[re.Pattern]:
 
 
 def _both(a: str, b: str) -> str:
-    return rf"(?=.*(?:{a}))(?=.*(?:{b}))"
+    """Looked for from the start only: a search that begins again at every letter takes minutes over all walks."""
+    return rf"^(?=.*(?:{a}))(?=.*(?:{b}))"
 
 
 # What a walker must know first comes first.

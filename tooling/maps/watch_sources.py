@@ -4,6 +4,7 @@ import os
 import re
 import sqlite3
 from dataclasses import dataclass
+from itertools import accumulate, pairwise
 from pathlib import Path
 
 import shapely
@@ -127,7 +128,11 @@ class Topo50:
         box = min(lon) - margin, max(lon) + margin, min(lat) - margin, max(lat) + margin
         rows = self.db.execute(f"SELECT r.geometry FROM {kind}_line r JOIN rtree_{kind}_line_geometry i ON r.auto_int_pk = i.id "
                                "WHERE i.maxx > ? AND i.minx < ? AND i.maxy > ? AND i.miny < ?", box)
-        return [nztm(self._shape(g).coords, "EPSG:4167") for g, in rows]
+        shapes = [self._shape(g) for g, in rows]
+        # All at once: to set up a transformation takes longer than the points of a line.
+        points = nztm([p for shape in shapes for p in shape.coords], "EPSG:4167")
+        ends = list(accumulate(len(shape.coords) for shape in shapes))
+        return [points[a:b] for a, b in pairwise([0, *ends])]
 
     def shelter(self) -> list[Named]:
         """Huts, bivouacs and shelters of the mainland and Stewart Island. `built` is false for a name alone, which

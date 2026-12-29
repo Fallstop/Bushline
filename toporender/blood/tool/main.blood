@@ -5,7 +5,7 @@ namespace tool
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let args = read_args() catch { usage => return cli.report(move usage) }
     provide { std.tasks.PoolTasks, linz.Libm, vulkan.Driver, Zstd } {
-        let presses = open_presses()
+        let presses = open_presses(if args.command is .Network(_) { NETWORK_TILES_ABOVE } else { PACK_TILES_ABOVE })
         defer close_presses(move presses)
         try {
             provide { Compressor.Hard(presses) } { run(args)? }

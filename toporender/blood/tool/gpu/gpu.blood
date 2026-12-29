@@ -24,7 +24,8 @@ fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, T
     let view = at.view(session, args.zoom)?
     check_side(view)?
     let scene = carto.Scene.new()
-    session.draw(library, mut carto.Builder.new(), view, args.target.layers, mut scene)?
+    // Whole lines: with those parts only that an index has near the window, some strokes come out a shade otherwise.
+    provide { linz.FromLibrary(library) } { session.draw(mut carto.Builder.new(), view, args.target.layers, mut scene)? }
     let cpu = proof.render(scene, proof.Stock.of(session.kit, scene)?, view, .Smooth)
 
     let (area, upp) = (view.ground(session.kit.metres_per_mm), session.kit.metres_per_mm / view.px_per_mm)

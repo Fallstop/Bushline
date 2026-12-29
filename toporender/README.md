@@ -329,33 +329,34 @@ one-shot user timer (`topo-pack-retire-*`) then deletes it unless it has
 become current again.
 
 **Measured** (2026-12-29, 445 sheets, release 67 data, 14 workers on 24
-threads of a Ryzen 9 5900X; the first pack that tells the watch what print
-hides):
+threads of a Ryzen 9 5900X that other work kept half busy):
 
 | | |
 |---|---|
-| Pack | 1,528 MB, 0.5% more than the pack of 2026-11-24: 4.1 kB per km2 of the 373,796 km2 the sheets cover, sea included; header (style, glyph outlines, index) 122 kB |
-| Level 0 (8 km) | 6,252 tiles, 1,069 MB |
+| Pack | 1,525 MB: 4.1 kB per km2 of the 373,796 km2 the sheets cover, sea included; header (style, glyph outlines, index) 122 kB |
+| Level 0 (8 km) | 6,252 tiles, 1,066 MB |
 | Level 2 (32 km) | 475 tiles, 355 MB |
 | Level 3 (64 km) | 143 tiles, 103 MB |
-| Build | 2 min 0 s wall, 26 min 41 s CPU, at `nice 15` |
+| Build | 1 min 43 s and 1 min 48 s wall, 22 and 23 min CPU |
 | Memory | 2.8 GB held by the build, some 0.2 GB for each worker. The GeoPackages it reads fill the page cache as well, as far as there is room |
 
-The pack is the one that the Rust program made of the same data, byte for byte. That took
-28 min 56 s and 5 h 56 min of CPU, on a busier machine: [PERFORMANCE.md](PERFORMANCE.md#building-the-maps)
-has both programs in turns, the other maps, and how it was measured.
+The pack published on 2026-12-29 is 0.2% larger: its tiles hold the same, pressed by
+zstd's level 19 as it comes, and it is the one that the Rust program made, byte for byte.
+[PERFORMANCE.md](PERFORMANCE.md#building-the-maps) has the programs in turns, the other
+maps, what made them faster, and how it was measured.
 
-Before it was published, 64 tiles were drawn at two sizes from it and from
-the pack before: in 75 million pixels over white paper, 5 differ by more
+Before that one was published, 64 tiles were drawn at two sizes from it and from
+the pack of 2026-11-24: in 75 million pixels over white paper, 5 differ by more
 than 8 of 255. Specks of ice that the old pack left half clear are now
 paper. The watch's tiles at 4, 8 and 16 m were drawn from it for the whole
 country without an error.
 
-Seven tenths of that time and more is zstd at level 19. Masking and reading
-used to be the most of it: a contour can be hundreds of kilometres long, so a
-line is cut to the tile's reach before it is masked (dashes keep their phase),
-and an index says which stretches of a long line lie near a tile, so that only
-those are read.
+Seven tenths of that time is zstd, at level 19 with three settings chosen for
+these tiles. Masking and reading used to be the most of it: a contour can be
+hundreds of kilometres long, so a line is cut to the tile's reach before it is
+masked (dashes keep their phase), and an index says which stretches of a long
+line lie near a tile, so that only those are read. `report` and `compare` read
+through the same index.
 
 The 62 densest overview tiles (Auckland, Hamilton, the Bay of Plenty:
 buildings and tree dots) failed the reader's symbol-vertex pre-check, which

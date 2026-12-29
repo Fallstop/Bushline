@@ -20,14 +20,14 @@ pub fn Drawing.new() -> Drawing { Drawing { builder: carto.Builder.new(), scene:
 
 /// Draw a window at the size of the sheet's pixels and hold it against the sheet. `mode` is `Print` or `Smooth`.
 pub fn Session.compare(
-    s: Session, library: linz.Library, mut d: Drawing, at: SheetWindow, layers: [str], mode: proof.Mode
+    s: Session, mut d: Drawing, at: SheetWindow, layers: [str], mode: proof.Mode
 ) -> Comparison
-needs { std.sys.Fs, std.tasks.Tasks, linz.Libm }
+needs { std.sys.Fs, std.tasks.Tasks, carto.Features }
 fails { carto.SourceError, carto.StyleError, carto.FontError, Trouble }
 {
     let view = at.view(s, 1.0)?
     let theirs = proof.Picture.new(view.width, view.height, at.rgb()?)
-    s.draw(library, mut d.builder, view, layers, mut d.scene)?
+    s.draw(mut d.builder, view, layers, mut d.scene)?
     let classes = number_classes(s.kit.classes, layers, mut d.scene)
     let stock = proof.Stock.of(s.kit, d.scene)?
     let ours = proof.render(d.scene, stock, view, mode)
