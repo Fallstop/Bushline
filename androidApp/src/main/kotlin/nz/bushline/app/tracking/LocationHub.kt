@@ -37,8 +37,14 @@ data class LiveLocation(
 ) {
     val wanted get() = demands.isNotEmpty()
 
-    /** Whether nothing but the time of the position has changed since [last], as while one rests. */
-    fun onlyLater(last: LiveLocation) = copy(fix = fix?.copy(time = last.fix?.time ?: fix.time)) == last
+    /** Whether nothing has changed since [last] but the reading of the same place, as while one rests. */
+    fun onlyLater(last: LiveLocation) = copy(fix = last.fix?.takeIf { it.point == fix?.point } ?: fix) == last
+
+    /** With [fix] as the latest. While one rests the dot stays where it is, but how accurate that is can change. */
+    fun at(fix: PositionFix, rejection: FixRejection?): LiveLocation {
+        val still = this.fix?.let(fix::restingAt) ?: fix
+        return copy(fix = fix.copy(latitude = still.latitude, longitude = still.longitude), rejection = rejection)
+    }
 }
 
 /**
@@ -130,11 +136,7 @@ class LocationHub(
         val rejection = displayPolicy.reject(fix, c.now(), _live.value.fix)
         // Imprecise or accuracy-less fixes still show, with their uncertainty; untrustworthy ones do not.
         val shown = rejection == null || rejection == FixRejection.POOR_ACCURACY || rejection == FixRejection.MISSING_ACCURACY
-        _live.update {
-            // While one rests only the time is new, so the map has nothing to draw again.
-            val still = if (it.rejection == rejection) it.fix?.let(fix::restingAt) else null
-            if (shown) it.copy(fix = still ?: fix, rejection = rejection) else it.copy(rejection = rejection)
-        }
+        _live.update { if (shown) it.at(fix, rejection) else it.copy(rejection = rejection) }
         recordingSink?.invoke(fix)
     }
 

@@ -39,7 +39,7 @@ The default matching policy uses a corridor of 30 m plus reported accuracy, a 20
 
 `RouteSessionRecorder` writes a private UUID-named `.btrack` file under `noBackupFilesDir/recordings`. A walk without a planned route omits the section and the progress policy. An accepted fix can still have no matched progress. Quality failures and prolonged silence create explicit gaps. An out-of-order callback alone leaves the run intact.
 
-A fix within 3 m of the last recorded one is a rest. It shows that positions still come, so the run, the match along the route and the status stay as they are, and it is neither written nor measured. In the journal a rest is only a longer time between two positions of one run. The map holds its dot in the same way.
+A fix within 3 m of the last recorded one is a rest. It shows that positions still come, so the run, the match along the route and the status stay as they are, and it is neither written nor measured. In the journal a rest is only a longer time between two positions of one run. The map holds its dot in the same way, with the accuracy of the latest fix.
 
 Each journal frame has a big-endian 32-bit byte count, a payload of at most 4 MiB and a big-endian CRC32 of that payload. Sequence numbers start at zero. Payloads may be mixed.
 
@@ -71,6 +71,6 @@ Counted as [the recording's notification](app-performance.md#what-the-app-does-w
 | Journal | 1.5 to 1.7 kB | 1.5 kB | 321 B for the false gap, then 0 | 0 |
 | Notifications posted | 0 | 0 | 1, then 0 | 0 |
 
-A rest costs about half of what walking does. The GPS does the same work either way: Android asks it for a fix every 5 s and applies a least distance only before it hands one to the app. Asking for one position when silence has lasted could save most of the 50 wake-ups, but it needs a timer, and those stand still while the phone sleeps. With the map in front a rest draws no more than the tick every two seconds did before: 31 and 33 frames a minute.
+A rest costs about half of what walking does. The GPS does the same work either way: Android asks it for a fix every 5 s and applies a least distance only before it hands one to the app. Asking for one position when silence has lasted could save most of the 50 wake-ups, but it needs a timer, and those stand still while the phone sleeps. With the map in front a rest draws no more than the tick every two seconds did before, 31 and 33 frames a minute, and the map again only when the accuracy changes by a metre.
 
 The false loss came 35 s into every rest. A true one, with the GPS service stopped, is still found 35 s after the last position, and one with location turned off at once. A rest of nearly six minutes, more than one of them in forced Doze, stayed one run. None of it has been read on a phone.

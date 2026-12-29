@@ -15,6 +15,7 @@ import nz.bushline.shared.tracking.PositionFix
 import nz.bushline.shared.tracking.SectionDefinition
 import java.io.File
 import kotlin.math.cos
+import kotlin.math.round
 
 /** Builds the map style (assets/style/alidade.json) from a verified tile release and the DOC snapshot. */
 object AlidadeStyle {
@@ -191,11 +192,12 @@ object AlidadeStyle {
     /**
      * The position dot and its 68% accuracy circle. r0 is the circle radius in style pixels at zoom 0
      * (512 px world), which the template's exponential zoom ramp scales; unknown accuracy draws no circle.
+     * Whole metres, as they are written: at rest anything finer would draw the map again with every position.
      */
     fun positionGeoJson(fix: PositionFix?, fresh: Boolean): String {
         fix ?: return EMPTY
         val metresPerPixelZ0 = 40_075_016.686 * cos(Math.toRadians(fix.latitude)) / 512
-        val r0 = (fix.horizontalAccuracyMetres ?: 0.0) / metresPerPixelZ0
+        val r0 = round(fix.horizontalAccuracyMetres ?: 0.0) / metresPerPixelZ0
         return """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"r0":$r0,"fresh":$fresh},""" +
             """"geometry":{"type":"Point","coordinates":[${fix.longitude},${fix.latitude}]}}]}"""
     }
