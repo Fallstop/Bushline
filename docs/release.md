@@ -52,7 +52,7 @@ Every build contains the libraries for arm64-v8a alone. An emulator needs an ima
 
 ## How the APK is packed
 
-The release APK for `github` and `fdroid` holds its libraries and its dex compressed, since people download that very file, often over mobile data: 8.8 MB in place of 17.8. Android unpacks both when it installs the app, which then takes 7 MB more on the phone and starts as fast ([measured](performance.md#compressed-and-stored-2026-12-29)).
+The release APK for `github` and `fdroid` holds its libraries and its dex compressed, since people download that very file, often over mobile data: 8.8 MB in place of 17.8. Android unpacks both when it installs the app, which then takes 7 MB more on the phone and, on an emulator, started as fast ([measured](performance.md#compressed-and-stored-2026-12-29)).
 
 Nothing else is packed so. Google Play compresses what it delivers from the AAB by itself, and debug and benchmark builds of every channel store both, as the Android plugin does unless told otherwise. To measure the form that people get, install a release APK.
 
