@@ -71,8 +71,8 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     val hasMissed get() = missedOffline.get()
     private val reconnected = MutableStateFlow(0)
     /**
-     * Counts returns of the network after tiles were answered as offline misses. MapLibre keeps those
-     * tiles empty until they are requested again, so the map reloads its style when this changes.
+     * Counts returns of the network, and taps on Try again, after tiles were answered as missing. MapLibre keeps
+     * those answers until the tiles are requested again, so the map reloads its style when this changes.
      */
     val reloads = reconnected.asStateFlow()
     /**
