@@ -11,8 +11,9 @@
 # --base draws nothing: it makes the base again from the map that is published,
 # and names it in watch.json beside what is there. That takes seconds.
 #
-# The whole country takes 5 to 10 minutes. Environment: TOPO_BUILD (work area),
-# TOPO_PACKS (served directory), WATCH_THREADS (default: half the processors).
+# The whole country takes about 3 minutes and, with 12 workers, 8 GB of memory.
+# Environment: TOPO_BUILD (work area), TOPO_PACKS (served directory),
+# WATCH_THREADS (default: half the processors; the heights take 8 besides).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 build=${TOPO_BUILD:-$HOME/.local/share/bushline/topo-build}/watch
