@@ -12,6 +12,9 @@ data class DatasetRef(val id: String, val json: JsonRef)
 /** One gzip GeoJSON file: [blob] is the stored gzip object, [content] the decompressed bytes. */
 data class DatasetFile(val id: String, val blob: Blob, val content: Blob, val features: Int) {
     val url get() = "/v1/o/${blob.sha256}.geojson.gz"
+
+    /** [content] as one zstd frame, by its own hash as nothing states the frame's. Not every server has it. */
+    val zstdUrl get() = "/v1/o/${content.sha256}.geojson.zst"
 }
 
 data class Dataset(

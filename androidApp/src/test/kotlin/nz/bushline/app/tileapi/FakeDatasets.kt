@@ -1,7 +1,17 @@
 package nz.bushline.app.tileapi
 
 import nz.bushline.app.download.sha256
+import nz.bushline.app.topo.Zstd
+import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
+
+/** Stands in for the app's library, which JVM tests do not have: its frames are gzip under another name. */
+object FakeZstd : Zstd {
+    override val available = true
+    fun frame(text: String) = FakeDatasets.gzip(text.toByteArray())
+    override fun unpack(frame: ByteArray, out: ByteArray): Boolean =
+        runCatching { GZIPInputStream(frame.inputStream()).use { it.readBytes() } }.getOrNull()?.takeIf { it.size == out.size }?.copyInto(out) != null
+}
 
 object FakeDatasets {
     const val DESCRIPTOR = "/v1/r/r1/datasets/doc.json"

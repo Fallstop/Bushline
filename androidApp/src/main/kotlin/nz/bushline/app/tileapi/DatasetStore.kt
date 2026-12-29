@@ -2,9 +2,12 @@ package nz.bushline.app.tileapi
 
 import nz.bushline.app.download.DownloadTransport
 import nz.bushline.app.download.DurableFiles
+import nz.bushline.app.download.HttpResponse
 import nz.bushline.app.download.boundedBytes
 import nz.bushline.app.download.sha256
-import nz.bushline.app.download.hex
+import nz.bushline.app.topo.Zstd
+import nz.bushline.app.topo.ZstdNative
+import nz.bushline.shared.tileapi.DATASET_CONTENT_LIMIT
 import nz.bushline.shared.tileapi.Dataset
 import nz.bushline.shared.tileapi.DatasetFile
 import nz.bushline.shared.tileapi.JSON_LIMIT
@@ -13,11 +16,11 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.util.concurrent.Executor
 import java.util.zip.GZIPInputStream
-import java.security.MessageDigest
 
 /**
- * Verified dataset files under the private tile-api root. Keep the release gzip for files always
- * read whole and use seekable blocks for random access. Earlier raw installs remain usable in place.
+ * Verified dataset files under the private tile-api root. Keep what was downloaded for files always
+ * read whole and use seekable blocks for random access. That is a zstd frame, or the release's gzip where
+ * the server has no frame or this build cannot unpack one. Earlier installs remain usable in place.
  * A dataset becomes installed only after every file verifies, so an interrupted
  * update leaves the previous one in place. Synchronous IO API: call off the main thread.
  */
@@ -26,6 +29,7 @@ class DatasetStore(
     private val root: File,
     private val disk: DurableFiles = DurableFiles(),
     private val indexWrites: Executor = Executor(Runnable::run),
+    private val zstd: Zstd = ZstdNative,
 ) {
     private val files get() = dir("files")
     private val installed get() = dir("installed")
@@ -34,19 +38,22 @@ class DatasetStore(
     /** Optional derived data. It never participates in installation or verification. */
     class Index(val file: File, val writes: Executor = Executor(Runnable::run))
 
-    class Installed(val dataset: Dataset, val files: Map<String, File>, internal val index: Index? = null) {
+    class Installed internal constructor(
+        val dataset: Dataset, val files: Map<String, File>, internal val index: Index?, private val zstd: Zstd,
+    ) {
         fun read(id: String): ByteArray {
             val file = files.getValue(id)
-            if (file.extension != "gz") return DatasetBlocks.read(file)
             val f = requireNotNull(dataset.file(id))
-            return file.inputStream().use { raw ->
-                GZIPInputStream(raw, DatasetBlocks.BLOCK).use { it.exactly(f.content.bytes) }
+            return when (file.extension) {
+                FRAME -> zstd.unpack(f, file.readBytes())
+                "gz" -> file.inputStream().use { raw -> GZIPInputStream(raw, DatasetBlocks.BLOCK).use { it.exactly(f.content.bytes) } }
+                else -> DatasetBlocks.read(file)
             }
         }
     }
 
     private fun data(dataset: Dataset, paths: Map<String, File>) =
-        Installed(dataset, paths, Index(File(root, "${dataset.id}.index"), indexWrites))
+        Installed(dataset, paths, Index(File(root, "${dataset.id}.index"), indexWrites), zstd)
 
     private fun dir(name: String) = File(root, name).also { check(it.isDirectory || it.mkdirs()) }
 
@@ -72,7 +79,7 @@ class DatasetStore(
         val names = names(v.dataset)
         synchronized(this) { names.forEach { busy[it] = (busy[it] ?: 0) + 1 } }
         try {
-            val out = v.dataset.files.associate { f -> f.id to (verified(v.dataset.id, f) ?: download(v.dataset.id, f, wholeFiles)) }
+            val out = v.dataset.files.associate { f -> f.id to (verified(v.dataset.id, f)?.takeIf(::readable) ?: download(v.dataset.id, f, wholeFiles)) }
             val result = accept(data(v.dataset, out))
             synchronized(this) { disk.write(File(installed, "${v.dataset.id}.json"), v.descriptor) }
             return result
@@ -91,7 +98,7 @@ class DatasetStore(
         }.toSet()
         // A partial download is its target's name and "~part"; it is the install's own until that ends.
         for (dir in listOf(files, blocks)) {
-            dir.listFiles().orEmpty().filter { it.name !in live && it.name.substringBefore("~") !in busy }.forEach(disk::delete)
+            dir.listFiles().orEmpty().filter { known(it.name) !in live && known(it.name.substringBefore("~")) !in busy }.forEach(disk::delete)
         }
     }
 
@@ -101,70 +108,80 @@ class DatasetStore(
 
     private fun gzip(id: String, f: DatasetFile) = File(blocks, "$id-${f.blob.sha256}.${f.content.sha256}.gz")
 
-    private fun names(d: Dataset) = d.files.flatMap { listOf(target(it).name, blocked(it).name, gzip(d.id, it).name) }
+    /** A frame has the hash of its own bytes at the end of its name, as no descriptor has it. */
+    private fun frame(id: String, f: DatasetFile, sha256: String) = File(blocks, "${frames(id, f)}.$sha256.$FRAME")
+
+    private fun frames(id: String, f: DatasetFile) = "$id-${f.content.sha256}"
+
+    /** What [names] calls a file: a frame goes by its name without that hash. */
+    private fun known(name: String) = if (name.endsWith(".$FRAME")) name.dropLast(FRAME.length + 1).substringBeforeLast('.') else name
+
+    private fun names(d: Dataset) = d.files.flatMap { listOf(target(it).name, blocked(it).name, gzip(d.id, it).name, frames(d.id, it)) }
 
     private fun verified(id: String, f: DatasetFile): File? =
         gzip(id, f).takeIf { it.isFile && it.length() == f.blob.bytes && sha256(it) == f.blob.sha256 }
             ?: blocked(f).takeIf { DatasetBlocks.verified(it, f.content) }
             ?: target(f).takeIf { it.isFile && it.length() == f.content.bytes && sha256(it) == f.content.sha256 }
+            ?: blocks.listFiles().orEmpty().firstOrNull { it.extension == FRAME && known(it.name) == frames(id, f) && it == frame(id, f, sha256(it)) }
+
+    /** Whether this build can read it. [installed] does not ask, as that would have every start wait for the library. */
+    private fun readable(file: File) = file.extension != FRAME || zstd.available
 
     /** A consumer that keeps its own compact index never needs a second, permanent copy of the GeoJSON. */
-    internal fun verifiedContent(f: DatasetFile): ByteArray {
-        return content(f, downloadObject(f))
-    }
+    internal fun verifiedContent(f: DatasetFile): ByteArray = content(f, fetch(f))
 
-    private fun content(f: DatasetFile, packed: ByteArray): ByteArray {
-        val bytes = GZIPInputStream(packed.inputStream(), DatasetBlocks.BLOCK).use { it.exactly(f.content.bytes) }
-        require(sha256(bytes) == f.content.sha256) { "Dataset file ${f.id} content mismatch" }
-        return bytes
-    }
+    /** A file as it came: a zstd [frame], or the release's gzip. */
+    private class Packed(val bytes: ByteArray, val frame: Boolean)
 
-    private fun downloadObject(f: DatasetFile): ByteArray {
+    /** Only a server's word that it has no frame is a reason to ask again, for the gzip. */
+    private fun fetch(f: DatasetFile): Packed {
+        if (zstd.available) transport.get(f.zstdUrl, emptyMap()).use { r ->
+            if (r.status != 404) return Packed(r.whole(f) { it.atMost(f.content.bytes + FRAME_OVERHEAD) }, frame = true)
+        }
         val packed = transport.get(f.url, emptyMap()).use { r ->
-            require(r.status == 200 && r.header("Content-Encoding") == null) { "Dataset object ${f.id}: HTTP ${r.status}" }
-            r.header("Content-Length")?.toLongOrNull()?.let { require(it == f.blob.bytes) }
-            r.body.use { it.exactly(f.blob.bytes) }
+            r.whole(f) { body ->
+                r.header("Content-Length")?.toLongOrNull()?.let { require(it == f.blob.bytes) }
+                body.exactly(f.blob.bytes)
+            }
         }
         require(sha256(packed) == f.blob.sha256) { "Dataset object ${f.id} integrity mismatch" }
-        return packed
+        return Packed(packed, frame = false)
     }
 
-    private fun checkedObject(f: DatasetFile, packed: ByteArray): ByteArray {
-        val hash = MessageDigest.getInstance("SHA-256")
-        GZIPInputStream(packed.inputStream(), DatasetBlocks.BLOCK).use { input ->
-            val buffer = ByteArray(DatasetBlocks.BLOCK)
-            var total = 0L
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                total += n
-                require(total <= f.content.bytes)
-                hash.update(buffer, 0, n)
-            }
-            require(total == f.content.bytes && hex(hash.digest()) == f.content.sha256) { "Dataset content mismatch" }
-        }
-        return packed
+    private inline fun HttpResponse.whole(f: DatasetFile, read: (InputStream) -> ByteArray): ByteArray {
+        require(status == 200 && header("Content-Encoding") == null) { "Dataset object ${f.id}: HTTP $status" }
+        return body.use(read)
+    }
+
+    /** Of the length that the descriptor states. Whoever takes it checks its hash. */
+    private fun unpacked(f: DatasetFile, packed: Packed): ByteArray =
+        if (packed.frame) zstd.unpack(f, packed.bytes)
+        else GZIPInputStream(packed.bytes.inputStream(), DatasetBlocks.BLOCK).use { it.exactly(f.content.bytes) }
+
+    private fun content(f: DatasetFile, packed: Packed): ByteArray = unpacked(f, packed).also {
+        require(sha256(it) == f.content.sha256) { "Dataset file ${f.id} content mismatch" }
     }
 
     private fun download(id: String, f: DatasetFile, wholeFiles: Boolean): File {
-        // Named for this download alone: two installs fetching the same object never share a partial file.
+        val packed = fetch(f)
         val compact = f.content.bytes > DatasetBlocks.BLOCK
         val path = when {
             !compact -> target(f)
-            wholeFiles -> gzip(id, f)
-            else -> blocked(f)
+            !wholeFiles -> blocked(f)
+            packed.frame -> frame(id, f, sha256(packed.bytes))
+            else -> gzip(id, f)
         }
         val dir = path.parentFile!!
         check(dir.isDirectory || dir.mkdirs() || dir.isDirectory)
+        // Named for this download alone: two installs fetching the same object never share a partial file.
         val temp = File.createTempFile(path.name + "~", "~part", dir)
         try {
-            val packed = downloadObject(f)
             if (compact && !wholeFiles) {
-                GZIPInputStream(packed.inputStream(), DatasetBlocks.BLOCK).use { DatasetBlocks.write(temp, f.content, it) }
+                DatasetBlocks.write(temp, f.content, unpacked(f, packed).inputStream())
             } else {
-                // Check both hashes even when keeping the smaller original object.
-                val bytes = if (compact) checkedObject(f, packed) else content(f, packed)
-                FileOutputStream(temp).use { it.write(bytes); it.fd.sync() }
+                // Check what is in it even when keeping it packed.
+                val content = content(f, packed)
+                FileOutputStream(temp).use { it.write(if (compact) packed.bytes else content); it.fd.sync() }
             }
             disk.move(temp, path)
             return path
@@ -172,11 +189,29 @@ class DatasetStore(
             if (temp.exists()) disk.delete(temp)
         }
     }
+
+    private companion object {
+        /** The extension of a kept zstd frame. */
+        const val FRAME = "zst"
+
+        /** By how much a frame can be longer than what is in it, when that is short or does not pack at all. */
+        const val FRAME_OVERHEAD = 4096
+    }
 }
+
+private fun Zstd.unpack(f: DatasetFile, frame: ByteArray): ByteArray {
+    require(f.content.bytes in 1..DATASET_CONTENT_LIMIT)
+    require(available) { "Dataset file ${f.id} needs a library that this build lacks" }
+    return ByteArray(f.content.bytes.toInt()).also { require(unpack(frame, it)) { "Dataset file ${f.id} does not unpack to its declared size" } }
+}
+
+/** A body whose length nothing vouches for. */
+private fun InputStream.atMost(bytes: Long): ByteArray =
+    readNBytes(bytes.toInt() + 1).also { require(it.size <= bytes) { "Dataset object exceeds its content" } }
 
 /** The descriptor was verified and caps both sizes. Read into the final array without growing and copying it. */
 private fun InputStream.exactly(bytes: Long): ByteArray {
-    require(bytes in 1..nz.bushline.shared.tileapi.DATASET_CONTENT_LIMIT)
+    require(bytes in 1..DATASET_CONTENT_LIMIT)
     val out = ByteArray(bytes.toInt())
     var at = 0
     while (at < out.size) {
