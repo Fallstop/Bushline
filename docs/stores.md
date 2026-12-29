@@ -8,6 +8,7 @@ One source gives three builds. `-Pbushline.channel=` chooses:
 | Updates | the app itself | Google Play | F-Droid |
 | `REQUEST_INSTALL_PACKAGES` | yes | no | no |
 | Updater code | `src/updates` | none (`src/noUpdates`) | none (`src/noUpdates`) |
+| Libraries and dex | [compressed](release.md#how-the-apk-is-packed) | stored, as Google Play compresses the download | compressed |
 
 Neither store takes an app that updates itself, so the code is left out of their builds rather than switched off. `./gradlew` fails a signed release that does not name its channel, and a signed bundle for `github`.
 

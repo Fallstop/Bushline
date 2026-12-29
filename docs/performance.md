@@ -63,7 +63,7 @@ AVIF tiles, both Topo50 and aerial, are decoded by **`c2.android.av1-dav1d.decod
 
 ## APK and AAB size
 
-Current code, measured on 2026-11-03 at 21:25. `abiFilters` is arm64-v8a plus x86_64 for every build type. Bytes are as stored: native libraries are stored uncompressed and page-aligned in APKs, which Android needs for direct mapping.
+Measured on 2026-11-03 at 21:25, when every build had libraries for arm64-v8a and x86_64. Bytes are as stored: native libraries were then stored uncompressed and page-aligned in every APK. Releases for GitHub and F-Droid now have them [compressed](#compressed-and-stored-2026-12-29).
 
 | Artefact | Size |
 | --- | --- |
@@ -102,6 +102,40 @@ Contributors (MB as stored):
   - 2026-12-29, unsigned, with the vector Topo library in Blood alone: release APK 37.4 MB to 30.2 MB (37,418,161 to 30,159,908 B), AAB 32.9 MB to 30.0 MB (32,903,705 to 30,031,548 B). For arm64-v8a the library went from 2,395,944 to 1,725,224 B; the x86_64 one, 6,571,688 B, is gone, as Blood 0.0.25 does not compile for Android on x86_64.
   - With arm64-v8a libraries alone, the same day: release APK 18.3 MB (18,258,609 B), AAB 19.4 MB (19,444,713 B), both unsigned.
   - With only the MapLibre classes that its C++ names kept whole, the same day: release APK 17.7 MB (17,734,529 B), AAB 19.2 MB (19,154,092 B), both unsigned.
+  - With [MapLibre linked smaller](../tooling/maplibre/README.md#linking), the same day: AAB 19.2 MB to 18.9 MB (19,159,862 to 18,930,763 B). With the libraries and dex compressed as well, the APK for GitHub went from 17.8 MB to 8.8 MB (17,767,421 to 8,845,761 B). All unsigned.
+
+### Compressed and stored, 2026-12-29
+
+The APK for GitHub and F-Droid has its libraries and dex compressed ([release.md](release.md#how-the-apk-is-packed)). Measured with five forms of the benchmark build side by side on one emulator, each with its own application ID and the same data:
+
+| Form | APK | On the phone once installed |
+| --- | --- | --- |
+| Before: all stored | 17,755,153 B | 17,915,949 B |
+| MapLibre linked smaller, all stored | 17,163,881 B | 17,324,677 B |
+| and libraries compressed | 11,018,205 B | 22,542,977 B |
+| and dex compressed | 14,984,809 B | 19,697,257 B |
+| and both compressed: what is released | **8,841,333 B** | 24,917,757 B |
+
+On the phone means the whole code folder: the APK, the unpacked libraries, and Android's own `base.odex` and `base.vdex`, the last of which holds the dex when the APK has it compressed. Android compiles the app later by what is used of it. That adds 8.5 to 8.8 MB to either form: 26.4 to 26.7 MB before, 33.5 to 33.7 MB now. The code it makes was for x86_64 here, so a phone's will be of another size.
+
+**Cold starts are the same.** Milliseconds, medians, first frame and CPU time of the main thread over the first 5 s:
+
+| Before the start | Starts of each | Before: first frame, CPU | Compressed: first frame, CPU |
+| --- | --- | --- | --- |
+| As installed, files in memory | 20 | 692, 710 | 679, 715 |
+| As installed, no file in memory | 20 | 769, 735 | 770, 740 |
+| Compiled by its profile, files in memory | 10 | 596, 550 | 596, 560 |
+| Compiled by its profile, no file in memory | 13 and 12 | 843, 670 | 740, 625 |
+| Android's files of the app deleted, no file in memory | 10 | 1,052, 945 | 1,090, 1,035 |
+
+With no file in memory a start reads as much from storage in both forms, 48 to 59 MB, most of it the app's own data. In the last row Android has to unpack the dex into memory at each start. It makes those files when it installs an app, so that state is rare; it is the one where compressed dex costs something, some 90 ms of CPU in ten noisy starts.
+
+- **Installing** takes a fraction of a second either way. A first installation: 377 ms before, 399 compressed (ten each). An update: 376 and 554 ms (16 each). The page cache was emptied before each.
+- **Memory** 30 s after a start, untouched: 201 MB in both (four each, 191 to 205 before and 194 to 203 compressed).
+- **Pictures**: the five forms drew the same Topo50 view without one pixel of the map that differed.
+- **Updating** with the app's own updater, from a stored build 12 to a compressed 13 and on to a stored 14, signed by a throwaway key and offered by a server on loopback: both installed, and the 27 files with the app's data had the same checksums after the update as before.
+
+Conditions: Android 16 on x86_64, 4 cores, software Vulkan, the arm64 libraries translated; forms in turns, the order changing each round; load of the host 2 to 18, and 16 to 29 for the last row. The host's disk is much faster than a phone's, so the equal amounts read say more about a phone than the times do. Nothing here was measured on one.
 
 ## Emulator (secondary)
 

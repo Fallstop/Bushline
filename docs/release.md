@@ -50,6 +50,14 @@ The device checks below used a throwaway RSA-3072 key, made with `keytool -genke
 
 Every build contains the libraries for arm64-v8a alone. An emulator needs an image that [translates arm64 code](vector-topo.md#on-an-emulator).
 
+## How the APK is packed
+
+The release APK for `github` and `fdroid` holds its libraries and its dex compressed, since people download that very file, often over mobile data: 8.8 MB in place of 17.8. Android unpacks both when it installs the app, which then takes 7 MB more on the phone and starts as fast ([measured](performance.md#compressed-and-stored-2026-12-29)).
+
+Nothing else is packed so. Google Play compresses what it delivers from the AAB by itself, and debug and benchmark builds of every channel store both, as the Android plugin does unless told otherwise. To measure the form that people get, install a release APK.
+
+The libraries are linked for pages of 16 KB (`max-page-size`), which is what counts once they are unpacked. The other half of that rule, their place in the APK, is about stored libraries only: `zipalign -c -P 16 -v 4` passes the compressed ones as `OK - compressed`.
+
 ## Open-source notices
 
 The AboutLibraries Gradle plugin (`com.mikepenz.aboutlibraries.plugin.android` 15.3.0) writes `res/raw/aboutlibraries.json` for each variant from its resolved runtime dependencies. Bushline parses it with its own small reader, `notices/Notices.kt`; there is no runtime dependency. BOM entries are excluded, and a dependency without a declared licence fails the build (`requireLicense`). `strictMode = FAIL` with an allow-list also stops the build when a new dependency brings any licence other than Apache-2.0, BSD-2-Clause, BSD-3-Clause or MPL-2.0, until its notice obligations have been reviewed. BSD and MIT texts in the generated JSON are SPDX templates with `<year> <owner>` placeholders. Before such a licence or library is allowed, its real copyright notice must be vendored under `assets/notices` and listed on the page.

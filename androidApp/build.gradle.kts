@@ -140,6 +140,13 @@ android {
 
 if (updates) androidComponents.onVariants { it.sources.manifests.addStaticManifestFile("src/updates/AndroidManifest.xml") }
 
+// GitHub and F-Droid hand out this very APK, so its libraries and code are compressed in it (docs/release.md). Google
+// Play compresses what it delivers by itself, and other builds store both, as the plugin does unless told otherwise.
+if (channel != "play") androidComponents.onVariants(androidComponents.selector().withBuildType("release")) {
+    it.packaging.jniLibs.useLegacyPackaging = true
+    it.packaging.dex.useLegacyPackaging = true
+}
+
 // MapLibre's C++ looks Java classes and their members up by names that are compiled into the library, so the classes
 // named there stay whole and R8 may shrink the rest of the SDK (docs/release.md).
 val mapLibre = if (nativeAvif) "nz.bushline.native:maplibre-android:13.7.1-bushline.6" else libs.maplibre.android.get().toString()
