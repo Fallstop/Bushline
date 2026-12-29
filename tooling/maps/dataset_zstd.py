@@ -23,7 +23,7 @@ import zstandard
 WINDOW_LOG = 23
 MAGIC = b"\x28\xb5\x2f\xfd"
 # Each file is packed once and fetched often. Beyond level 19 these find longer matches and look at more of them, which
-# takes seven times as long and saves 0.6%.
+# takes ten times as long and saves 0.6%.
 PARAMETERS = {"window_log": WINDOW_LOG, "chain_log": 24, "hash_log": 24, "search_log": 12, "min_match": 4,
               "target_length": 4096, "strategy": zstandard.STRATEGY_BTULTRA2}
 # Each takes some 120 MB besides its file.

@@ -154,7 +154,7 @@ Instead of `input`, a config may give `"cells": "/path/to/manifest.json"` (exact
 
 Repeat `--dataset /path/to/dataset.json` to publish datasets with the release ([tile-api.md](tile-api.md#datasets)). The config rejects unknown fields: `{"id", "name", "snapshotDate", "attribution", "sources", "files": [{"id", "path"}], "media": {"dir"}}`, where the optional `media.dir` holds the AVIF objects the files link to, each named by its SHA-256. Assemble parses each GeoJSON file (a FeatureCollection with unique string feature IDs, at most 64 MiB), gzips it at the best level with a zero timestamp so identical input gives an identical object, and checks the descriptor against the client's rules. `tooling/maps/doc_national.py` writes the DOC config; see [doc-national.md](doc-national.md).
 
-Beside each `path`, assemble looks for `<path>.zst`, the [zstd form](tile-api.md#the-same-file-as-zstd). It refuses one that is not a single fitting frame or holds anything but that very file, and warns when there is none and the store has none either. The builders of the datasets write these files with `tooling/maps/dataset_zstd.py`, which takes some 90 s of processor time for all of them and uses [python-zstandard](https://github.com/indygreg/python-zstandard) (BSD-3-Clause, with libzstd under the same licence). By hand:
+Beside each `path`, assemble looks for `<path>.zst`, the [zstd form](tile-api.md#the-same-file-as-zstd). It refuses one that is not a single fitting frame or holds anything but that very file, and warns when there is none and the store has none either. The builders of the datasets write these files with `tooling/maps/dataset_zstd.py`, which takes about two minutes of processor time for all of them, most of it for the place names, and uses [python-zstandard](https://github.com/indygreg/python-zstandard) (BSD-3-Clause, with libzstd under the same licence). By hand:
 
 ```sh
 # Beside files that are to be published
@@ -165,7 +165,7 @@ uv run --project tooling/maps --locked python tooling/maps/dataset_zstd.py store
 
 The second command holds the writer's lock and only adds files, each under its name once it is complete, synced and read back. It leaves everything else in the store as it is, so clients keep every address and cache, and it does nothing when no file is missing. If one that is there is damaged it says so and fails: remove that file and run it again.
 
-The eight files of `2026.12-nz18` are 5,965,948 bytes as gzip and 3,892,611 as zstd. Plain level 19 gives 3,916,125 in a seventh of the time.
+The eight files of `2026.12-nz18` are 5,965,948 bytes as gzip and 3,892,611 as zstd. Plain level 19 gives 3,916,125 in a tenth of the time.
 
 `bushline-tiles gc` lists objects, dataset objects (in zstd too) and media objects that no current or retained release references; `gc --delete` removes them. It refuses to run within 10 minutes of a `current.json` change so in-flight reads of the previous pointer can drain. The folders of releases that are neither current nor retained go too, so a release cannot be retained again after that.
 
