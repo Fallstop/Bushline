@@ -78,7 +78,7 @@ class ReferencePerformanceTest {
                 Log.i("BushlineRef", "file=${file.name} original=${plain.size} bytes=${current.files.getValue(f.id).length()}")
                 f.id to file
             }
-            return DatasetStore.Installed(d, files)
+            return DatasetStore.Installed(d, files, null, nz.bushline.app.topo.ZstdNative)
         }
         val nationwide = original(atlas)
         val entries = original(handbook)
