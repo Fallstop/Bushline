@@ -21,6 +21,9 @@ val apiOrigin = providers.gradleProperty("bushline.apiOrigin").getOrElse("").tri
     }
 }
 
+/** The website, whose privacy policy Google Play wants linked from inside the app. */
+val site = providers.gradleProperty("bushline.site").getOrElse("").trim().also { require(it.isEmpty() || Regex("https://[a-z0-9.-]+").matches(it)) { "bushline.site is an https origin without a path" } }
+
 // ---- Release build: version scheme, signing and R8 (docs/release.md) ----
 
 // versionCode is MAJOR·MINOR·PATCH·BUILD in two-digit groups: 0.1.0 build 0 is 10000, build 3 is 10003.
@@ -73,6 +76,7 @@ android {
         ndk { abiFilters += "arm64-v8a" }
         buildConfigField("boolean", "NATIVE_AVIF", nativeAvif.toString())
         buildConfigField("String", "API_ORIGIN", "\"$apiOrigin\"")
+        buildConfigField("String", "SITE", "\"$site\"")
         buildConfigField("int", "BUILD", appBuild.toString())
     }
 
@@ -298,6 +302,7 @@ gradle.taskGraph.whenReady {
                 "-Pbushline.allowUnsignedRelease=true builds an unsigned, uninstallable APK for checks only.")
         if (releaseSigning != null && !releaseStore!!.isFile) throw GradleException("Release keystore not found: $releaseStore")
         if ((releaseSigning != null || injectedSigning) && apiOrigin.isEmpty()) throw GradleException("A signed release needs -Pbushline.apiOrigin=https://…")
+        if ((releaseSigning != null || injectedSigning) && site.isEmpty()) throw GradleException("A signed release needs -Pbushline.site=https://… for its privacy policy")
         // Without the library there is no Topo map. A folder that holds more than it is from an older recipe, whose library does not match.
         val topoLibraries = rootProject.file("build/native-topo/jniLibs/arm64-v8a").list().orEmpty().toList()
         if (!allowUnsignedRelease && topoLibraries != listOf("libbushline_topo.so")) throw GradleException("Build the Topo library first: tooling/topo/build.sh")

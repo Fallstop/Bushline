@@ -32,6 +32,7 @@ fun ColumnScope.AboutPage(state: ShellState, live: LiveUi, nav: PageNav) {
     PeekArea { Header("About Bushline", "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD}) · maps for your own hikes in Aotearoa New Zealand", nav) }
     val updates = (LocalContext.current.applicationContext as BushlineApplication).graph.updates
     if (updates != null) UpdateSection(updates, walking = live.recording?.let { it.state != SessionState.STOPPED } ?: false)
+    if (BuildConfig.SITE.isNotEmpty()) WebLink("Privacy policy", "${BuildConfig.SITE}/privacy")
     Part("Map data and licences")
     MapSources(state, live)
     Part("Open-source software")

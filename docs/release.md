@@ -6,13 +6,14 @@ Current Android builds target API 37 and support API 33 and above on arm64-v8a. 
 
 ```sh
 export JAVA_HOME=$HOME/.local/share/bushline/jdk21 ANDROID_HOME=$HOME/Android/Sdk
-./gradlew :androidApp:assembleRelease -Pbushline.channel=github -Pbushline.apiOrigin=https://… -Pbushline.signingFile=/path/outside/repo/signing.properties
-./gradlew :androidApp:bundleRelease   -Pbushline.channel=play   -Pbushline.apiOrigin=https://… -Pbushline.signingFile=…   # AAB for Play
+./gradlew :androidApp:assembleRelease -Pbushline.channel=github -Pbushline.apiOrigin=https://… -Pbushline.site=https://… -Pbushline.signingFile=/path/outside/repo/signing.properties
+./gradlew :androidApp:bundleRelease   -Pbushline.channel=play   -Pbushline.apiOrigin=https://… -Pbushline.site=https://… -Pbushline.signingFile=…   # AAB for Play
 ```
 
 - `bushline.channel` is `github`, `play` or `fdroid`. A signed release must name it. Only `github` contains the updater and its permission to install apps ([stores.md](stores.md)).
 
 - `bushline.apiOrigin` must be HTTPS for any release or benchmark task. A **signed** release also refuses to build without one, since such an app could not show a live map.
+- `bushline.site` is the website's address (`BUSHLINE_WEB_DOMAIN` in `.env`). **Library → About Bushline** links to its privacy policy, as Google Play asks. A signed release refuses to build without it; other builds leave the link out.
 - `-Pbushline.allowUnsignedRelease=true` builds an unsigned, uninstallable APK when no signing is configured. CI uses it to prove that R8 and resource shrinking still succeed, with neither a key nor an origin. The flag does not turn signing off: if signing values are present, the build signs and then needs an origin.
 
 ## Benchmark build

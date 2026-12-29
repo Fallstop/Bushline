@@ -101,13 +101,17 @@ fun GuideSections(e: GuideEntry) {
 /** The page on doc.govt.nz: where bookings, fees and the latest news are, and the source of the text above. */
 @Composable
 fun DocLink(url: String?) {
-    url ?: return
+    if (url != null) WebLink("Open on doc.govt.nz", url)
+}
+
+@Composable
+fun WebLink(label: String, url: String) {
     val uri = LocalUriHandler.current
     Row(
         Modifier.padding(top = 6.dp).fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { runCatching { uri.openUri(url) } },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Open on doc.govt.nz", style = Type.label, modifier = Modifier.weight(1f))
+        Text(label, style = Type.label, modifier = Modifier.weight(1f))
         Icon(Icons.External, null, tint = Alidade.Ink3, modifier = Modifier.size(18.dp))
     }
 }
