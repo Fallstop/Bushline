@@ -36,10 +36,9 @@ export function initSync({ module: given }) {
   return instance();
 }
 
-/** Take the module as `initSync` does, or fetch it: by default the one beside this file. */
+/** Take the module as `initSync` does, or fetch it: by default the one beside this file. The promise has no value. */
 export default async function init({ module_or_path: given } = {}) {
   if (!module) await (starting ??= start(given).finally(() => { starting = undefined; }));
-  return instance();
 }
 
 async function start(given) {

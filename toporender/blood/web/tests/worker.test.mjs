@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { madeHead, square, stray } from './packs.mjs';
 
 const pkg = process.env.TOPO_PKG ?? fileURLToPath(new URL('../../out/pkg', import.meta.url));
@@ -20,10 +22,21 @@ test('nothing works before the module is loaded', () => {
 
 test('loads from a compiled module and once only', async () => {
   const module = new WebAssembly.Module(wasm);
-  const exports = await topo.default({ module_or_path: module });
+  await topo.default({ module_or_path: module });
+  const exports = instance();
   assert.ok(exports.memory instanceof WebAssembly.Memory);
-  assert.equal(await topo.default(), exports);
+  await topo.default();
   assert.equal(topo.initSync({ module: wasm }), exports);
+});
+
+test('an instance let go is not kept by what a worker keeps of the start', async () => {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc'), old = new WeakRef(instance()), started = topo.default();
+  drop();
+  await new Promise(setImmediate);
+  collect();
+  assert.equal(old.deref(), undefined);
+  assert.equal(await started, undefined);
 });
 
 test('a worker without a pack says so', () => {
@@ -110,6 +123,12 @@ test('a buffer that was given back serves the next reply it is long enough for, 
   assert.notEqual(posted(90_000).buffer, buffer);
   // Short ones do not, since whoever asks may take the whole buffer.
   assert.equal(posted(1000).buffer.byteLength, 1000);
+});
+
+test('of more than two buffers given back the smallest is freed at once', () => {
+  const given = [70_000, 90_000, 80_000].map((length) => new ArrayBuffer(length));
+  given.forEach(giveBack);
+  assert.deepEqual(given.map((buffer) => buffer.byteLength), [0, 90_000, 80_000]);
 });
 
 test('a worker that let its memory go carries on', () => {

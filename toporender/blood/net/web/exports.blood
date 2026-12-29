@@ -54,11 +54,11 @@ pub fn net_begin(session: u64, from_lon: f64, from_lat: f64, to_lon: f64, to_lat
     }
 }
 
-/// No reply when there is no search.
+/// No reply when there is no search. Tiles come over the network here, so it asks for some ahead of need.
 @export("net_step")
 pub fn net_step(session: u64) needs { Host } {
     at_seat(session) { s, answer =>
-        let _ = s.step(mut answer)
+        let _ = s.step_ahead(mut answer)
         .Ok(())
     }
 }

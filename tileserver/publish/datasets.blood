@@ -4,7 +4,7 @@ namespace tiles
 
 /// Put the files and photos of a dataset into the store and its own file into `dir`, the folder of the release that is
 /// being made. Answers what the release says of the dataset.
-pub fn DatasetConfig.publish(c: DatasetConfig, store: str, release: str, dir: str) -> FileRecord needs { std.sys.Fs } fails { StoreError, std.sys.IoError } {
+pub fn DatasetConfig.publish(c: DatasetConfig, store: str, release: str, dir: str) -> FileRecord needs { std.sys.Fs, std.tasks.Tasks } fails { StoreError, std.sys.IoError } {
     ensure(valid_id(c.id), "invalid dataset ID ${c.id}")?
     // `<dataset>.media.json` is the media index of another one.
     ensure(!c.id.ends_with(".media"), "dataset IDs may not end in .media")?

@@ -32,7 +32,9 @@ function shorten(name: string) {
 async function licensors(id: string, l: api.LayerJson, zoom: number): Promise<string[]> {
   if (l.bushline.kind === 'raster' && Math.round(zoom) < l.minzoom) return [];
   const b = visibleBounds();
-  const index = navigator.onLine ? await cellsOf(id, l) : undefined;
+  // The index of cells tells who is in view. OpenStreetMap's is 72 kB, and all of it says OpenStreetMap.
+  const several = new Set(l.bushline.sources.flatMap((s) => s.licensors)).size > 1;
+  const index = several && navigator.onLine ? await cellsOf(id, l) : undefined;
   if (!index && b) {
     const saved = offlineCredits(id,b);
     if (saved.length) return saved.map(shorten);

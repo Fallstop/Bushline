@@ -36,11 +36,17 @@ pub fn Session.snap(s: Session, at: Degrees, within: f64, mut out: std.bytes.Byt
 /// Runs the search as far as it can go. What goes to the end of `out` is either the tiles needed next, to be
 /// inserted before calling again, or the finished route; `answer_need` and `answer_route` say how they are
 /// written. False without a search.
-pub fn Session.step(mut s: Session, mut out: std.bytes.Bytes) -> bool {
+pub fn Session.step(mut s: Session, mut out: std.bytes.Bytes) -> bool { session_step(mut s, false, mut out) }
+
+/// The same, but after the tile needed next come those likely to be needed later, for a host that fetches them from afar.
+/// It can go on without them. The route is the same.
+pub fn Session.step_ahead(mut s: Session, mut out: std.bytes.Bytes) -> bool { session_step(mut s, true, mut out) }
+
+priv fn session_step(mut s: Session, ahead: bool, mut out: std.bytes.Bytes) -> bool {
     let .Some(search) = s.search.take() else { return false }
     match search.run(s.graph) {
         .Need(tiles) => {
-            answer_need(s.graph, tiles, mut out)
+            answer_need(s.graph, if ahead && search.snapped { search_ahead(search, s.graph) } else { tiles }, mut out)
             s.search = .Some(search)
         }
         .Done(route) => answer_route(route, mut out)

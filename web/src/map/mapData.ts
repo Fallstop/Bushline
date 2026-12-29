@@ -106,27 +106,23 @@ export function startData(release: api.Release, layer: (kind: DocKind | null) =>
     });
   } else load();
   if (!doc) docSettled();
-  // Place names (a megabyte, only for search) and the DOC guide (two, for pages and search) wait for
+  // Place names (a megabyte, only for search) and the DOC guide (three, for pages and search) wait for
   // the basemap on any link; search and a DOC page ask for them at once.
-  if (opensOnVector()) {
-    afterBasemap(wantPlaces, 20000);
-    afterBasemap(wantGuide, 20000);
-  } else {
-    wantPlaces();
-    wantGuide();
-  }
+  afterBasemap(wantPlaces, 20000);
+  afterBasemap(wantGuide, 20000);
   return background;
 }
 
 /**
  * Run `go` once the basemap has its first view in, or after `timeout` ms. Opening on vector Topo
  * that is its first complete view (or that it cannot draw one, or is no longer the basemap);
- * opening on anything else, the map's own tiles having loaded.
+ * opening on anything else, the map's own tiles having loaded. Without a map there is nothing to wait for.
  */
 function afterBasemap(go: () => void, timeout: number) {
   const vector = opensOnVector();
   const settled = () => {
-    const { topoStatus: s, topoError, ready } = useMap.getState();
+    const { topoStatus: s, topoError, ready, error } = useMap.getState();
+    if (error) return true;
     if (!vector) return ready;
     return !!topoError || (s != null && s.state !== 'starting' && s.state !== 'loading') || useApp.getState().basemap !== 'topo';
   };
