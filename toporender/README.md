@@ -337,7 +337,7 @@ threads of a Ryzen 9 5900X that other work kept half busy):
 | Level 0 (8 km) | 6,252 tiles, 1,066 MB |
 | Level 2 (32 km) | 475 tiles, 355 MB |
 | Level 3 (64 km) | 143 tiles, 103 MB |
-| Build | 1 min 45 s to 2 min 9 s wall, 22 to 27 min CPU, three times |
+| Build | 1 min 43 s and 1 min 48 s wall, 22 and 23 min CPU |
 | Memory | 2.8 GB held by the build, some 0.2 GB for each worker. The GeoPackages it reads fill the page cache as well, as far as there is room |
 
 The pack published on 2026-12-29 is 0.2% larger: its tiles hold the same, pressed by

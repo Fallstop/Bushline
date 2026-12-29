@@ -385,50 +385,50 @@ cgroup to the journal when the build ends. The options for Topo250 are in `tools
 
 ## Building the maps, faster
 
-Taken on 2026-12-29 on the same machine: the programs and scripts of `f2853622` and the
-present ones in turns, with other work beside both (load 5 to 43).
+Taken on 2026-12-29 on the same machine: the programs and scripts of `16c91a8a` and the
+present ones in turns, two to five of each, with other work beside both (load 4 to 27).
+With more than two turns the figure is the middle one.
 
 | | | Before | Now |
 |---|---|---:|---:|
-| Topo50, 445 sheets, 14 workers | Wall | 120, 127 s | 129, 105, 114 s |
-| | CPU | 1,601, 1,614 s | 1,602, 1,344, 1,419 s |
+| Topo50, 445 sheets, 14 workers | Wall | 121, 128 s | 108, 103 s |
+| | CPU | 1,589, 1,672 s | 1,405, 1,318 s |
 | | Instructions | 9,801 G | 8,023 G |
 | | Size | 1,527.8 MB | 1,525.1 MB |
-| 20 sheets of it, 8 workers | Wall | 14.1, 13.1 s | 10.2, 9.9 s |
-| | CPU | 98, 93 s | 72, 71 s |
-| the same, 20 workers | Wall | 8.2, 8.5 s | 7.3, 7.1 s |
-| | CPU | 133, 136 s | 113, 110 s |
-| Topo250, 14 workers | Instructions | 500 G | 400 G |
+| 20 sheets of it, 8 workers | Wall | 12.0 s | 9.8 s |
+| | CPU | 86 s | 70 s |
+| the same, 20 workers | Wall | 8.1 s | 7.0 s |
+| | CPU | 131 s | 109 s |
+| Topo250, 14 workers | Wall | 7.0 s | 5.8 s |
+| | CPU | 85 s | 72 s |
+| | Instructions | 500 G | 400 G |
 | | Size | 97.16 MB | 97.05 MB |
-| The watch's map, 14 workers | Instructions | 12,483 G | 8,169 G |
-| 195 km square of it, 8 workers | Wall | 21.1, 17.9, 17.3 s¹ | 26.6, 16.6, 15.3 s |
-| | CPU | 154, 130, 126 s¹ | 180, 118, 112 s |
-| | Instructions | 1,512 G¹ | 1,206 G |
-| The watch's places and walks, 8 workers and now 12 | Wall | 66 s | 16, 15 s |
-| | CPU | 139 s | 67, 67 s |
-| | Instructions | 1,115 G | 480 G |
-| The watch's heights, 8 workers | Wall | 93 s | 73 s |
-| | CPU | 665 s | 556 s |
-| | Instructions | 3,804 G | 3,581 G |
-| All of `watch.sh`, 12 workers | Wall | 4 min 21 s² | 2 min 45 s |
-| | Instructions | 17,400 G² | 12,249 G |
-| `report` of 60 windows | Wall | 78, 82 s | 5.7, 2.7 s |
-| | CPU | 80, 84 s | 7.6, 5.6 s |
+| The watch's map, 14 workers | Wall | 89, 97 s | 83, 87 s |
+| | CPU | 1,175, 1,270 s | 1,084, 1,139 s |
+| | Instructions | 9,854 G | 8,169 G |
+| The watch's places and walks, 12 workers | Wall | 65 s | 17 s |
+| | CPU | 124 s | 80 s |
+| | Instructions | 1,109 G | 480 G |
+| The watch's heights, 8 workers | Wall | 61, 65 s | 54, 54 s |
+| | CPU | 476, 498 s | 419, 424 s |
+| | Instructions | 3,800 G | 3,584 G |
+| All of `watch.sh`, 12 workers | Wall | 3 min 40 s¹ | 2 min 30 s |
+| `report` of 60 windows | Wall | 64 s | 2.7 s |
+| | CPU | 69 s | 5.6 s |
+| `compare`, 800 by 600 pixels of BW17 | Wall | 3.6 s | 0.3 s |
+| `compare`, all of BW17 | Wall | 14.4 s | 10.7 s |
 
-¹ With the faster coder of the watch's tiles, which came between and saves about a third of
-the map's instructions. The first of the three turns met twice the load of the others.
-² Its steps added up, one after another as they ran, the map with 14 workers.
+¹ The three rows above added up, the map with 14 workers.
 
-Topo250 takes 7 to 9 s either way, and the load moves that more than the change does. The
-first of the three new builds of Topo50 was slower by what it read from disk: 95 s of its
-CPU were the system's, 24 and 26 s of the others'. Every tile of both packs decodes to the
-content it had. The walking network, the watch's map, places, walks and heights, and the
-report's pages are the same byte for byte.
+The watch's map has a faster coder of its tiles as well, which came just before and is in
+both columns: it took the map from 12,483 to 9,854 G instructions. Every tile of both packs
+decodes to the content it had. The walking network, the watch's map, places, walks and
+heights, and the pages and pictures of `report` and `compare` are the same byte for byte.
 
 **A pack** spent 76% of its processor time in zstd, 14% on the projection, 6% on reading
 the GeoPackages, and the rest on cutting, joining and coding. The workers are busy nine
 tenths of the time, so the wall time is that processor time over the cores: from 8 workers
-to 20 it falls by two fifths, as two threads of a core share it. zstd's level 19 now runs
+to 20 it falls by three tenths, as two threads of a core share it. zstd's level 19 now runs
 with three settings of its own. On 2,056 tiles, every twelfth of both packs (509 MB, 134.4 MB
 packed), each setting in turn on each tile:
 
@@ -442,28 +442,32 @@ packed), each setting in turn on each tile:
 | 19, `minMatch` 4 | -0.22% | 0.90 |
 | The smallest of these for each tile | -0.36% | all of them |
 
-The faster settings make larger tiles nearly everywhere but in the Alps, and a tile is made
-once and fetched often, so the smaller ones were taken. Tiles decode as fast as before (all
-of BW17's in 13.2 ms, 13.3 before). The style and tiles below 256 KiB are smaller by the
-level alone and have it. Networks have it too: they are named by their bytes.
+Another twelfth of the tiles came out 0.16% smaller with the settings taken, and the whole
+of Topo50 0.18%. The two faster settings make smaller tiles too on BW17 in the Alps, but
+larger ones over the country. A tile is made once and fetched often, so size went first.
+Tiles decode as fast as before (all 30 of BW17's in 42.5 ms, 43.4 before). The style and
+tiles below 256 KiB are smaller by the level alone and have it. Networks have it too: they
+are named by their bytes.
 
 **The watch's map** divided the relief sample by sample in the first pass of its blur, a
 sixth of its processor time; that pass now takes eight at once. **The places** spent three
 quarters of their time in one regular expression that began its search again at every letter
-of a sentence. **The heights** are now made beside the places and the map, and their check stops
-when it has seen enough. **`report` and `compare`** read whole contours, of which a window
-shows a few metres; they now ask the index of long lines that packs are built with.
+of a sentence. **The heights** have a check that now stops when it has seen enough.
+**`report` and `compare`** read whole contours, hundreds of kilometres long, of which a
+window shows a few; they now ask the index of long lines that packs are built with.
 
 **Tried and left out.** Level 22 (0.04% smaller, 1.4 times the CPU), blocks of 64 KiB
 (0.06% larger with the settings above), other hash and chain lengths and zstd's splitter
 of blocks (0 to 0.4% larger). A writer of our own, which chose matches by what each
 block's symbols really cost, in five rounds and with up to 4,096 attempts at each place,
-came to 0.1 to 0.2% less than zstd in a hundred times the time.
+came to 0.1 to 0.2% less than zstd in a hundred times the time. The watch's heights made
+beside its places and map: 135, 141 and 175 s for all three, and one after another 145, 145
+and 224 s, but 2,200 s of CPU in place of 1,400.
 
 **What is left.** The projection of LINZ's degrees to metres, a seventh of a pack and a
 quarter of the watch's map. It calls the C library sixteen times for each point, and
 anything quicker moves some points by the last bit. The watch's builder does it over again
 for the same forests, seas and coasts in each window: keeping the largest of them in memory
 would save about a tenth of its processor time, for 130 MB and some 150 lines. The index
-of a pack is not compressed: of the 183 kB that a client reads first of Topo250, 167 kB are
-the index, for 17,748 tiles of which about 14,800 are open sea.
+of a pack is not compressed: of the 182 kB that a client reads first of Topo250, 167 kB are
+the index, for 17,748 tiles of which 14,745 are open sea.
