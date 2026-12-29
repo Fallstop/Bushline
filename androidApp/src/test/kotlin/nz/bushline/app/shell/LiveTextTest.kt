@@ -1,5 +1,6 @@
 package nz.bushline.app.shell
 
+import nz.bushline.app.map.AlidadeStyle
 import nz.bushline.app.tracking.LiveLocation
 import nz.bushline.app.tracking.LocationAccess
 import nz.bushline.app.tracking.LocationDemand
@@ -32,6 +33,20 @@ class LiveTextTest {
         assertEquals("old", stale.value)
         assertTrue(stale.alert)
         assertNull("other boot is never fresh", live(fix = fix(3).copy(time = now.copy(bootId = "x"))).ageSeconds(fix(3).copy(time = now.copy(bootId = "x"))))
+    }
+
+    @Test fun atRestTheDotStaysAndItsAccuracyIsTheLatest() {
+        val first = live(fix = fix(20, acc = 21.0)).location
+        val north = first.at(fix(5, acc = 4.4).copy(latitude = -40.99998), null)
+        assertEquals(first.fix!!.point, north.fix!!.point)
+        assertTrue("nothing to draw at once", north.onlyLater(first))
+        assertEquals("±4 m", LiveText.position(LiveUi(north, now = now)).value)
+        assertEquals("the map is not drawn again for less than a metre", AlidadeStyle.positionGeoJson(north.fix, true),
+            AlidadeStyle.positionGeoJson(north.at(fix(0, acc = 3.7), null).fix, true))
+        assertFalse(north.at(fix(0, acc = 80.0), FixRejection.POOR_ACCURACY).onlyLater(north))
+        val moved = north.at(fix(0).copy(latitude = -40.99996), null)
+        assertEquals(-40.99996, moved.fix!!.latitude, 0.0)
+        assertFalse(moved.onlyLater(north))
     }
 
     @Test fun notificationAndStripShareWordingAndRoundProgress() {

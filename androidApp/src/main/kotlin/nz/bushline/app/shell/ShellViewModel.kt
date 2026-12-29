@@ -158,16 +158,20 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // At rest a position brings only its time. The next tick reads that, and nothing is drawn for it alone.
+    private val sensors = combine(graph.location.live.distinctUntilChanged { a, b -> b.onlyLater(a) }, pageCompass,
+        graph.sessions.state.distinctUntilChanged { a, b -> a != null && b?.onlyLater(a) == true }) { _, compass, _ -> compass }
+
     val live: StateFlow<LiveUi> = combine(
-        combine(graph.location.live, pageCompass, graph.sessions.state, ::Triple),
+        sensors,
         combine(
             combine(graph.library.state, openRoute, graph.library.problem, ::Triple),
             combine(graph.library.walks, openWalk, ::Pair), graph.topo.packs, ::Triple,
         ),
         combine(mapRelease, combine(graph.doc, graph.guide, ::Pair), graph.tiles.net, ::Triple), combine(ticker, blocked, notificationsAllowed, ::Triple),
         combine(graph.places.catalog, graph.places.busy, combine(graph.watch.refused, graph.watch.there, ::Pair), ::Triple),
-    ) { (loc, compass, rec), (yours, walks, topo), (release, docs, net), (now, blockedNow, notify), (places, loading, watch) ->
-        LiveUi(loc, compass, rec, now, blockedNow, notify, release.release, nz.bushline.app.map.TopoCredit.editions(topo), docs.first, docs.second,
+    ) { compass, (yours, walks, topo), (release, docs, net), (now, blockedNow, notify), (places, loading, watch) ->
+        LiveUi(graph.location.live.value, compass, graph.sessions.state.value, now, blockedNow, notify, release.release, nz.bushline.app.map.TopoCredit.editions(topo), docs.first, docs.second,
             yours.first, walks.first, net, hasServer, places, loading, yours.second, walks.second, yours.third, watch.first, watch.second, overviewOnly = release.known && release.release == null)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LiveUi())
 

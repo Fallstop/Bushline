@@ -13,7 +13,8 @@ private fun testSection() = TrackSection(SectionDefinition("route", "v1", "part-
     listOf(TrackVertex(-41.0, 173.0), TrackVertex(-41.0, 173.01)), 0.0, 500.0))
 private class TestClock(var seconds: Long = 10, var boot: String = "boot-a") : TrackingClock {
     override fun now() = ClockReading(boot, seconds * 1_000_000_000, 1700000000000 + seconds * 1000)
-    fun fix(accuracy: Double? = 3.0) = PositionFix(-41.0, 173.001, now(), "gps", false, accuracy)
+    /** Always walking, for a rest is not recorded. */
+    fun fix(accuracy: Double? = 3.0) = PositionFix(-41.0, 173.001 + seconds * 0.00004, now(), "gps", false, accuracy)
 }
 
 class RecorderTest {

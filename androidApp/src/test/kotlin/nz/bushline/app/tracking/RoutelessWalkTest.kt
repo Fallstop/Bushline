@@ -57,6 +57,48 @@ class RoutelessWalkTest {
         assertEquals(live.walkedMetres, saved.distance, 1e-6)
     }
 
+    @Test fun aWalkCutShortAndNotCarriedOnEndsWithItsLastPosition() {
+        for (boot in listOf("boot-a", "boot-b")) for (resumes in listOf(false, true)) {
+            val first = store()
+            first.prepareWalk("Cut")
+            val token = wait { first.startPrepared() }!!
+            for (lon in listOf(173.0, 173.0005, 173.001)) { clock.seconds += 20; wait { first.accept(fix(lon), token).join() } }
+            wait { first.closeForTest() }
+            clock.boot = boot
+            clock.seconds += 40_000
+            // Opened twice before it is ended.
+            store().run { recover(); until { it.recovered }; wait { closeForTest() } }
+            clock.seconds += 600
+            val s = store()
+            s.recover()
+            val ui = s.until { it.recovered }
+            assertEquals(60_000L, FollowText.elapsedMillis(ui, clock.now(), clock.now().wallTimeMillis))
+            if (resumes) wait { s.resume() }
+            clock.seconds += 10
+            val elapsed = FollowText.elapsedMillis(s.state.value!!, clock.now(), clock.now().wallTimeMillis)
+            wait { s.stop() }
+            val saved = library().walks.value.single()
+            assertEquals(elapsed, saved.endedMillis - saved.startedMillis)
+            assertEquals(if (resumes) 40_670_000L else 60_000L, elapsed)
+            assertTrue(saved.finished)
+            dir.listFiles()!!.forEach { it.delete() }
+            clock.boot = "boot-a"
+        }
+    }
+
+    @Test fun aWalkEndedInTheOrdinaryWayKeepsTheTimeAfterItsLastPosition() {
+        val s = store()
+        s.prepareWalk("Whole")
+        val token = wait { s.startPrepared() }!!
+        clock.seconds += 20
+        wait { s.accept(fix(173.0), token).join() }
+        clock.seconds += 100
+        wait { s.pause() }
+        clock.seconds += 600
+        wait { s.stop() }
+        assertEquals(720_000L, library().walks.value.single().let { it.endedMillis - it.startedMillis })
+    }
+
     @Test fun recorderJournalsAWalkWithNoSectionOrProgress() {
         val r = RouteSessionRecorder.start(dir, null, clock)
         assertNull(r.section)

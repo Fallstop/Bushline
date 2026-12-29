@@ -36,12 +36,21 @@ data class LiveLocation(
     val clockUnavailable: Boolean = false,
 ) {
     val wanted get() = demands.isNotEmpty()
+
+    /** Whether nothing has changed since [last] but the reading of the same place, as while one rests. */
+    fun onlyLater(last: LiveLocation) = copy(fix = last.fix?.takeIf { it.point == fix?.point } ?: fix) == last
+
+    /** With [fix] as the latest. While one rests the dot stays where it is, but how accurate that is can change. */
+    fun at(fix: PositionFix, rejection: FixRejection?): LiveLocation {
+        val still = this.fix?.let(fix::restingAt) ?: fix
+        return copy(fix = fix.copy(latitude = still.latitude, longitude = still.longitude), rejection = rejection)
+    }
 }
 
 /**
  * The process's single [AndroidLocationSource], shared by the map marker, the Sky view and the
  * recording service. Runs on the main looper. It registers only while someone needs location
- * and the user granted precise access, with the reviewed 5 s / 3 m request intent.
+ * and the user granted precise access, with the reviewed 5 s request intent.
  */
 class LocationHub(
     private val context: Context,
@@ -127,7 +136,7 @@ class LocationHub(
         val rejection = displayPolicy.reject(fix, c.now(), _live.value.fix)
         // Imprecise or accuracy-less fixes still show, with their uncertainty; untrustworthy ones do not.
         val shown = rejection == null || rejection == FixRejection.POOR_ACCURACY || rejection == FixRejection.MISSING_ACCURACY
-        _live.update { if (shown) it.copy(fix = fix, rejection = rejection) else it.copy(rejection = rejection) }
+        _live.update { if (shown) it.at(fix, rejection) else it.copy(rejection = rejection) }
         recordingSink?.invoke(fix)
     }
 

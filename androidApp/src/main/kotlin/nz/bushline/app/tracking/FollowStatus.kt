@@ -114,10 +114,15 @@ object FollowText {
         return title to listOfNotNull(status.label, status.away?.let { "${coarse(it)} from line" }, distance).joinToString(" · ")
     }
 
-    /** Time since the walk started, pauses included, as the saved walk's duration counts it; null before it has started. */
+    /**
+     * Time since the walk started, pauses included, as the saved walk's duration counts it; null before it has started.
+     * One that was cut short stands at its last position until it is carried on.
+     */
     fun elapsedMillis(ui: RecordingUi, now: ClockReading?, wallNow: Long): Long? {
         val start = ui.started ?: return null
-        val ms = if (now != null && now.bootId == start.bootId) (now.elapsedNanos - start.elapsedNanos) / 1_000_000 else wallNow - start.wallTimeMillis
+        val cut = if (ui.recovered) ui.lastFix?.time ?: start else null
+        val end = cut ?: now
+        val ms = if (end?.bootId == start.bootId) (end.elapsedNanos - start.elapsedNanos) / 1_000_000 else (cut?.wallTimeMillis ?: wallNow) - start.wallTimeMillis
         return ms.coerceAtLeast(0)
     }
 

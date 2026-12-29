@@ -19,6 +19,9 @@ data class ClockReading(val bootId: String, val elapsedNanos: Long, val wallTime
 
 fun interface TrackingClock { fun now(): ClockReading }
 
+/** While one rests, positions wander. One this near to the last is no distance walked. */
+const val REST_METRES = 3.0
+
 @Serializable
 data class PositionFix(
     val latitude: Double,
@@ -35,6 +38,11 @@ data class PositionFix(
     val bearingAccuracyDegrees: Double? = null,
 ) {
     val point: LatLon get() = LatLon(latitude, longitude)
+
+    /** [last] as of now, if one is still there by this position; null if one has moved. */
+    fun restingAt(last: PositionFix): PositionFix? =
+        last.takeIf { Geodesy.distance(it.point, point) <= REST_METRES }?.copy(time = time)
+
     fun isValid(): Boolean = latitude in -90.0..90.0 && longitude in -180.0..180.0 &&
         source.isNotBlank() && listOf(horizontalAccuracyMetres, verticalAccuracyMetres,
             speedMetresPerSecond, speedAccuracyMetresPerSecond, bearingAccuracyDegrees)
