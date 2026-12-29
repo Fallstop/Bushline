@@ -328,9 +328,9 @@ The previous pack stays for 24 hours for clients still reading it; a
 one-shot user timer (`topo-pack-retire-*`) then deletes it unless it has
 become current again.
 
-**Measured** (2026-12-29, 445 sheets, release 67 data, 8 workers on 24
-threads that other work kept busy; the first pack that tells the watch what
-print hides):
+**Measured** (2026-12-29, 445 sheets, release 67 data, 14 workers on 24
+threads of a Ryzen 9 5900X; the first pack that tells the watch what print
+hides):
 
 | | |
 |---|---|
@@ -338,8 +338,12 @@ print hides):
 | Level 0 (8 km) | 6,252 tiles, 1,069 MB |
 | Level 2 (32 km) | 475 tiles, 355 MB |
 | Level 3 (64 km) | 143 tiles, 103 MB |
-| Build | 5 min 9 s wall, 36 min CPU, at `nice 12` |
-| Memory | 1.6 GB held by the build. The GeoPackages it reads fill the page cache as well, as far as there is room |
+| Build | 2 min 0 s wall, 26 min 41 s CPU, at `nice 15` |
+| Memory | 2.8 GB held by the build, some 0.2 GB for each worker. The GeoPackages it reads fill the page cache as well, as far as there is room |
+
+The pack is the one that the Rust program made of the same data, byte for byte. That took
+28 min 56 s and 5 h 56 min of CPU, on a busier machine: [PERFORMANCE.md](PERFORMANCE.md#building-the-maps)
+has both programs in turns, the other maps, and how it was measured.
 
 Before it was published, 64 tiles were drawn at two sizes from it and from
 the pack before: in 75 million pixels over white paper, 5 differ by more
