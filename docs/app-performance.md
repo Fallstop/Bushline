@@ -336,6 +336,10 @@ into 3,892,611 B, and the library unpacks those too.
 - **The second round**, nine each in turns, with the tile server that has the frames and its 3,892,611 B: a first launch had
   its DOC data after 1,215 ms with either build, and used 6,270 ms of CPU before and 6,380 ms after. With only the datasets
   missing, the DOC data took 579 ms before and 812 ms after, most likely the translator again.
+- **The third round**, 2026-12-30, each build with the tile server of its time, a first launch in turns: 24,538,085 B before
+  and 22,464,748 B after. With the dataset files on a line of 9 Mbit/s, five each, the DOC data was ready after 4,338 and
+  3,353 ms, the guide after 6,151 and 4,329, the place names after 3,651 and 3,230. Without a limit, six each, the DOC data
+  took 1,172 and 1,146 ms, and the CPU was 6,370 and 6,540 ms.
 - **An update keeps what is there.** From build 15 with everything stored, the new build fetched no dataset, with and
   without a network, and the stored files stayed the same byte for byte.
 

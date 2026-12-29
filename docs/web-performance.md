@@ -369,6 +369,13 @@ now holds 253. After 45 seconds it is at 132 to 135 in every case (medians of fo
 
 A gzip that a visitor already has, in the browser's cache or in an offline map, is used and not fetched again as zstd.
 
+Measured again on 2026-12-30 with the server, the site and the packed files put together, against the main before them, load
+average 0 to 8. On 4G, six pairs each, the tracks were ready 508 ms sooner on the phone's profile and 544 on the desktop, place
+names 1,173 and 1,224, the guide 2,130 and 2,204. A first visit came to 5,266,211 bytes instead of 7,310,176 on the phone's
+profile, 3,892,611 of them the eight files, which were 5,965,948. The phone's picture of the country came 3 ms [-1, 4]
+later on 4G, of 1,360, over 48 pairs that ended with it, and 4 [-2, 9] of 564 over 40 without a limit; the site's scripts
+are 1.1 kB longer. After 45 seconds the page's process held 133 MB there and 154 on the desktop, 136 and 156 before (four rounds).
+
 ## Once the site is open
 
 Measured on 29 December 2026 in Chrome 159 on the workstation (load average 4 to 30), builds in turn.
