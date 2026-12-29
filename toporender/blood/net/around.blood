@@ -1,0 +1,55 @@
+namespace net
+
+/// The network followed outwards from the goal's ends, over the tiles held, to learn whether the goal is on a piece that
+/// joins nothing. Without that a search looks at everything within reach of the start before it knows.
+priv struct Around {
+    /// Junctions still to be looked at. Those left lie in tiles that are not held.
+    priv todo: Vec<NodeId>
+    priv seen: Set<NodeId>
+    /// There is no more to learn: the start is on the same piece, or the piece is a large one.
+    priv done: bool
+}
+
+/// Junctions after which a piece counts as large.
+priv const MOST_AROUND: u64 = 2000
+
+priv fn around_new() -> Around { Around { todo: [], seen: Set.new(), done: false } }
+
+priv fn around_note(mut a: Around, id: NodeId) { if a.seen.insert(id) { a.todo.push(id) } }
+
+/// Whether no way leads to the goal, as far as the tiles held can tell.
+priv fn search_cut_off(mut s: Search, g: Graph) -> bool {
+    if s.around.done { return false }
+    let outside: Vec<NodeId> = []
+    while (try s.around.todo.pop()).ok() is .Some(id) {
+        if search_known(s, id) != std.f64.INFINITY || s.around.seen.len() > MOST_AROUND {
+            s.around.done = true
+            return false
+        }
+        if !g.has(id.tile) {
+            outside.push(id)
+            continue
+        }
+        let tile = g.tile(id.tile)
+        if id.node.to_u64() >= tile.nodes.len() { continue }
+        for arc in tile.arcs_at(id.node) {
+            let e = tile.edges[(arc >> 1).to_u64()]
+            if s.rates[rate_index(tile.attrs[e.attr.to_u64()])] == std.f64.INFINITY { continue }
+            around_note(mut s.around, if arc & 1 == 1 { NodeId { tile: id.tile, node: e.a } } else { tile.far(id.tile, e) })
+        }
+    }
+    s.around.todo = move outside
+    s.around.todo.is_empty()
+}
+
+/// Whether the way would have to cross Cook Strait. Nothing but ferries does.
+priv fn search_over_sea(s: Search) -> bool {
+    s.profile.factor[Class.Ferry.code().to_u64()] == std.f32.INFINITY &&
+        in_north_island(s.from.to_ground(s.grid)) != in_north_island(s.to.to_ground(s.grid))
+}
+
+/// By the side of a line through the strait, from the north-west to the narrows and on to the south-east.
+priv fn in_north_island(p: Ground) -> bool {
+    let south = 5_435_600.0 - p.y
+    p.x > 1_727_300.0 + south * if south > 0.0 { 0.55 } else { 0.45 }
+}

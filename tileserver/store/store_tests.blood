@@ -28,7 +28,7 @@ test "a store from the first request on" {
         let tiles = [(Spot { z: 12, x: 1, y: 0 }, tile_at(12, 1)), (Spot { z: 13, x: 2, y: 0 }, tile_at(13, 2)), (Spot { z: 13, x: 3, y: 0 }, tile_at(13, 3))]
         stock.cells[1].2 = archive_of(tiles.to_vec(), 2)
         stock.write(dir)?
-        let s = Store.new(dir)
+        let s = Store.new(dir, TileTags.new())
 
         let (tile, jobs) = settle(mut s, get("/v1/r/one/t/osm/12/1/0"), 0)?
         assert jobs >= 2
@@ -73,10 +73,11 @@ test "an archive with many leaves" {
         for e in entries {
             let spot = Spot.of(e.id) ?? fail std.NotFound {}
             let (tile, n) = settle(mut s, get("/v1/r/one/t/osm/${spot.z}/${spot.x}/${spot.y}"), 0)?
-            assert tile.length == .Some(1) && s.scratch[0] == (e.id % 251).to_u8()
-            jobs += n
+            assert tile.length == .Some(1) && tile.tag == .Some(Tag.of([(e.id % 251).to_u8()]))
+            // A machine short of memory may have dropped the tile from its page cache, and then it takes a job too.
+            jobs += if tile.payload is .File { .. } { n - 1 } else { n }
         }
-        // The snapshot, the archive and each leaf once. A tile that is in the page cache needs no job.
+        // The snapshot, the archive and each leaf once.
         assert jobs == 2 + (entries.len() + 255) / 256
         // The first leaf has long gone, and is not read while the server would have to wait for it.
         assert s.resolve(get("/v1/r/one/t/osm/13/0/0"), .Nothing, 0) is .Wait(.Leaf { .. })
@@ -263,16 +264,49 @@ test "a live file that could not be read is read again, and a bad one is not" {
     }
 }
 
-test "a tile's tag is known by its archive, start and length" {
-    let (one, two) = (Tag.of(b"one"), Tag.of(b"two"))
-    let place = Section { at: 127, length: 10 }
-    let tags = TileTags {}
-    assert tags.find(one, place) == .None
-    tags.keep(one, place, Tag.of(b"tile"))
-    assert tags.find(one, place) == .Some(Tag.of(b"tile"))
-    assert tags.find(two, place) == .None
-    assert tags.find(one, Section { at: 127, length: 11 }) == .None
-    assert tags.find(one, Section { at: 0, length: 0 }) == .None
+test "a tile's tag is known by its archive, start and length, in every process that has the table" {
+    provide { std.sys.Host, Kernel } {
+        let (one, two) = (Tag.of(b"one"), Tag.of(b"two"))
+        let place = Section { at: 127, length: 10 }
+        let tags = TileTags.new()
+        assert tags.find(one, place) == .None
+        tags.keep(one, place, Tag.of(b"tile"))
+        assert tags.find(one, place) == .Some(Tag.of(b"tile"))
+        assert TileTags.shared(tags.number()).find(one, place) == .Some(Tag.of(b"tile"))
+        assert tags.find(two, place) == .None
+        assert tags.find(one, Section { at: 127, length: 11 }) == .None
+        assert tags.find(one, Section { at: 0, length: 0 }) == .None
+        // Any byte that is not the one that was written, as when two write at once, and there is no tag.
+        let slot = tile_slot(one, place.at)
+        for i in 0..TILE_TAG_BYTES {
+            let byte: [u8; 1] = [0]
+            assert read_all(tags.number(), slot + i, mut byte)
+            let other: [u8; 1] = [byte[0] ^ 1]
+            assert Kernel.pwrite(tags.number(), other, (slot + i).to_i64())? == 1
+            assert tags.find(one, place) == .None
+            assert Kernel.pwrite(tags.number(), byte, (slot + i).to_i64())? == 1
+        }
+        assert tags.find(one, place) == .Some(Tag.of(b"tile"))
+        TileTags {}.keep(one, place, Tag.of(b"tile"))
+        assert TileTags {}.find(one, place) == .None
+    }
+}
+
+test "without a table of tags a tile that another thread has to read is hashed each time, and sent" {
+    provide { std.sys.Host, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let stock = Stock.plain("one")
+        let large = counted_bytes(SCRATCH_BYTES + 1)
+        stock.cells[1].2 = archive_of([(Spot { z: 13, x: 2, y: 0 }, large.clone())], 0)
+        stock.write(dir)?
+        let s = Store.new(dir)
+        for expected in [3u64, 1] {
+            let (tile, jobs) = settle(mut s, get("/v1/r/one/t/osm/13/2/0"), 0)?
+            assert jobs == expected && tile.status == 200 && tile.payload is .File { .. }
+            assert tile.tag == .Some(Tag.of(large)) && tile.length == .Some(large.len())
+        }
+    }
 }
 
 test "a body taken off the shelf stays until it has been sent" {

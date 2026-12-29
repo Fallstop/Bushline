@@ -1,6 +1,8 @@
 // Bushline tile API v1 (docs/tile-api.md), read from this site's own origin:
 // the Worker (and Vite in development) forwards /v1 to the tile server.
 
+import { readFeatures } from './features';
+
 export interface Record { id: string; url: string; sha256: string; bytes: number }
 export interface Release { schemaVersion: 1; release: string; published: string; layers: Record[]; datasets?: Record[] }
 
@@ -89,14 +91,30 @@ export const dataset = (r: Record) => verified(r.url, r.sha256, r.bytes, { signa
 export const cells = (l: LayerJson) =>
   l.bushline.cells ? verified(l.bushline.cells.url, l.bushline.cells.sha256, l.bushline.cells.bytes, { signal: AbortSignal.timeout(12000) }).then((b) => json<{ cellZoom: number; cells: Cell[] }>(b)) : null;
 
+/** Frees a buffer that is done with. Left to the garbage collector, tens of megabytes of them outlive the start of a visit. */
+export function free(buffer: ArrayBuffer & { transfer?(length: number): ArrayBuffer }) { buffer.transfer?.(0); }
+
 /** Verify the stored file, then check the decompressed body before reading any features. */
 export async function datasetBody(f: DatasetFile): Promise<ArrayBuffer> {
   const gz = await verified(f.url, f.sha256, f.bytes, { signal: AbortSignal.timeout(60000) });
   const plain = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  free(gz);
   if (plain.byteLength !== f.content.bytes || (await sha256(plain)) !== f.content.sha256) throw new Error(`${f.id}: content does not match`);
   return plain;
 }
 
+/** An entry for each feature of a file, read in batches. */
+export async function datasetRows<T, U>(f: DatasetFile, index: (feature: T) => U): Promise<U[]> {
+  const body = await datasetBody(f);
+  const rows = await readFeatures(body, f.features, index);
+  free(body);
+  return rows;
+}
+
 export function datasetFile<T>(f: DatasetFile): Promise<T> {
-  return datasetBody(f).then(json<T>);
+  return datasetBody(f).then((body) => {
+    const value = json<T>(body);
+    free(body);
+    return value;
+  });
 }

@@ -5,8 +5,8 @@ namespace tiles
 pub const RECHECK_NS: i64 = 1_000_000_000
 /// Files kept open for whole-object answers.
 priv const MOST_OBJECTS: u64 = 64
-/// The scratch buffer goes back to this after a larger tile.
-pub const SCRATCH_BYTES: u64 = 1024 * 1024
+/// Tiles up to this size are read on the reactor thread when the page cache has them; copying takes under 0.05 ms.
+pub const SCRATCH_BYTES: u64 = 512 * 1024
 
 /// Everything the server knows of the store directory. One thread owns it; jobs carry what they need out and bring
 /// what they found back.
@@ -23,12 +23,12 @@ pub struct Store {
     pub shelf: Shelf = Shelf {}
     pub files: Files = Files {}
     priv archives: Archives = Archives {}
-    priv tags: TileTags = TileTags {}
+    priv tags: TileTags
     priv pages: Pages = Pages {}
     priv objects: Map<Named, Handle> = Map.new()
     priv tick: u64 = 0
     priv live: Option<Alerts> = .None
-    /// The bytes of the tile looked up last.
+    /// The bytes of the tile read last.
     pub scratch: Vec<u8> = Vec.filled(SCRATCH_BYTES, 0)
     /// Work that no request waits for.
     pub chores: Vec<Job> = []
@@ -45,6 +45,8 @@ pub enum Given {
     Nothing
     /// The bytes were read a moment ago: read them without asking whether they are cached.
     Warmed
+    /// The same of a tile, and its tag, which the table need not have: another tile may take its place, or there is no table.
+    Hashed { archive: Tag, place: Section, tag: Tag }
     /// There is no such object or live file.
     Missing
     Failed { why: str }
@@ -54,7 +56,9 @@ pub enum Given {
 }
 
 /// The store in the folder `root`, whose metadata files are looked at again after `recheck` nanoseconds.
-pub fn Store.new(root: str, recheck: i64 = RECHECK_NS) -> Store { Store { root: root.clone(), pointer: "$root/current.json", recheck } }
+pub fn Store.new(root: str, tags: TileTags = TileTags {}, recheck: i64 = RECHECK_NS) -> Store {
+    Store { root: root.clone(), pointer: "$root/current.json", recheck, tags }
+}
 
 /// The work for a need. What it reads stays open until `take` gets the result.
 pub fn Store.job(mut s: Store, need: Need) -> Job {
@@ -75,6 +79,10 @@ pub fn Store.job(mut s: Store, need: Need) -> Job {
             s.files.hold(file)
             .Warm { fd: s.files.fd(file), place }
         },
+        .Tile { file, place, .. } => {
+            s.files.hold(file)
+            .Tile { fd: s.files.fd(file), place }
+        },
         .Page { page, file } => {
             s.files.hold(file)
             s.pages.begin(page)
@@ -86,7 +94,7 @@ pub fn Store.job(mut s: Store, need: Need) -> Job {
 }
 
 /// Put away what a job found.
-pub fn Store.take(mut s: Store, move done: Done, now: i64) -> Given needs { std.sys.Fs } {
+pub fn Store.take(mut s: Store, move done: Done, now: i64) -> Given needs { std.sys.Fs, Kernel } {
     let about = if done.outcome is .Failed { .. } | .Missing { s.about(done.need) } else { "" }
     match done.need {
         .Gzip { body } => {
@@ -95,7 +103,7 @@ pub fn Store.take(mut s: Store, move done: Done, now: i64) -> Given needs { std.
             }
             s.shelf.release(body)
         },
-        .Leaf { file, .. } | .Warm { file, .. } => s.files.release(file),
+        .Leaf { file, .. } | .Warm { file, .. } | .Tile { file, .. } => s.files.release(file),
         .Page { page, file } => {
             s.pages.end(page)
             s.files.release(file)
@@ -134,6 +142,11 @@ pub fn Store.take(mut s: Store, move done: Done, now: i64) -> Given needs { std.
             .Nothing
         },
         .Warm => .Warmed,
+        .Tile { tag } => {
+            let .Tile { archive, place, .. } = need else { return .Nothing }
+            s.tags.keep(archive, place, tag)
+            .Hashed { archive, place, tag }
+        },
         .Page { bytes, tag } => {
             if need is .Page { page, .. } && s.pages.keep(page, s.shelf.add(move bytes, tag)) is .Some(gone) { s.shelf.let_go(gone) }
             .Nothing
@@ -148,7 +161,7 @@ pub fn Store.take(mut s: Store, move done: Done, now: i64) -> Given needs { std.
 priv fn Store.about(s: Store, need: Need) -> str {
     let name = match need {
         .Object { name, .. } => name,
-        .Archive { tag, .. } | .Leaf { tag, .. } => Named { kind: .Archive, tag },
+        .Archive { tag, .. } | .Leaf { tag, .. } | .Tile { archive: tag, .. } => Named { kind: .Archive, tag },
         .Page { page, .. } => Named { kind: .Archive, tag: page.archive },
         .Warm { file, .. } => s.files.name(file),
         .Snapshot | .Live | .Gzip { .. } => return "",

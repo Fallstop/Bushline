@@ -1,7 +1,7 @@
 namespace tiles
 
 test "what is wrong with an order is said before anything is made" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let dir = std.os.temp_dir("/tmp", "tiles")?
         defer { std.sys.Fs.remove_tree(dir) ?? () }
         let configs = fixture_layers("$dir/in")?
@@ -31,7 +31,7 @@ test "what is wrong with an order is said before anything is made" {
 }
 
 test "a release that would not be served is not made the current one" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let dir = std.os.temp_dir("/tmp", "tiles")?
         defer { std.sys.Fs.remove_tree(dir) ?? () }
         let configs = fixture_layers("$dir/in")?
@@ -46,7 +46,7 @@ test "a release that would not be served is not made the current one" {
 }
 
 test "configs with a mistake in them" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let dir = std.os.temp_dir("/tmp", "tiles")?
         defer { std.sys.Fs.remove_tree(dir) ?? () }
         let _ = fixture_layers(dir)?
@@ -71,7 +71,7 @@ test "configs with a mistake in them" {
 }
 
 test "how heights are coded is published for lossless pictures only" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let dir = std.os.temp_dir("/tmp", "tiles")?
         defer { std.sys.Fs.remove_tree(dir) ?? () }
         let plain = fixture_layers("$dir/in")?

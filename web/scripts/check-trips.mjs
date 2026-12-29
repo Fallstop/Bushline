@@ -1,7 +1,7 @@
 import { checkHistory } from './check-history.mjs';
 import { checkRecovery } from './check-recovery.mjs';
 import { checkReference } from './check-reference.mjs';
-import { checkStart } from './check-start.mjs';
+import { checkFirstVisit, checkStart } from './check-start.mjs';
 import { checkDrawing } from './check-draw.mjs';
 // Run against pnpm build with a local tile release + pack set. All requests are intercepted
 // in a fresh browser context. Never uploads a file, opens a port or needs a deployed site.
@@ -403,6 +403,7 @@ try {
     await checkRecovery({page,link,click,btn,shot,add});
   } else if (process.argv.includes('--start-only')) {
     await checkStart({page,site,shot,errors});
+    await checkFirstVisit({page,site,errors});
   } else if (process.argv.includes('--country-only')) {
     await checkCountry();
   } else if (process.argv.includes('--reference-only')) {
@@ -438,6 +439,9 @@ async function checkCountry() {
   async function view(key) {
     await page.waitForFunction(() => window.__map && !window.__map.isMoving() && window.__map.isSourceLoaded('vector'));
     await wait(750);
+    // A source can count as loaded before the tiles of a new view are asked for.
+    const label = () => window.__map.queryRenderedFeatures({layers:['vec-place-label','topo-place-label']}).some(f => f.properties.name === 'Wellington');
+    await page.waitForFunction(label).catch(() => {});
     const camera = await page.evaluate(() => {
       const m = window.__map, wide = !!document.querySelector('.wide');
       const sheet = document.querySelector('.sheet').getBoundingClientRect();
@@ -451,6 +455,18 @@ async function checkCountry() {
     assert.ok(camera.margins.every(m => m >= -1));
   }
   await view('country');
+  if (mobile) {
+    // The list near the map's centre makes the sheet taller. It has to be there as the sheet opens, not when a button is under a finger.
+    const top = (frames) => page.evaluate(async frames => {
+      while (frames--) await new Promise(requestAnimationFrame);
+      return document.querySelector('.sheet').getBoundingClientRect().top;
+    }, frames);
+    await page.locator('.sheet-grab').press('ArrowUp');
+    const opened = await top(3);
+    await wait(450);
+    assert.equal(await top(0), opened, 'the sheet should not grow after it has opened');
+    await page.locator('.sheet-grab').press('ArrowDown');
+  }
   await page.evaluate(() => window.__map.jumpTo({center:[176.07,-38.684],zoom:13.4}));
   if (mobile) await page.locator('.sheet-grab').press('ArrowUp');
   await click('Show NZ');

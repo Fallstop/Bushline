@@ -3,12 +3,11 @@
 // verifies and parses them, cuts the visible DOC tiles, and answers
 // searches and detail lookups from the full records.
 
-import { dataset, datasetBody, type Record } from './api';
+import { dataset, datasetRows, type Record } from './api';
 import { distance, fold, fromHere, type LngLat } from './geo';
 import type { WalkDetail } from './guide';
 import * as guide from './guideIndex';
 import { closestNames, entry, findPlaces, type Entry, type Feature } from './gazetteer';
-import { readFeatures } from './features';
 import { featureOf, listed, linesOf, type Listed } from './docIndex';
 import { expandLines } from './lineBuffer';
 import { DocTiles } from './docTiles';
@@ -72,7 +71,7 @@ async function loadDoc(r: Record) {
       if (layers.has(kind)) return;
       const file = d.files.find((f) => f.id === kind);
       if (!file) return;
-      const rows = await readFeatures<DocFeature, Listed>(await datasetBody(file), file.features, f => listed(f,kind));
+      const rows = await datasetRows<DocFeature, Listed>(file, f => listed(f,kind));
       if (kind !== 'tracks') stops = undefined;
       for (const f of rows) docs.set(f.id,f);
       layers.set(kind,rows);
@@ -86,7 +85,7 @@ async function loadDoc(r: Record) {
 async function loadPlaces(r: Record) {
   const d = await dataset(r);
   const file = d.files[0];
-  places = await readFeatures<Feature,Entry>(await datasetBody(file),file.features,entry);
+  places = await datasetRows<Feature,Entry>(file,entry);
   self.postMessage({ type: 'dataset', info: { id: d.id, name: d.name, snapshotDate: d.snapshotDate, attribution: d.attribution } satisfies DatasetInfo });
 }
 
@@ -171,7 +170,7 @@ function nearestOnLines(f: Listed, at: LngLat): LngLat {
 /** Place names wait for the page to ask (`wantPlaces`), so they stay off a slow link while the basemap loads. */
 let placesWanted: () => void;
 const placesGo = new Promise<void>((resolve) => (placesWanted = resolve));
-/** The guide (two megabytes, only for pages and search) waits the same way, for `wantGuide`. */
+/** The guide (three megabytes, only for pages and search) waits the same way, for `wantGuide`. */
 let guideWanted: () => void;
 const guideGo = new Promise<void>((resolve) => (guideWanted = resolve));
 

@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { retained } from './docTrip';
 import { openItem } from './library';
 import { direct, same, valid, type Leg, type Track, type Waypoint } from './model.ts';
+import type { Answer, Ask } from './routing.worker.ts';
 import { applyEdit, waypointLimit, type Edit, type History, type Selection } from './edits.ts';
 
 const KEY = 'bushline-draft-v1';
@@ -53,6 +54,18 @@ function answer(pair: string, leg: Leg) {
   refresh();
 }
 
+const router = () => worker ??= new Worker(new URL('./routing.worker.ts', import.meta.url), { type: 'module' });
+
+/** Has the router ready before the first leg is wanted, with the network round the first point read. */
+function prepare({ follow, measuring, points }: Plan) {
+  if (!follow || measuring) return;
+  try {
+    const active = router();
+    active.onerror = stop;
+    if (points.length === 1) active.postMessage({ a: points[0] } satisfies Ask);
+  } catch { /* The first leg tries again, and says so. */ }
+}
+
 function request(a: Waypoint, b: Waypoint) {
   const pair = key(a, b);
   working = pair;
@@ -63,11 +76,11 @@ function request(a: Waypoint, b: Waypoint) {
     answer(pair, direct(a.at, b.at, true));
   }
   try {
-    const active = worker ??= new Worker(new URL('./routing.worker.ts', import.meta.url), { type: 'module' });
-    active.onmessage = (event: MessageEvent<Leg>) => { if (active === worker) answer(pair, event.data); };
+    const active = router();
+    active.onmessage = ({ data }: MessageEvent<Answer>) => { if (active === worker && data.pair) answer(data.pair, data.leg); };
     active.onerror = active.onmessageerror = failed;
     timeout = setTimeout(failed, 25000);
-    active.postMessage({ a, b });
+    active.postMessage({ a, b, pair } satisfies Ask);
   } catch { queueMicrotask(failed); }
 }
 
@@ -108,8 +121,14 @@ function refresh() {
   const loop = plan.measuring && !plan.follow && points.length > 3 && !points.some(p => p.followIn) &&
     same(points[0].at, points.at(-1)!.at) ? measureLoop(points.slice(0,-1).map(p => p.at)) : undefined;
   usePlan.setState({ preview: { points, legs, pending: !!restoring || firstMissing >= 0, loop } });
-  if (working && !keepWorking) stop();
-  if (firstMissing >= 0 && !working && !restoring) request(plan.points[firstMissing-1], plan.points[firstMissing]);
+  if (working && !keepWorking) {
+    clearTimeout(timeout);
+    working = undefined;
+    worker?.postMessage({} satisfies Ask);
+  }
+  if (working) return;
+  if (firstMissing >= 0 && !restoring) request(plan.points[firstMissing-1], plan.points[firstMissing]);
+  else prepare(plan);
 }
 
 function checkpoint(plan: Plan) {

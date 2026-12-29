@@ -71,8 +71,8 @@ tile under the four level-6 tiles round the country (mostly open sea, a
 few dozen bytes each), so no overview tile has paper where the sheets stop;
 the `sea` polygon reaches past them all, and overview fills are widened past
 their tile's edge so tiles meet without a seam. Measured 2026-11-17:
-97.1 MB, 16,384 + 1,024 + 256 + 64 + 16 + 4 tiles, header 183 kB, built in
-55 s. Published as `nz-topo250-<date>-<sha12>.tpk` with `/topo/topo250.json`
+97.1 MB, 16,384 + 1,024 + 256 + 64 + 16 + 4 tiles, header 183 kB. Built in
+7 s (2026-12-29, 14 workers). Published as `nz-topo250-<date>-<sha12>.tpk` with `/topo/topo250.json`
 (the `current.json` schema plus `"minUpp":20,"maxUpp":2560`).
 
 ## Known gaps

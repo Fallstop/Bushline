@@ -46,17 +46,21 @@ function AroundHere() {
     const map = getMap();
     if (!ready || !map || !show) return;
     let job: ReturnType<typeof setTimeout>, current = 0;
-    function refresh() {
+    function look() {
       const id = ++current;
-      clearTimeout(job);
-      job = setTimeout(() => {
-        const at = visibleCentre();
-        const radius = Math.min(25000, Math.max(3500, useMap.getState().mpp*450));
-        if (useMap.getState().zoom < 8) setArea({ at, hits: [] });
-        else void nearby(at,radius,4).then((hits) => { if (current === id) setArea({ at,hits }); }).catch(() => {});
-      },240);
+      const at = visibleCentre();
+      const radius = Math.min(25000, Math.max(3500, useMap.getState().mpp*450));
+      if (useMap.getState().zoom < 8) setArea({ at, hits: [] });
+      else void nearby(at,radius,4).then((hits) => { if (current === id) setArea({ at,hits }); }).catch(() => {});
     }
-    refresh();
+    function refresh() {
+      ++current;
+      clearTimeout(job);
+      job = setTimeout(look,240);
+    }
+    // The list makes the sheet taller. Coming after the sheet has opened, it would move the buttons above it under a finger.
+    if (map.isMoving()) refresh();
+    else look();
     map.on('moveend',refresh);
     return () => { ++current; clearTimeout(job); map.off('moveend',refresh); };
   },[show,ready]);

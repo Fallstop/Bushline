@@ -2,27 +2,52 @@ namespace tiles
 
 /// Tags of tiles that were sent before, so that a tile asked for again is neither read nor hashed: the kernel sends it
 /// straight from the page cache. Archives never change, as their names are the hashes of their bytes.
-pub struct TileTags { priv slots: Vec<TileTag> = [] }
-
+///
+/// The table is a file in memory that all workers have open, so each tile is hashed once and not once by each of them.
+/// Nothing locks it: a reader may meet half of what another worker is writing, and a seal tells that.
 @derive(Copy)
-priv struct TileTag { archive: Tag, place: Section, tag: Tag }
+pub struct TileTags {
+    /// Without one no tag is kept.
+    priv file: i32 = -1
+}
 
-/// Places for tags, 80 bytes each. A new tag takes the place of the one before it.
-priv const TILE_TAGS: u64 = 64 * 1024
-/// In a slot that is not used yet: no file is so long.
-priv const NO_PLACE: Section = Section { at: u64.MAX, length: 0 }
+/// Places for tags. A new tag takes the place of the one before it. The file grows to 5 MiB as they fill.
+priv const TILE_TAGS: u64 = 128 * 1024
+/// A tag and its seal.
+priv const TILE_TAG_BYTES: u64 = 40
 
+pub fn TileTags.new() -> TileTags needs { Kernel } { TileTags { file: Kernel.memfd_create("tile-tags\0", 0) ?? -1 } }
+
+/// The table another process of this server has made, by the number that `number` gave there.
+pub fn TileTags.shared(file: i32) -> TileTags { TileTags { file } }
+pub fn TileTags.number(t: TileTags) -> i32 { t.file }
+
+pub fn TileTags.find(t: TileTags, archive: Tag, place: Section) -> Option<Tag> needs { Kernel } {
+    let slot: [u8; 40] = [0; 40]
+    if !read_all(t.file, tile_slot(archive, place.at), mut slot) { return .None }
+    let tag = Tag { digest: [0; 32] }
+    for i in 0u64..32 { tag.digest[i] = slot[i] }
+    if slot[32..] == tile_seal(archive, place, tag)[..8] { .Some(tag) } else { .None }
+}
+
+pub fn TileTags.keep(t: TileTags, archive: Tag, place: Section, tag: Tag) needs { Kernel } {
+    let slot = std.bytes.Bytes.with_capacity(TILE_TAG_BYTES)
+    slot.push_bytes(tag.digest)
+    slot.push_bytes(tile_seal(archive, place, tag)[..8])
+    let _ = Kernel.pwrite(t.file, slot, tile_slot(archive, place.at).to_i64()) ?? 0
+}
+
+/// Where in the file the tag of the tile at `at` belongs.
 priv fn tile_slot(archive: Tag, at: u64) -> u64 {
-    (std.bytes.load_u64_le(archive.digest, 0) ^ at).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 48
+    ((std.bytes.load_u64_le(archive.digest, 0) ^ at).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) % TILE_TAGS * TILE_TAG_BYTES
 }
 
-pub fn TileTags.find(t: TileTags, archive: Tag, place: Section) -> Option<Tag> {
-    if t.slots.is_empty() { return .None }
-    let s = t.slots[tile_slot(archive, place.at)]
-    if s.place == place && s.archive == archive { .Some(s.tag) } else { .None }
-}
-
-pub fn TileTags.keep(mut t: TileTags, archive: Tag, place: Section, tag: Tag) {
-    if t.slots.is_empty() { t.slots = Vec.filled(TILE_TAGS, TileTag { archive, place: NO_PLACE, tag }) }
-    t.slots[tile_slot(archive, place.at)] = TileTag { archive, place, tag }
+/// Says which tile a tag is of, and that it is whole. Its first 8 bytes do.
+priv fn tile_seal(archive: Tag, place: Section, tag: Tag) -> [u8; 32] {
+    let of = std.bytes.Bytes.with_capacity(80)
+    of.push_bytes(archive.digest)
+    of.push_u64_le(place.at)
+    of.push_u64_le(place.length)
+    of.push_bytes(tag.digest)
+    std.crypto.sha256(of)
 }

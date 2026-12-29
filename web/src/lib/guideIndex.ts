@@ -4,8 +4,7 @@
 
 import type { Listed } from './docIndex';
 import { expandLines, storeLines, type LineBuffer } from './lineBuffer';
-import { readFeatures } from './features';
-import { dataset, datasetBody, datasetFile, type Record } from './api';
+import { dataset, datasetFile, datasetRows, type Record } from './api';
 import { fold, fromHere, type LngLat } from './geo';
 import { difficulty, type Alerts, type GuideAlert, type GuidePlace, type GuideWalk } from './guide';
 import { choose, cleanAlerts, LIVE_ALERTS_URL, LiveAlerts, type AlertSet } from './liveAlerts';
@@ -41,7 +40,7 @@ export async function loadGuide(r: Record): Promise<DatasetInfo> {
   const readWalks = async () => {
     const file = d.files.find(f => f.id === 'walks');
     if (!file) return [];
-    return readFeatures<Fc<GuideWalk>['features'][number], Walk | null>(await datasetBody(file),file.features,f => {
+    return datasetRows<Fc<GuideWalk>['features'][number], Walk | null>(file, f => {
       const at = walkPoint(f.properties.marker,f.geometry);
       if (!at) return null;
       const lines = walkLines(f.geometry);

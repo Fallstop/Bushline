@@ -5,8 +5,11 @@ import { call, imports, memory, text } from './load.js';
 let bytes, filled, refusal;
 
 /** Buffers of tiles that the page is through with. Writing into fresh memory takes several times as long. */
-let spares = [], idle;
+const spares = [];
+let idle;
 const SPARES = 2, SPARE_MS = 10_000;
+/** Frees a buffer now. A worker with nothing to do may not collect its garbage for minutes. */
+const free = (buffer) => buffer.transfer?.(0);
 
 /** Replies at least this long have room to spare, in quarters of a power of two, so that the next tile fits too. */
 const LONG = 1 << 16;
@@ -15,9 +18,9 @@ const LONG = 1 << 16;
 export function giveBack(buffer) {
   spares.push(buffer);
   spares.sort((a, b) => a.byteLength - b.byteLength);
-  if (spares.length > SPARES) spares.shift();
+  if (spares.length > SPARES) free(spares.shift());
   clearTimeout(idle);
-  idle = setTimeout(() => { spares = []; }, SPARE_MS);
+  idle = setTimeout(() => { spares.splice(0).forEach(free); }, SPARE_MS);
 }
 
 function room(len) {

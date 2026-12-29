@@ -4,13 +4,17 @@ namespace tiles
 /// more would be kept for nothing, and one less would be a broken link. Answers what the dataset says of them and its
 /// media index.
 pub fn MediaConfig.publish(m: MediaConfig, store: str, linked: Set<Tag>) -> (MediaRecord, str)
-    needs { std.sys.Fs } fails { StoreError, std.sys.IoError } {
+    needs { std.sys.Fs, std.tasks.Tasks } fails { StoreError, std.sys.IoError } {
     let found = std.sys.Fs.list_lossless(m.dir) catch { e => fail StoreError { what: "media directory ${m.dir}", cause: "${e.kind}" } }
     ensure(found.invalid.is_empty(), "unexpected media file with a name that is not UTF-8")?
     let photos: Vec<Photo> = []
     let have: Set<Tag> = Set.new()
-    for entry in found.entries {
-        let photo = media_put(m.dir, entry.name, store)?
+    let put = std.tasks.for_n_bounded(found.entries.len(), FILES_AT_ONCE, { n =>
+        try { Option.Some(media_put(m.dir, found.entries[n].name, store)?) } catch { StoreError { .. } | std.sys.IoError { .. } => .None }
+    })
+    for n in 0..found.entries.len() {
+        // What did not succeed is done again, by itself, and says why.
+        let photo = put[n] ?? media_put(m.dir, found.entries[n].name, store)?
         let _ = have.insert(photo.tag)
         photos.push(photo)
     }

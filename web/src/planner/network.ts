@@ -12,6 +12,8 @@ export interface Engine {
 type RangeRead = (offset: number, length: number) => Promise<Uint8Array | PackBlock>;
 const kinds: RunKind[] = ['track', 'route', 'cycle', 'vehicle', 'road', 'road', 'road', 'road', 'road', 'ferry', 'straight'];
 const utf8 = new TextDecoder();
+/** Tiles fetched for one answer. The whole network is about two thirds of this. */
+const MOST_TILES = 2000;
 
 /** The same little-endian wire format as NetWire on Android (toporender/blood/net/session.blood). */
 class Bytes {
@@ -36,9 +38,12 @@ class Bytes {
   end() { if (this.p !== this.view.byteLength) throw new Error('Unexpected network response length'); }
 }
 
-/** Bound concurrency, exactly one search per session. A missing tile invalidates the entire answer. */
+/** Asks until there is an answer, again each time a tile has come: the search may go on with that one, or know better
+ * what to ask for. The first tile of a list is needed, and without it there is no answer. The others are likely to be
+ * needed later: one of those that does not come is asked for again only when it is. */
 async function drive(engine: Engine, read: RangeRead, next: () => Uint8Array | undefined, expected: number) {
-  for (let round = 0; round < 400; round++) {
+  const coming = new Map<number, Promise<void>>(), missed = new Set<number>();
+  for (let asked = 0; asked < MOST_TILES;) {
     const bytes = next();
     if (!bytes) throw new Error('Missing network response');
     const view = new Bytes(bytes);
@@ -47,18 +52,20 @@ async function drive(engine: Engine, read: RangeRead, next: () => Uint8Array | u
     if (tag !== 0) throw new Error('Unexpected network response');
     const count = view.word();
     if (!count || count > 8192 || bytes.length !== 5 + count * 16) throw new Error('Invalid tile list');
-    for (let i = 0; i < count; i += 4) {
-      const blocks = [];
-      for (let j = i; j < Math.min(count, i + 4); j++) {
-        const id = view.word(), offset = view.word(), high = view.word(), size = view.word();
-        if (high || !size || size > 16 << 20) throw new Error('Invalid network offset');
-        blocks.push(read(offset, size).then((block) => ({ id, block })));
-      }
-      for (const { id, block } of await Promise.all(blocks)) {
+    for (let i = 0; i < count; i++) {
+      const id = view.word(), offset = view.word(), high = view.word(), size = view.word();
+      if (high || !size || size > 16 << 20) throw new Error('Invalid network offset');
+      if (coming.has(id) || (i > 0 && missed.has(id))) continue;
+      asked++;
+      coming.set(id, read(offset, size).then((block) => {
         if (block instanceof Uint8Array) engine.insert(id, block);
-        else block.decode(bytes => engine.insert(id,bytes));
-      }
+        else block.decode(bytes => engine.insert(id, bytes));
+      }).catch((error) => {
+        if (i === 0) throw error;
+        missed.add(id);
+      }).finally(() => coming.delete(id)));
     }
+    await Promise.race(coming.values());
   }
   throw new Error('Route too long');
 }
@@ -72,10 +79,13 @@ export async function snap(engine: Engine, read: RangeRead, point: Waypoint) {
   return found ? at : point.at;
 }
 
-export async function follow(engine: Engine, read: RangeRead, a: LngLat, b: LngLat): Promise<Leg> {
+/** `wanted` says whether the way still is. A session has one search, so one that is not must not go on in the next one's place. */
+export async function follow(engine: Engine, read: RangeRead, a: LngLat, b: LngLat, wanted = () => true): Promise<Leg> {
   if (same(a, b) || !onMainland(a) || !onMainland(b)) return direct(a, b);
+  function check() { if (!wanted()) throw new Error('No longer wanted'); }
+  check();
   engine.begin(...a, ...b);
-  const r = await drive(engine, read, () => engine.step(), 1);
+  const r = await drive(engine, read, () => { check(); return engine.step(); }, 1);
   const followed = r.byte() === 1;
   r.value(); // metres, including off-network links
   const count = r.word();

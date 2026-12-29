@@ -4,8 +4,9 @@ namespace tiles
 // it keeps workers running, which share its listening socket. Connections of a worker that died are lost; new ones
 // wait in the socket's queue until a worker takes them.
 
-/// Set for a worker: the number of the listening socket it was started with.
+/// Set for a worker: the numbers of the listening socket and of the table of tags it was started with.
 pub const LISTENER_VARIABLE: str = "BUSHLINE_TILES_LISTENER"
+pub const TAGS_VARIABLE: str = "BUSHLINE_TILES_TAGS"
 
 /// Linux's SHUT_RD, which makes a socket stop listening.
 priv const SHUT_READ: i32 = 0
@@ -18,11 +19,11 @@ priv const STOP_NS: u64 = 9_000_000_000
 
 priv struct Worker { child: std.sys.IoChild, born: u64, quick: u32 }
 
-pub fn supervise(listener: std.os.Fd, count: u64)
+pub fn supervise(listener: std.os.Fd, tags: TileTags, count: u64)
     needs { std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
     let raw = listener.borrow().raw_fd()
     let _ = std.os.Libc.fcntl(raw, std.os.F_SETFD, 0) ?? fail std.sys.io(.Invalid, "the listening socket")
-    let command = worker_command(raw)?
+    let command = worker_command(raw, tags)?
     let signals = std.sys.Signals.open([.Int, .Term])?
     defer { signals.close() ?? () }
     let workers: Vec<Worker> = []
@@ -61,11 +62,12 @@ pub fn supervise(listener: std.os.Fd, count: u64)
 }
 
 /// This program again, with the same arguments.
-priv fn worker_command(listener: i32) -> std.sys.Command needs { std.sys.Process, std.sys.Env, std.sys.ProcSys } fails { std.sys.IoError } {
+priv fn worker_command(listener: i32, tags: TileTags) -> std.sys.Command needs { std.sys.Process, std.sys.Env, std.sys.ProcSys } fails { std.sys.IoError } {
     let c = std.sys.command(std.sys.Process.self_path()?)
     c.args = std.os.args()
     let env = std.sys.inherited_env()
     env.push("$LISTENER_VARIABLE=$listener")
+    env.push("$TAGS_VARIABLE=${tags.number()}")
     c.env = .Some(move env)
     c
 }

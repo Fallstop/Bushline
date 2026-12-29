@@ -9,6 +9,8 @@ set -eu
 cd "$(dirname "$0")/../blood"
 [ $# -gt 0 ] || set -- topo topo-watch
 PATH="$(../../tooling/blood.sh):$PATH"
+# The compiler reads the packages of the whole workspace, whatever it builds. Those that are there already are only checked.
+blood pkg fetch
 out=../out/bin
 mkdir -p "$out"
 part=$(mktemp -d "$out/part.XXXXXX")
