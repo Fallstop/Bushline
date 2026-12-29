@@ -61,6 +61,7 @@ class UpdaterTest {
     private val net = MutableStateFlow(NetStatus(online = true, unmetered = true))
     private var walking = false
     private var problem: UpdateProblem? = null
+    private var failure: IOException? = null
     private val installed = mutableListOf<ByteArray>()
     private val announced = mutableListOf<Int>()
     private var time = 1_000_000_000L
@@ -74,7 +75,7 @@ class UpdaterTest {
         val main = UnconfinedTestDispatcher(testScheduler)
         return Updater(10011, memory, releases, UpdateFiles(dir, { http }), object : UpdateInstaller {
             override fun problem(file: File, release: AppRelease) = problem
-            override fun install(file: File) { installed += file.readBytes() }
+            override fun install(file: File) { failure?.let { throw it }; installed += file.readBytes() }
         }, backgroundScope, main, net, { walking }, { announced += it.code }, { time }).also { it.start() }
     }
 
@@ -176,6 +177,17 @@ class UpdaterTest {
         assertEquals(UpdatePhase.Idle, updater.state.value.phase)
         assertEquals(0, dir.listFiles()!!.size)
         assertEquals(emptyList<Int>(), announced)
+    }
+
+    @Test fun `why Android did not take the file is told, and it can be tried again`() = runTest(UnconfinedTestDispatcher()) {
+        val updater = updater()
+        for ((thrown, told) in listOf(UpdateFiles.NoSpace() to UpdateProblem.Space, IOException() to UpdateProblem.Install, null to null)) {
+            failure = thrown
+            updater.install()
+            assertEquals(told, updater.state.value.problem)
+            assertEquals(UpdatePhase.Ready, updater.state.value.phase)
+        }
+        assertArrayEquals(apk, installed.single())
     }
 
     @Test fun `GitHub not answering is told only to who asked, and tried again later`() = runTest(UnconfinedTestDispatcher()) {

@@ -111,7 +111,7 @@ internal class Updater(
                 null
             } catch (e: IOException) {
                 log("Cannot hand over the update", e)
-                UpdateProblem.Install
+                if (e is UpdateFiles.NoSpace) UpdateProblem.Space else UpdateProblem.Install
             }
             // Android's question may be left unanswered, so the button stays.
             ui.update { it.copy(phase = UpdatePhase.Ready, problem = problem) }

@@ -37,7 +37,8 @@ internal class PackageUpdates(private val app: Context) : UpdateInstaller {
             setSize(file.length())
             setInstallReason(PackageManager.INSTALL_REASON_USER)
         }
-        val id = installer.createSession(params)
+        // Android looks for room for this size first, and has no other reason to fail here.
+        val id = try { installer.createSession(params) } catch (_: IOException) { throw UpdateFiles.NoSpace() }
         try {
             installer.openSession(id).use { session ->
                 session.openWrite("bushline.apk", 0, file.length()).use { out ->
