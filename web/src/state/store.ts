@@ -71,6 +71,8 @@ interface State {
   selectedTrack: string | null;
   /** The frame-time overlay. */
   hud: boolean;
+  /** Whether Android visitors may still be told of the app. */
+  appHint: boolean;
   setHud: (on: boolean) => void;
   setBasemap: (b: Basemap) => void;
   toggle: (k: keyof Overlays) => void;
@@ -90,6 +92,7 @@ export const useApp = create<State>()(
       detent: 'peek',
       selectedTrack: null,
       hud: false,
+      appHint: true,
       setHud: (hud) => set({ hud }),
       setBasemap: (basemap) => set({ basemap }),
       toggle: (k) => set((s) => ({ overlays: { ...s.overlays, [k]: !s.overlays[k] } })),
@@ -118,7 +121,7 @@ export const useApp = create<State>()(
     {
       name: 'bushline',
       version: 2,
-      partialize: (s) => ({ basemap: s.basemap, overlays: s.overlays, hud: s.hud }),
+      partialize: (s) => ({ basemap: s.basemap, overlays: s.overlays, hud: s.hud, appHint: s.appHint }),
       // v1 enabled the profiler for everyone.
       migrate: (saved) => ({ ...(saved as object), hud: false }) as never,
       merge: (saved, state) => {

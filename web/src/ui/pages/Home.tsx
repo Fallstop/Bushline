@@ -5,6 +5,7 @@ import { pastedLocation, pinLink } from '../../lib/mapLinks';
 import type { SearchHit } from '../../lib/types';
 import { flyTo, frame, getMap, showCountry, useMap, visibleCentre } from '../../map/controller';
 import { currentPage, useApp, visit } from '../../state/store';
+import { AppHint } from '../AppHint';
 import { Icon } from '../icons';
 import { MissingData } from '../ReferenceStatus';
 import { useWide } from '../Sheet';
@@ -244,7 +245,8 @@ export function Home({ picking = false, to }: { picking?: boolean; to?: Waypoint
           {q.trim().length >= 2 && <MissingData />}
         </>
       ) : !picking && !opening && (
-        <><section>
+        <><AppHint />
+        <section>
           <div className="country-heading">
             <h2 className="t-section">Explore New Zealand</h2>
             <button onClick={() => { collapse(); showCountry(); }}><Icon name="frame" size={16} /> Show NZ</button>
