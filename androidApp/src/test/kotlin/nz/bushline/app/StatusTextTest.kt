@@ -6,6 +6,7 @@ import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellState
 import nz.bushline.app.shell.StatusAction
+import nz.bushline.app.shell.StatusLine
 import nz.bushline.app.shell.StatusText
 import nz.bushline.app.shell.spokenBearing
 import nz.bushline.app.shell.Credit
@@ -21,7 +22,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StatusTextTest {
-    @Test fun visibleTopoGapsOfferAUsefulActionForTheCurrentConnection() {
+    @Test fun visibleGapsOfferAUsefulActionForTheCurrentConnection() {
         fun status(detail: TopoDetail, online: Boolean = false, locate: Boolean = false) =
             StatusText.line(locate, LiveUi(net = NetStatus(online = online)), true, false, detail)
         for (detail in listOf(TopoDetail.Partial, TopoDetail.Missing)) {
@@ -29,6 +30,9 @@ class StatusTextTest {
             assertEquals(StatusAction.Retry, status(detail, online = true)?.action)
             assertEquals(StatusAction.AllowLocation, status(detail, locate = true)?.action)
         }
+        fun osm(detail: TopoDetail, online: Boolean) = StatusText.line(false, LiveUi(net = NetStatus(online = online)), true, false, detail, "OSM")
+        assertEquals(StatusLine("Offline · No OSM detail here", StatusAction.Wider), osm(TopoDetail.Missing, online = false))
+        assertEquals(StatusLine("Some OSM missing", StatusAction.Retry, alert = true), osm(TopoDetail.Partial, online = true))
         assertNull(status(TopoDetail.Reduced)?.action)
         assertEquals(StatusAction.OfflineMaps, status(TopoDetail.Normal)?.action)
         assertNull(status(TopoDetail.Normal, online = true))

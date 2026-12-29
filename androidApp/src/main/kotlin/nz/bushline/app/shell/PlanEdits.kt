@@ -131,6 +131,9 @@ fun PlanDraft.put(at: LatLon, name: String? = null): PlanDraft {
 fun PlanDraft.showsBothEnds(name: String?): Boolean = points.size == 1 && !measuring &&
     editing?.action != PointEdit.Action.Move && (begunFrom.isNotEmpty() || name == YOUR_POSITION)
 
+/** Whether closing would lose something. A name still being typed counts, as it is not in the draft yet. */
+val PlanDraft.hasChanges: Boolean get() = naming != null || !sameDraft(this, opened)
+
 /** The next point is the other end of this one, so the page says which end it is. A measurement has neither. */
 val PlanDraft.hasOneEnd: Boolean get() = points.size == 1 && !measuring && editing == null
 

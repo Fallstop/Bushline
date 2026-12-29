@@ -54,6 +54,12 @@ internal object MapSnapshots {
         if (queue.isLocked) discardAfterFrame = true else release()
     }
 
+    private suspend fun MapSnapshotter.picture(): MapSnapshot? = suspendCancellableCoroutine { continuation ->
+        // The wrapper resets its callback after returning from ours.
+        fun done(shot: MapSnapshot?) { main.post { if (continuation.isActive) continuation.resume(shot) } }
+        start({ done(it) }, { done(null) })
+    }
+
     suspend fun draw(
         context: Context, width: Int, height: Int, density: Float, style: String,
         camera: CameraPosition? = null, region: LatLngBounds? = null,
@@ -63,6 +69,7 @@ internal object MapSnapshots {
             currentCoroutineContext().ensureActive()
             main.removeCallbacks(expire)
             if (renderer?.scale != density) release()
+            val used = renderer != null
             val snapshotter = renderer?.also { existing ->
                 existing.setSize(width, height)
                 if (camera != null) existing.setCameraPosition(camera) else existing.setRegion(region)
@@ -80,18 +87,12 @@ internal object MapSnapshots {
                 // must never reach a different card bound to this renderer.
                 withContext(NonCancellable) {
                     withTimeoutOrNull(10_000) {
-                        suspendCancellableCoroutine { continuation ->
-                            fun done(shot: MapSnapshot?) {
-                                // The wrapper resets its callback after returning from ours.
-                                main.post {
-                                    if (continuation.isActive) {
-                                        finished = true
-                                        continuation.resume(shot)
-                                    }
-                                }
-                            }
-                            snapshotter.start({ done(it) }, { done(null) })
-                        }
+                        // The drawing thread may still be at a last frame of the picture before, and its end would
+                        // answer for this one. By any answer that thread has the new map, so the second is right.
+                        val first = snapshotter.picture()
+                        val shot = if (used && first != null) snapshotter.picture() else first
+                        finished = true
+                        shot
                     }
                 }
             } finally {

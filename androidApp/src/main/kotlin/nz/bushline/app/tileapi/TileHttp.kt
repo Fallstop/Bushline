@@ -86,8 +86,8 @@ class TileInterceptor(
         // Explicit gzip header means OkHttp does not transparently decode; normalize here on every path.
         val gzip = request.newBuilder().header("Accept-Encoding", "gzip").build()
         // Offline, the HTTP cache still holds tiles seen online, whatever reload generation MapLibre asked for.
-        if (!(up && online())) return cached(chain, gzip)?.let(::decoded) ?: offlineMiss(request, up)
-        return decoded(fetch(chain, gzip))
+        if (!(up && online())) return cached(chain, gzip)?.let(::decoded) ?: offlineMiss(request, up, layer)
+        return decoded(fetch(chain, gzip, layer))
     }
 
     private fun decoded(response: Response): Response {
@@ -105,15 +105,22 @@ class TileInterceptor(
      * loaded, so the map never reports idle. A 404 is "no data here" to MapLibre: the tile loads empty and
      * idle fires. no-store keeps it out of every cache, so a later request asks again.
      */
-    private fun offlineMiss(request: Request, up: Boolean): Response {
+    private fun offlineMiss(request: Request, up: Boolean, layer: String? = null): Response {
         // With the network up and no fetch tried (no origin configured) a reload cannot help.
         if (!up) missed(true)
-        return empty(request)
+        return empty(request, layer)
     }
 
-    private fun empty(request: Request): Response {
-        return Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(OFFLINE_MISS).message("Unavailable offline")
-            .header("Cache-Control", "no-store").body(byteArrayOf().toResponseBody(null)).build()
+    /**
+     * The OSM map's sea is the colour behind it, so there a missing tile must not be empty: it holds one square
+     * in the layer [MISSING], which the style draws as paper. MapLibre keeps every 200 whatever no-store says;
+     * must-revalidate makes it ask again for the tile, and only once it is wanted again.
+     */
+    private fun empty(request: Request, layer: String?): Response {
+        val answer = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("Unavailable offline")
+        return if (layer == "osm") answer.code(200).header("Cache-Control", "no-store, must-revalidate")
+            .body(MISSING_TILE.toResponseBody(contentType("mvt").toMediaType())).build()
+        else answer.code(OFFLINE_MISS).header("Cache-Control", "no-store").body(byteArrayOf().toResponseBody(null)).build()
     }
 
     /**
@@ -121,9 +128,9 @@ class TileInterceptor(
      * The body is read here, inside the guard: proceed() returns at the headers, and a body cut off later
      * would otherwise fail in MapLibre exactly as an offline miss used to.
      */
-    private fun fetch(chain: Interceptor.Chain, request: Request): Response = try {
+    private fun fetch(chain: Interceptor.Chain, request: Request, layer: String? = null): Response = try {
         chain.proceed(request).use { r -> r.newBuilder().body(r.body!!.bytes().toResponseBody(r.body!!.contentType())).build() }
-    } catch (e: IOException) { if (chain.call().isCanceled()) throw e; missed(!networkUp()); empty(request) }
+    } catch (e: IOException) { if (chain.call().isCanceled()) throw e; missed(!networkUp()); empty(request, layer) }
 
     private fun gunzip(bytes: ByteArray): ByteArray = GZIPInputStream(bytes.inputStream()).use { input ->
         val out = java.io.ByteArrayOutputStream(); val buffer = ByteArray(8192)
@@ -132,7 +139,12 @@ class TileInterceptor(
     }
     private fun contentType(format: String) = if (format == "mvt") "application/vnd.mapbox-vector-tile" else "image/$format"
 
-    companion object { const val OFFLINE_MISS = 404 }
+    companion object {
+        const val OFFLINE_MISS = 404
+        const val MISSING = "missing"
+        /** A vector tile of extent 4096 whose one polygon reaches 64 past every edge, as tiles from the server do. */
+        private val MISSING_TILE = "1a2278020a076d697373696e6712121803220e097f7f1a804200008042ff41000f288020".hexToByteArray()
+    }
 }
 
 fun tileHttpClient(cacheDirectory: File, origin: String, installed: InstalledTiles, online: () -> Boolean,

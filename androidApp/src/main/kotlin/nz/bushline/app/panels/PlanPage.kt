@@ -128,6 +128,7 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
                         // If drawing continued during the disk write, keep those edits in this draft.
                         !sameDraft(s.plan, plan) || !actions.placementIdle() || s.route != Route.Plan ->
                             s.copy(plan = s.plan.copy(routeId = saved.id, name = saved.name, baseUpdated = saved.updatedMillis,
+                                opened = PlanMath.editDraft(saved),
                                 kept = OriginalLegs(plan.points, legs, plan.legModes), keptFollow = plan.follow, sourceTrack = null,
                                 reversed = s.plan.reversed != plan.reversed))
                         else -> s.copy(plan = null, stack = s.stack.filterNot { it == Route.Plan }).open(Route.SavedRoute(saved.id))

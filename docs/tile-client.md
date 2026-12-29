@@ -24,7 +24,7 @@ The application interceptor precedes OkHttp's response cache. For a validated ti
 4. Decompresses installed gzip MVT before returning it to MapLibre.
 5. On a local miss, requires the runtime's connectivity policy, then uses OkHttp with a separate 128 MiB evictable disk cache. Network gzip is explicitly requested and decoded after the cache, so cached and fresh compressed responses have the same renderer-facing bytes.
 
-Unknown origins are rejected. Redirects are disabled. Offline misses cannot reach DNS or a socket through this client. Cached live responses are not installed coverage and are not used as an offline-area guarantee.
+Unknown origins are rejected. Redirects are disabled. Offline misses cannot reach DNS or a socket through this client. What they are answered with is in [offline-idle.md](offline-idle.md). Cached live responses are not installed coverage and are not used as an offline-area guarantee.
 
 **Native reachability:** `TileHttpHookTest` observed zero interceptor calls with `MapLibre.setConnected(false)`, then calls after `setConnected(true)`. Consequently production overrides native reachability to true and enforces connectivity inside the interceptor. Setting MapLibre disconnected is not a valid way to enable local HTTP-backed tiles. The bundled fixture's file URLs remain independent of this distinction.
 

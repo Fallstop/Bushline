@@ -38,11 +38,14 @@ Emulator `Bushline_Release`, Android 16, debug build against `2026.11-nz7`/`nz8`
 1. **Offline misses are empty tiles.**
    - Offline, the interceptor first asks OkHttp's `live-tiles` cache with `FORCE_CACHE`, which never touches the network. Tiles seen online still draw, whichever reload generation MapLibre asks for.
    - A tile that is not cached, or a user's own layer, gets a 404 marked `Cache-Control: no-store` with an empty body (`TileInterceptor.OFFLINE_MISS`). MapLibre loads it as "no data here", the map goes idle, and nothing is retried.
-   - A fetch that fails while the network is up (a server that does not answer, a captive portal, or a body cut off midway) gets the same empty tile, so the map still goes idle. The interceptor reads tile bodies itself so that a body failure is caught too, and it reads the network state once per request.
+   - OSM is the exception. Its sea is the style's background, so an empty tile looked like open water. A missing `osm` tile is a 200 with one square over all of it in the source layer `missing` (`TileInterceptor.MISSING`), which the layer `vec-missing` draws as the paper colour Topo uses for its gaps. While a tile loads there is no such square, and online the map draws as before. The answer says `no-store, must-revalidate`: MapLibre keeps every 200 in its ambient cache, and `must-revalidate` makes it ask the interceptor again for that tile the next time it is wanted. `max-age=0` would not do, as MapLibre then asks again and again while the tile is in view.
+   - When the map goes idle after a miss, `MapCamera.osmDetail` looks for that paper in view and `MapStatusSlip` says "No OSM detail here" (the middle of the map is paper) or "Some OSM missing", with "Wider map" offline and "Try again" online. With nothing missed, nothing is looked up.
+   - A fetch that fails while the network is up (a server that does not answer, a captive portal, or a body cut off midway) gets the same answer, so the map still goes idle. The interceptor reads tile bodies itself so that a body failure is caught too, and it reads the network state once per request.
 2. **Reload when the network returns.**
    - The interceptor reports each empty tile, and says whether the network was down.
    - `TileRuntime` watches the default network and bumps `TileRuntime.reloads` only when that network *returns*: it becomes validated after not being so, or a different network, for example mobile data after Wi-Fi, takes over validated. Waiting for validation keeps a captive portal from spending the reload. Reloading only on a return means a failure while the network is up waits for the next real return instead of reloading in a loop.
    - A miss that saw the network down just after it came back reloads at once, because no further return would come for it.
+   - "Try again" on the map asks for the missed tiles again as well, if there is a network.
    - On a reload, `MapHost` rebuilds the style with a reload generation, which adds a URL fragment (`…/{y}#1`) to each release source's tiles. Re-setting an identical style did not work: MapLibre kept the sources' loaded, empty tiles and requested nothing (measured).
    - The interceptor strips the fragment before OkHttp, whose cache key would otherwise include it. So the route check and the HTTP cache see the same request, and tiles that loaded before come back from the cache.
    - MapLibre's own ambient cache stores each generation's URLs separately. That costs cache space after each reload, but the HTTP cache above still serves those tiles offline.
@@ -97,5 +100,5 @@ Each should be measured on the phone before it is changed.
 
 ## Open
 
-- Tiles that failed while the network was up stay empty until the network next returns, or until they are requested again by a pan or zoom. MapLibre would not have retried them either.
+- Tiles that failed while the network was up stay missing until the network next returns, "Try again" is tapped, or a pan or zoom requests them again. MapLibre would not have retried them either.
 - Every reconnect after a miss reloads the whole style. The map keeps its camera, but tiles redraw from the caches.

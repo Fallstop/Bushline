@@ -1,12 +1,15 @@
 package nz.bushline.app
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.core.view.WindowCompat
 import nz.bushline.app.gpx.GpxInbox
 import nz.bushline.app.panels.showImport
 import nz.bushline.app.shell.BushlineScreen
@@ -35,7 +38,15 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        // The sheet is always paper and BushlineScreen suits the status bar to the map, whatever the phone's dark mode.
+        // enableEdgeToEdge sets the bars again at every change of configuration, so it is told to keep what they are.
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        bars.isAppearanceLightStatusBars = true
+        bars.isAppearanceLightNavigationBars = true
+        enableEdgeToEdge(
+            SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { !bars.isAppearanceLightStatusBars },
+            SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { !bars.isAppearanceLightNavigationBars },
+        )
         super.onCreate(savedInstanceState)
         Perf.mark("activity.onCreate")
         setContent { AlidadeTheme { BushlineScreen(viewModel) } }

@@ -61,8 +61,8 @@ fun MapStatusSlip(state: ShellState, live: LiveUi, actions: ShellActions, modifi
     val searching = state.locate && live.location.fix == null
     var slow by remember { mutableStateOf(false) }
     LaunchedEffect(searching) { slow = false; if (searching) { delay(StatusText.SLOW_FIX_SECONDS * 1000); slow = true } }
-    val detail = if (state.basemap == Basemap.Topo) state.topoDetail else nz.bushline.app.topo.TopoDetail.Normal
-    val status = StatusText.line(state.locate, live, hasMap = live.release != null, slowFix = slow, detail = detail)
+    val detail = if (state.basemap == Basemap.Aerial) nz.bushline.app.topo.TopoDetail.Normal else state.topoDetail
+    val status = StatusText.line(state.locate, live, hasMap = live.release != null, slowFix = slow, detail = detail, map = state.basemap.label)
         ?: StatusText.overview(live, state.camera?.zoom)
     val outside = state.camera?.target?.let { p ->
         p !in nz.bushline.shared.geo.Nztm.mapRegion && live.release?.indices?.none {

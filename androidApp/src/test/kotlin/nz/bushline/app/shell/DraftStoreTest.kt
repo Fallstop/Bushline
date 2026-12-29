@@ -53,6 +53,17 @@ class DraftStoreTest {
         assertNull(store.load(listOf(saved.copy(updatedMillis = 2))))
     }
 
+    @Test fun aRecoveredEditOfASavedRouteStillKnowsWhetherItWasChanged() {
+        val saved = PlanMath.save(plan, PlanLegs().legs(plan), null, now = 1)
+        val store = DraftStore(file)
+        store.save(PlanMath.editDraft(saved))
+        assertFalse(store.load(listOf(saved))!!.hasChanges)
+        store.save(PlanMath.editDraft(saved).put(c))
+        assertTrue(store.load(listOf(saved))!!.hasChanges)
+        store.save(plan)
+        assertTrue(store.load(emptyList())!!.hasChanges)
+    }
+
     @Test fun explicitModesAndNamesSurviveCheckpointAndUndo() {
         val store = DraftStore(file)
         val mixed = plan.put(c).setLegMode(1, true).renamePlan("Traverse").renamePoint(1, "Pass")

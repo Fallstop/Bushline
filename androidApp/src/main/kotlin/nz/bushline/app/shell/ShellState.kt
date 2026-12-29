@@ -55,6 +55,8 @@ data class PlanDraft(
     /** For an unsaved plan begun from a DOC line, the stored national data supplies its vertices. */
     val sourceTrack: String? = null,
     val baseUpdated: Long? = null,
+    /** The saved route as this drawing found it, or null for one begun anew. */
+    val opened: PlanDraft? = null,
     val pointNames: Map<Int, String> = emptyMap(),
     val editing: PointEdit? = null,
     /** The point whose name is being typed, below 0 for the plan's own. It stays with its point when another goes in before it. */
@@ -230,11 +232,11 @@ data class ShellState(
         return if (route == Route.Plan && interrupted != null) previous.resumeInterrupted() else previous
     }
 
-    /** Back from a plan worth keeping asks first, like its Close button; a second Back cancels the question. */
+    /** Back from a plan with something to lose asks first, like its Close button; a second Back cancels the question. */
     fun backOrConfirm(): ShellState = when {
         confirm != null -> copy(confirm = null)
         route == Route.Plan && plan?.editing != null -> copy(plan = plan.copy(editing = null))
-        route == Route.Plan && plan?.let { !it.measuring && it.points.size >= 2 } == true -> copy(confirm = Confirm.DiscardPlan)
+        route == Route.Plan && plan?.let { !it.measuring && it.points.size >= 2 && it.hasChanges } == true -> copy(confirm = Confirm.DiscardPlan)
         else -> back()
     }
 

@@ -187,6 +187,7 @@ fun MapHost(
     // Whether the basemap now hides the vector detail beneath it, which is then not drawn at all.
     var rasterFrom by remember { mutableStateOf(emptyMap<Basemap, Double>()) }
     var underRaster by remember { mutableStateOf(false) }
+    var osmDetail by remember { mutableStateOf(TopoDetail.Normal) }
     // Topo covers from wherever its packs draw on this screen; with no packs it covers nothing.
     fun coveredFrom(b: Basemap) = if (b == Basemap.Topo) topo.drawsFrom else rasterFrom[b]
     // The projection's target sits between the instruments and the sheet. On launch MapLibre
@@ -227,6 +228,9 @@ fun MapHost(
         quickTaps.observe(mapView)
         m.addOnMapLongClickListener { p -> longPressCallback(LatLon(p.latitude, p.wrap().longitude)); true }
         mapView.addOnDidFinishRenderingMapListener { fully -> if (fully) revealed = true }
+        mapView.addOnDidBecomeIdleListener {
+            osmDetail = if (shownBasemap == Basemap.Vector && tiles.hasMissed) MapCamera.osmDetail(m, mapView) else TopoDetail.Normal
+        }
         if (Perf.logging) mapView.addOnDidFinishRenderingMapListener { fully -> if (fully) Perf.mark("map.fullyRendered") }
         if (nz.bushline.app.BuildConfig.DEBUG) FrameStats.attach(mapView)
         MapBridge.fromScreen = { p -> m.projection.fromScreenLocation(p).let { LatLon(it.latitude, it.wrap().longitude) } }
@@ -294,9 +298,9 @@ fun MapHost(
         tiles.reach.collect { topo.network(it) }
     }
     LaunchedEffect(topo) { graph.topo.retries.collect { topo.retry() } }
-    val detail = if (basemap == Basemap.Topo) topo.detail else TopoDetail.Normal
+    val detail = when (basemap) { Basemap.Topo -> topo.detail; Basemap.Vector -> osmDetail; Basemap.Aerial -> TopoDetail.Normal }
     LaunchedEffect(detail) { onDetail(detail) }
-    val gaps = detail == TopoDetail.Missing || detail == TopoDetail.Partial
+    val gaps = basemap == Basemap.Topo && (detail == TopoDetail.Missing || detail == TopoDetail.Partial)
     LaunchedEffect(style, basemap, overlays, underRaster, gaps) {
         val s = style.ready() ?: return@LaunchedEffect
         // Gaps can show locally stored OSM detail. Where both are missing use neutral paper
