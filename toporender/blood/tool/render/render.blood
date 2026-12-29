@@ -21,7 +21,8 @@ fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, T
 
     let start = std.sys.Clock.now()
     let scene = carto.Scene.new()
-    session.draw(library, mut carto.Builder.new(), window, args.target.layers, mut scene)?
+    let index = session.index([window])?
+    provide { linz.FromIndex(library, index) } { session.draw(mut carto.Builder.new(), window, args.target.layers, mut scene)? }
     let built = std.sys.Clock.now()
     let picture = proof.render(scene, proof.Stock.of(session.kit, scene)?, window, .Smooth)
     carto.save(args.out, picture.png())?

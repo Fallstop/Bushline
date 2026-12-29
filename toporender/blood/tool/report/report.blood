@@ -26,28 +26,36 @@ fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, T
     defer linz.Library.close(move library)
     let codes = if args.sheets.is_empty() { newest_sheets(session.folders.sheets)? } else { args.sheets.clone() }
 
-    let report = proof.Report { width, height, sheets: codes.len(), windows: [] }
-    let drawing = Drawing.new()
+    let samples: Vec<Sample> = []
     for code in codes {
         let whole = session.window_of(code, [])?
         let corners = sheet_samples(whole, width, height, args.windows)?
         for i in 0..corners.len() {
             let (x, y) = corners[i]
-            let at = session.window_of(code, [x, y, width, height])?
-            let c = session.compare(library, mut drawing, at, [], .Print)?
-            let panel = "$code-$i/panel.png"
-            std.sys.Fs.make_dir_all("${args.out}/$code-$i")?
-            carto.save("${args.out}/$panel", c.panel(1).png())?
-            answer("$code $x,$y: ${c.score.line()}")?
-            let Comparison { score, .. } = move c
-            report.windows.push(proof.Scored { sheet: code.clone(), edition: at.sheet.edition.clone(), x, y, panel, score })
+            samples.push(Sample { code: code.clone(), folder: "$code-$i", at: session.window_of(code, [x, y, width, height])? })
         }
+    }
+    let index = session.index([s.at.view(session, 1.0)? for s in samples])?
+
+    let report = proof.Report { width, height, sheets: codes.len(), windows: [] }
+    let drawing = Drawing.new()
+    for Sample { code, folder, at } in samples {
+        let c = provide { linz.FromIndex(library, index) } { session.compare(mut drawing, at, [], .Print)? }
+        let panel = "$folder/panel.png"
+        std.sys.Fs.make_dir_all("${args.out}/$folder")?
+        carto.save("${args.out}/$panel", c.panel(1).png())?
+        answer("$code ${at.x},${at.y}: ${c.score.line()}")?
+        let Comparison { score, .. } = move c
+        report.windows.push(proof.Scored { sheet: code.clone(), edition: at.sheet.edition.clone(), x: at.x, y: at.y, panel, score })
     }
     std.sys.Fs.make_dir_all(args.out)?
     let page = "${args.out}/index.html"
     carto.save(page, std.bytes.of_str(report.html()))?
     answer("\n${report.windows.len()} windows: ${report.means().line()}  -> $page")?
 }
+
+/// A sample window, and the folder below the report's that its panel goes to.
+priv struct Sample { code: str, folder: str, at: SheetWindow }
 
 /// Where the sample windows of a sheet lie.
 priv fn sheet_samples(whole: SheetWindow, width: u32, height: u32, count: u32) -> Vec<(u32, u32)> fails { Trouble } {

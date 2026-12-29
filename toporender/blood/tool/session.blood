@@ -60,11 +60,17 @@ pub fn Session.library(s: Session) -> linz.Library needs { std.sys.Fs } fails { 
     linz.Library.open(s.folders.data, s.style.databases)?
 }
 
+/// Where long lines run in these windows, for `linz.FromIndex`: what is far from them is then left out, which in the
+/// mountains is nearly all that there is to read.
+pub fn Session.index(s: Session, windows: [proof.Window]) -> linz.LineIndex
+needs { std.sys.Fs, std.tasks.Tasks, linz.Libm } fails { carto.SourceError, carto.StyleError } {
+    let areas = [w.ground(s.kit.metres_per_mm) for w in windows]
+    linz.LineIndex.build(s.folders.data, s.style.databases, s.kit, areas, std.tasks.Tasks.width())?
+}
+
 /// Fill `out` with what the style draws in a window, or of it only the layers whose id starts with one of `layers`.
 pub fn Session.draw(
-    s: Session, library: linz.Library, mut builder: carto.Builder, window: proof.Window, layers: [str], mut out: carto.Scene
-) needs { std.sys.Fs, linz.Libm } fails { carto.SourceError, carto.StyleError } {
-    provide { linz.FromLibrary(library), linz.FromRelief(s.relief) } {
-        builder.scene(s.kit, window.ground(s.kit.metres_per_mm), mut out, layers)?
-    }
+    s: Session, mut builder: carto.Builder, window: proof.Window, layers: [str], mut out: carto.Scene
+) needs { std.sys.Fs, carto.Features } fails { carto.SourceError, carto.StyleError } {
+    provide { linz.FromRelief(s.relief) } { builder.scene(s.kit, window.ground(s.kit.metres_per_mm), mut out, layers)? }
 }
