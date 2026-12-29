@@ -3,8 +3,7 @@ namespace net.write
 /// What a session said last, and how often and for how many tiles it was asked on the way there.
 priv struct Drive { priv said: Vec<u8>, priv rounds: u64, priv tiles: u64 }
 
-/// Drives a search in a new session to its end. What is asked for is not held, is asked for once, and is in the order of
-/// the file.
+/// Drives a search in a new session to its end. What is asked for is not held and is asked for once.
 priv fn drive(file: [u8], from: net.Ground, to: net.Ground, ahead: bool) -> Drive fails { net.NetError } {
     let header = net.Header.read(file)?
     let s = net.Session.open(file)?
@@ -20,11 +19,9 @@ priv fn drive(file: [u8], from: net.Ground, to: net.Ground, ahead: bool) -> Driv
             return move out
         }
         out.rounds += 1
-        let last: Option<u32> = .None
         for i in 0..std.bytes.load_u32_le(said, 1).to_u64() {
             let tile = std.bytes.load_u32_le(said, 5 + 16 * i)
-            assert !held[tile.to_u64()] && !(last is .Some(l) && l >= tile)
-            last = .Some(tile)
+            assert !held[tile.to_u64()]
             held[tile.to_u64()] = true
             s.insert(tile, block(file, header, tile))?
             out.tiles += 1
@@ -33,6 +30,30 @@ priv fn drive(file: [u8], from: net.Ground, to: net.Ground, ahead: bool) -> Driv
 }
 
 priv fn followed(d: Drive) -> bool { d.said[1] == 1 }
+
+/// The first tile of what a session asks for.
+priv fn first_asked(said: std.bytes.Bytes) -> Option<u32> { if said.view_of()[0] == 0 { .Some(std.bytes.load_u32_le(said, 5)) } else { .None } }
+
+test "the first tile asked for is the one a search has come to" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let n = tangle(mut rng, seed % 4 == 0)
+    let file = tangle_file(n)?
+    let header = net.Header.read(file)?
+    let s = net.Session.open(file)?
+    let from = TEST_GRID.ground(n.nodes[pick(mut rng, n.nodes.len())]).to_degrees()
+    let to = TEST_GRID.ground(n.nodes[pick(mut rng, n.nodes.len())]).to_degrees()
+    s.begin(from, to)
+    let said = std.bytes.Bytes.new()
+    loop {
+        said.clear()
+        assert s.step(mut said)
+        let .Some(tile) = first_asked(said) else { return }
+        said.clear()
+        assert s.step_ahead(mut said)
+        assert first_asked(said) == .Some(tile)
+        s.insert(tile, block(file, header, tile))?
+    }
+}
 
 test "asking ahead changes how often, not the way" (seed: u64) {
     let rng = std.rand.seeded(seed)

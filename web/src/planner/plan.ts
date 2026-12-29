@@ -61,7 +61,7 @@ function prepare({ follow, measuring, points }: Plan) {
   if (!follow || measuring) return;
   try {
     const active = router();
-    active.onerror ??= stop;
+    active.onerror = stop;
     if (points.length === 1) active.postMessage({ a: points[0] } satisfies Ask);
   } catch { /* The first leg tries again, and says so. */ }
 }

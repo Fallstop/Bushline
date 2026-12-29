@@ -38,8 +38,8 @@ pub fn Session.snap(s: Session, at: Degrees, within: f64, mut out: std.bytes.Byt
 /// written. False without a search.
 pub fn Session.step(mut s: Session, mut out: std.bytes.Bytes) -> bool { session_step(mut s, false, mut out) }
 
-/// The same, but the tiles asked for include those likely to be needed after the next, for a host that fetches them from
-/// afar. The route is the same.
+/// The same, but after the tile needed next come those likely to be needed later, for a host that fetches them from afar.
+/// It can go on without them. The route is the same.
 pub fn Session.step_ahead(mut s: Session, mut out: std.bytes.Bytes) -> bool { session_step(mut s, true, mut out) }
 
 priv fn session_step(mut s: Session, ahead: bool, mut out: std.bytes.Bytes) -> bool {

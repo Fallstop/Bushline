@@ -86,6 +86,37 @@ test('a search goes on with each tile that comes and fetches none twice', async 
   assert.ok(held.has(2));
 });
 
+test('a tile that only might be needed can fail to come', async () => {
+  const held = new Set<number>(), reads: number[] = [];
+  const need = (tiles: number[]) => new Uint8Array([0, tiles.length, 0, 0, 0,
+    ...new Uint8Array(new Uint32Array(tiles.flatMap(id => [id, id * 100, 0, 9])).buffer)]);
+  /** The way goes through the tiles in order, and all of them are asked for from the start. */
+  const through = (tiles: number[]) => ({ begin() {}, insert(id: number) { held.add(id); }, snap: () => undefined!, step() {
+    const left = tiles.filter(id => !held.has(id));
+    return left.length ? need(left) : new Uint8Array(14).fill(1, 0, 1);
+  } });
+  let gone = new Set<number>();
+  const read = async (offset: number) => {
+    reads.push(offset);
+    if (gone.has(offset)) throw new Error('Topo range not saved');
+    return new Uint8Array(9);
+  };
+  // 2 and 3 do not come. The search goes on with 1, and asks for 2 again now that it needs it: this time it is there.
+  gone = new Set([200, 300]);
+  const back = async (offset: number) => {
+    const block = read(offset);
+    if (offset === 100) await block.then(() => { gone = new Set(); });
+    return block;
+  };
+  assert.deepEqual(await follow(through([1, 2, 3]), back, a, b), direct(a, b));
+  assert.deepEqual(reads, [100, 200, 300, 200, 300]);
+  // One that is needed and does not come twice leaves no way, and is not asked for for ever.
+  held.clear(); reads.length = 0;
+  gone = new Set([200, 300]);
+  await assert.rejects(follow(through([1, 2, 3]), read, a, b), /not saved/);
+  assert.deepEqual(reads, [100, 200, 300, 200]);
+});
+
 test('a leg that is no longer wanted leaves the search to the next one', async () => {
   // One tile more each time, numbered 7, at byte 64 of the file, 9 bytes long.
   const more = new Uint8Array([0, 1,0,0,0, 7,0,0,0, 64,0,0,0, 0,0,0,0, 9,0,0,0]);

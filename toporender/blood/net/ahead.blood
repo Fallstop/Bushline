@@ -9,16 +9,15 @@ priv const MOST_AHEAD: u64 = 16
 /// The same round the goal. Where its piece of the network goes on into more, they are left until the way gets there.
 priv const MOST_BESIDE: u64 = 4
 
-/// The tiles that a search which has come to one that is not held needs, and is likely to need after it, in the order of
-/// the file. For a host that waits as long for one tile as for ten.
+/// The tile that a search has come to and needs, and after it those that it is likely to need next. For a host that waits
+/// as long for one tile as for ten.
 priv fn search_ahead(s: Search, g: Graph) -> Vec<u32> {
-    let need: Vec<u32> = []
-    need_add(mut need, ahead_on_way(s, g))
-    if s.around.done { return move need }
+    let out = ahead_on_way(s, g)
+    if s.around.done { return move out }
     let beside: Vec<u32> = []
     for id in s.around.todo { need_add(mut beside, [id.tile]) }
-    if beside.len() <= MOST_BESIDE { need_add(mut need, beside) }
-    move need
+    if beside.len() <= MOST_BESIDE { for tile in beside { if !out.contains(tile) { out.push(tile) } } }
+    move out
 }
 
 /// The likeliest tiles on the way, as many as lie between here and the goal in a straight line. The first is the one needed.

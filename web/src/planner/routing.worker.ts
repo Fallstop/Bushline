@@ -24,7 +24,8 @@ async function open() {
     if (local) return new Uint8Array(await local.file.slice(offset,offset+count).arrayBuffer());
     let block = coming.get(offset);
     if (!block) {
-      block = packRange(url, offset, offset + count, AbortSignal.timeout(8000)).finally(() => coming.delete(offset));
+      // Up to twenty share the link.
+      block = packRange(url, offset, offset + count, AbortSignal.timeout(12000)).finally(() => coming.delete(offset));
       coming.set(offset, block);
     }
     return block;

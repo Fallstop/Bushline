@@ -39,9 +39,10 @@ class Bytes {
 }
 
 /** Asks until there is an answer, again each time a tile has come: the search may go on with that one, or know better
- * what to ask for. A missing tile invalidates the entire answer. */
+ * what to ask for. The first tile of a list is needed, and without it there is no answer. The others are likely to be
+ * needed later: one of those that does not come is asked for again only when it is. */
 async function drive(engine: Engine, read: RangeRead, next: () => Uint8Array | undefined, expected: number) {
-  const coming = new Map<number, Promise<void>>();
+  const coming = new Map<number, Promise<void>>(), missed = new Set<number>();
   for (let asked = 0; asked < MOST_TILES;) {
     const bytes = next();
     if (!bytes) throw new Error('Missing network response');
@@ -54,13 +55,15 @@ async function drive(engine: Engine, read: RangeRead, next: () => Uint8Array | u
     for (let i = 0; i < count; i++) {
       const id = view.word(), offset = view.word(), high = view.word(), size = view.word();
       if (high || !size || size > 16 << 20) throw new Error('Invalid network offset');
-      if (coming.has(id)) continue;
+      if (coming.has(id) || (i > 0 && missed.has(id))) continue;
       asked++;
       coming.set(id, read(offset, size).then((block) => {
-        coming.delete(id);
         if (block instanceof Uint8Array) engine.insert(id, block);
         else block.decode(bytes => engine.insert(id, bytes));
-      }));
+      }).catch((error) => {
+        if (i === 0) throw error;
+        missed.add(id);
+      }).finally(() => coming.delete(id)));
     }
     await Promise.race(coming.values());
   }
